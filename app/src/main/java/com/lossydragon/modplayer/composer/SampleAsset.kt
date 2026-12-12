@@ -85,8 +85,9 @@ data class SampleAsset(
     fun normalize(): SampleAsset {
         if (bitsPerSample == 16) {
             val samples = IntArray(size) { index ->
-                ((nativePcm[index * 2].toInt() and 255) or
-                    (nativePcm[index * 2 + 1].toInt() shl 8)).toShort().toInt()
+                val low = nativePcm[index * 2].toInt() and 255
+                val high = nativePcm[index * 2 + 1].toInt() shl 8
+                low or high
             }
             val peak = samples.maxOf { kotlin.math.abs(it) }
             if (peak == 0 || peak >= 32767) return this

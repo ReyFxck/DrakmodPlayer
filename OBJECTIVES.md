@@ -350,3 +350,21 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
 - A primeira CI da segunda expansão detectou acesso protegido a CPattern;
   a atualização usa GetpModCommand, API pública do OpenMPT. Testes de
   round-trip PCM16 adicionais.
+
+### Coluna de volume independente
+
+- XM/S3M/IT usam um campo VOL de 0–64 por célula independente de FX.
+  Importação e exportação preservam simultaneamente volume e comando
+  compatível. As operações de bloco, redimensionamento e limpeza preservam
+  os valores. A grade mostra a coluna adicional e permite removê-la.
+- MOD mantém Cxx, e a conversão é recusada se ambos os campos precisarem
+  ocupar o mesmo slot de efeito. Samples PCM16 continuam exigindo formato
+  nativo. Testes de ambas as colunas e de edição de blocos acrescentados.
+
+- CI #16: assembleDebug, testes unitários (incluindo round-trips PCM16) e
+  Android Lint passaram; apontamentos de formatação Kotlin tratados no lote
+  seguinte. A nova versão com coluna VOL precisa de nova CI.
+- AHX/HVL: o replayer HivelyTracker upstream foi identificado. A rotina de
+  parsing lê comprimentos e offsets do arquivo antes de validá-los; a
+  integração em catálogos online depende de um validador limitado a buffers,
+  testes de arquivos inválidos e uma implementação de backend dedicada.

@@ -125,14 +125,26 @@ object ModuleImporter {
                 val loopLength = b.dword(sh + 8)
                 require(loopStart % stride == 0 && loopLength % stride == 0)
                 sample(
-                    name, pcm, b.u8(sh + 12), tune / 16, type and 1 != 0,
-                    loopStart / stride, loopLength / stride, bits,
+                    name,
+                    pcm,
+                    b.u8(sh + 12),
+                    tune / 16,
+                    type and 1 != 0,
+                    loopStart / stride,
+                    loopLength / stride,
+                    bits,
                 )
             }
         }
         require(pos == b.size) { "Unsupported trailing XM data" }
         return project(
-            b.text(17, 20), bpm, rows, order, samples, TrackerFormat.XM, b.word(66),
+            b.text(17, 20),
+            bpm,
+            rows,
+            order,
+            samples,
+            TrackerFormat.XM,
+            b.word(66),
         ).copy(initialSpeed = speed, xmLinearFrequency = frequencyTable == 1)
     }
 
@@ -168,10 +180,11 @@ object ModuleImporter {
         } else {
             require(channels <= 16 && b.word(38) == 0 && b.word(42) in 1..2)
             require(b.u8(48) == 64 && b.u8(51) == 176 && b.u8(53) == 0)
-            require((0 until channels).all { ch ->
+            val layout = (0 until channels).all { ch ->
                 val position = ch / 4 * 2 + if (ch % 4 >= 2) 1 else 0
                 b.u8(64 + ch) == position + if (ch % 4 in 1..2) 8 else 0
-            }) { "Unsupported S3M channel layout or pan" }
+            }
+            require(layout) { "Unsupported S3M channel layout or pan" }
         }
         val sampleTable = start + orderCount
         val pointerSize = if (it) 4 else 2
@@ -214,7 +227,12 @@ object ModuleImporter {
             val loopEnd = b.dword(h + if (it) 56 else 24)
             sample(
                 b.text(h + if (it) 20 else 48, if (it) 26 else 28),
-                pcm, b.u8(h + if (it) 19 else 28), tune, looping, loopStart, loopEnd - loopStart,
+                pcm,
+                b.u8(h + if (it) 19 else 28),
+                tune,
+                looping,
+                loopStart,
+                loopEnd - loopStart,
                 bits,
             )
         }
@@ -275,8 +293,11 @@ object ModuleImporter {
                     }
                     require(values[2] in -1..64) { "Unsupported volume command" }
                     grid.set(
-                        row * channels + channel, note, values[1],
-                        effect(values[3], values[4], it), values[2],
+                        row * channels + channel,
+                        note,
+                        values[1],
+                        effect(values[3], values[4], it),
+                        values[2],
                     )
                     require(pos <= end)
                 }
@@ -287,33 +308,82 @@ object ModuleImporter {
         val format = if (it) TrackerFormat.IT else TrackerFormat.S3M
         return project(
             b.text(if (it) 4 else 0, if (it) 26 else 28),
-            bpm, patterns, order, samples, format, 0,
+            bpm,
+            patterns,
+            order,
+            samples,
+            format,
+            0,
         ).copy(initialSpeed = speed)
     }
 
     private fun effect(command: Int, p: Int, it: Boolean): Int {
+        val hi = p shr 4
+        val lo = p and 15
         val pair = when (command) {
             0 -> return NO_EFFECT
-            1 -> 15 to p
+
+            1 -> {
+                require(p in 1..31)
+                15 to p
+            }
+
             2 -> 11 to p
-            3 -> 13 to if (it) ((p / 10) shl 4 or (p % 10)) else p
-            4 -> 10 to p
-            5 -> 2 to p
-            6 -> 1 to p
+
+            3 -> {
+                require(if (it) p <= 63 else hi <= 6 && lo <= 9 && hi * 10 + lo <= 63)
+                13 to if (it) ((p / 10) shl 4 or (p % 10)) else p
+            }
+
+            4 -> when {
+                lo == 15 && hi in 1..14 -> 14 to (0xa0 or hi)
+                hi == 15 && lo in 1..14 -> 14 to (0xb0 or lo)
+                hi == 0 || lo == 0 -> 10 to p
+                else -> error("Unsupported combined volume slide")
+            }
+
+            5, 6 -> when (hi) {
+                15 -> 14 to ((if (command == 6) 0x10 else 0x20) or lo)
+                14 -> error("Extra-fine slides require native effect editing")
+                else -> (if (command == 6) 1 else 2) to p
+            }
+
             7 -> 3 to p
+
             8 -> 4 to p
+
             10 -> 0 to p
+
             11 -> 6 to p
+
             12 -> 5 to p
+
             15 -> 9 to p
+
+            17 -> {
+                require(hi == 0) { "Retrigger with volume change needs native FX" }
+                14 to (0x90 or lo)
+            }
+
             18 -> 7 to p
-            20 -> 15 to p
-            24 -> 8 to if (it) p else (p * 2).coerceAtMost(255)
+
+            19 -> when (hi) {
+                11 -> 14 to (0x60 or lo)
+                in 12..14 -> 14 to p
+                else -> error("Unsupported S command")
+            }
+
+            20 -> {
+                require(p >= 32)
+                15 to p
+            }
+
+            24 -> {
+                require(it || p <= 128)
+                8 to if (it) p else (p * 2).coerceAtMost(255)
+            }
+
             else -> error("Unsupported S3M/IT command: ${('A'.code + command - 1).toChar()}")
-        }
-        require(command !in 5..6 || p < 0xe0) { "Fine slides need native effect editing" }
-        require(command != 4 || (p and 15 != 15 && p shr 4 != 15)) {
-            "Fine volume slides need native effect editing"
         }
         return pair.first * 256 + pair.second
     }
@@ -359,7 +429,7 @@ object ModuleImporter {
         val stride = bits / 8
         val frames = pcm.size / stride
         require(pcm.size % stride == 0 && frames <= MAX_SAMPLE_BYTES && frames % 2 == 0)
-        require(!loop || start >= 0 && length >= 4 && start <= frames - length)
+        require(!loop || (start >= 0 && length >= 4 && start <= frames - length))
         val data = if (pcm.isEmpty()) ByteArray(2 * stride) else pcm
         return SampleAsset.fromPcm(name, data, bits).copy(
             volume = volume,
@@ -375,20 +445,19 @@ object ModuleImporter {
         private val notes = MutableList(TRACK_ROWS * channels) { EMPTY_NOTE }
         private val samples = MutableList(notes.size) { 0 }
         private val effects = MutableList(notes.size) { NO_EFFECT }
+        private val volumes = MutableList(notes.size) { -1 }
         private val seen = BooleanArray(notes.size)
 
         fun set(cell: Int, note: Int, sample: Int, fx: Int, volume: Int) {
             require(!seen[cell]) { "Multiple events in one cell" }
             seen[cell] = true
-            require(volume < 0 || fx == NO_EFFECT) {
-                "Simultaneous volume and effect require native volume-column editing"
-            }
             notes[cell] = note
             samples[cell] = sample
-            effects[cell] = if (volume >= 0) 0xc00 + volume else fx
+            effects[cell] = fx
+            volumes[cell] = volume
         }
 
-        fun pattern() = TrackerPattern(notes, samples, effects, channels, false)
+        fun pattern() = TrackerPattern(notes, samples, effects, channels, false, volumes)
     }
 
     private class Reader(private val bytes: ByteArray) {

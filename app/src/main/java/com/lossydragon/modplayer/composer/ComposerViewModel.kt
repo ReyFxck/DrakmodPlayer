@@ -415,7 +415,9 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
         val project = state.value.project
         withContext(Dispatchers.IO) {
             val input = File.createTempFile(
-                "composer-", ".${project.format.extension}", context.cacheDir,
+                "composer-",
+                ".${project.format.extension}",
+                context.cacheDir,
             )
             val output = File.createTempFile("composer-", ".wav", context.cacheDir)
             try {

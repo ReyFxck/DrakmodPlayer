@@ -49,11 +49,11 @@ import com.lossydragon.modplayer.player.PlaybackStatus
 import com.lossydragon.modplayer.player.PlayerViewModel
 import com.lossydragon.modplayer.ui.activityViewModel
 import com.lossydragon.modplayer.ui.screens.player.components.views.ChannelView
+import com.lossydragon.renderer.Player as NativePlayer
 import com.lossydragon.renderer.RenderingBackend
 import kotlin.math.abs
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
-import com.lossydragon.renderer.Player as NativePlayer
 
 private val channelLabels = listOf(
     R.string.composer_kick,
@@ -490,9 +490,30 @@ fun ComposerScreen(
     }
 
     if (showNoteVolume) {
-        val current = pattern.effect(row, channel)
-        var volume by remember(current) {
-            mutableIntStateOf(if (current in 0xc00..0xc40) current and 255 else 64)
+        val native = project.format != TrackerFormat.MOD
+        val current = if (native) {
+            pattern.volume(row, channel)
+        } else {
+            pattern.effect(row, channel).takeIf { it in 0xc00..0xc40 }?.and(255) ?: -1
+        }
+        var volume by remember(current) { mutableIntStateOf(current.takeIf { it >= 0 } ?: 64) }
+        fun applyVolume(value: Int) {
+            viewModel.edit { p ->
+                p.editPattern(patternIndex) {
+                    if (native) {
+                        val changed = it.withVolume(row, channel, value)
+                        val existing = changed.effect(row, channel)
+                        if (p.format != TrackerFormat.XM && existing in 0xc00..0xc40) {
+                            changed.withEffect(row, channel, NO_EFFECT)
+                        } else {
+                            changed
+                        }
+                    } else {
+                        it.withEffect(row, channel, if (value >= 0) 0xc00 + value else NO_EFFECT)
+                    }
+                }
+            }
+            showNoteVolume = false
         }
         AlertDialog(
             onDismissRequest = { showNoteVolume = false },
@@ -505,15 +526,13 @@ fun ComposerScreen(
                         onValueChange = { volume = it.toInt() },
                         valueRange = 0f..64f,
                     )
+                    TextButton(onClick = { applyVolume(-1) }) {
+                        Text(stringResource(R.string.composer_clear_volume))
+                    }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    viewModel.edit { p ->
-                        p.editPattern(patternIndex) { it.withEffect(row, channel, 0xc00 + volume) }
-                    }
-                    showNoteVolume = false
-                }) { Text("OK") }
+                TextButton(onClick = { applyVolume(volume) }) { Text("OK") }
             },
             dismissButton = {
                 TextButton(onClick = { showNoteVolume = false }) {
@@ -529,7 +548,16 @@ fun ComposerScreen(
             initial = pattern.effect(effectRow, targetChannel),
             onApply = { command ->
                 viewModel.edit { p ->
-                    p.editPattern(patternIndex) { it.withEffect(effectRow, targetChannel, command) }
+                    p.editPattern(patternIndex) {
+                        if (p.format in listOf(TrackerFormat.S3M, TrackerFormat.IT) &&
+                            command in 0xc00..0xc40
+                        ) {
+                            it.withEffect(effectRow, targetChannel, NO_EFFECT)
+                                .withVolume(effectRow, targetChannel, command and 255)
+                        } else {
+                            it.withEffect(effectRow, targetChannel, command)
+                        }
+                    }
                 }
                 showEffect = false
             },
@@ -920,7 +948,8 @@ fun ComposerScreen(
                 }
             }
             TextButton(
-                enabled = pattern.effect(row, channel) == NO_EFFECT ||
+                enabled = project.format != TrackerFormat.MOD ||
+                    pattern.effect(row, channel) == NO_EFFECT ||
                     pattern.effect(row, channel) in 0xc00..0xc40,
                 onClick = { showNoteVolume = true },
             ) { Text("VOL") }
@@ -940,6 +969,7 @@ fun ComposerScreen(
             TrackerGrid(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 pattern = pattern,
+                showVolume = project.format != TrackerFormat.MOD,
                 selectedRow = row,
                 selectedChannel = channel,
                 selection = selection,
@@ -1054,6 +1084,7 @@ private fun hex(value: Int, length: Int): String =
 @Composable
 private fun TrackerGrid(
     pattern: TrackerPattern,
+    showVolume: Boolean,
     selectedRow: Int,
     selectedChannel: Int,
     selection: TrackerRange?,
@@ -1067,7 +1098,8 @@ private fun TrackerGrid(
     val latestSelect by rememberUpdatedState(onSelect)
     val latestEffect by rememberUpdatedState(onEffect)
     BoxWithConstraints(modifier = modifier.clip(RoundedCornerShape(6.dp))) {
-        val gridWidth = maxOf(maxWidth, 30.dp + 125.dp * pattern.channelCount)
+        val channelWidth = if (showVolume) 166.dp else 125.dp
+        val gridWidth = maxOf(maxWidth, 30.dp + channelWidth * pattern.channelCount)
         val horizontal = rememberScrollState()
         Column(
             modifier = Modifier.horizontalScroll(horizontal).width(gridWidth)
@@ -1087,6 +1119,7 @@ private fun TrackerGrid(
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         TrackerText("${channel + 1} NOTE", color, Modifier.weight(1f), 10.sp)
                         TrackerText("INS", color, Modifier.weight(1f), 10.sp)
+                        if (showVolume) TrackerText("VOL", color, Modifier.weight(1f), 10.sp)
                         TrackerText("FX", color, Modifier.weight(1f), 10.sp)
                     }
                 }
@@ -1183,6 +1216,14 @@ private fun TrackerGrid(
                                     Modifier.weight(1f),
                                 )
                                 TrackerText(instrument, colors.secondary, Modifier.weight(1f))
+                                if (showVolume) {
+                                    val volume = pattern.volume(row, channel)
+                                    TrackerText(
+                                        if (volume >= 0) hex(volume, 2) else "..",
+                                        colors.secondary,
+                                        Modifier.weight(1f),
+                                    )
+                                }
                                 TrackerText(effect, colors.tertiary, Modifier.weight(1f))
                             }
                         }
@@ -1432,6 +1473,13 @@ private fun ProjectSettings(
     onEdit: ((TrackerProject) -> TrackerProject) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val canConvertToMod = project.initialSpeed == 6 &&
+        project.customSamples.none { it.bitsPerSample == 16 } &&
+        project.patterns.all { pattern ->
+            pattern.noteVolumes.indices.all { cell ->
+                pattern.noteVolumes[cell] < 0 || pattern.effects[cell] == NO_EFFECT
+            }
+        }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.composer_project_settings)) },
@@ -1448,13 +1496,30 @@ private fun ProjectSettings(
                         FilterChip(
                             selected = project.format == format,
                             enabled = (format != TrackerFormat.S3M || project.channelCount <= 16) &&
-                                (format != TrackerFormat.MOD || project.initialSpeed == 6) &&
-                                (format != TrackerFormat.MOD ||
-                                    project.customSamples.none { it.bitsPerSample == 16 }) &&
+                                (format != TrackerFormat.MOD || canConvertToMod) &&
                                 (format == TrackerFormat.XM || !project.xmLinearFrequency),
                             onClick = {
                                 if (format != project.format) {
-                                    onEdit { it.copy(format = format, importedModule = false) }
+                                    onEdit { current ->
+                                        val patterns = if (format == TrackerFormat.MOD) {
+                                            current.patterns.map { pattern ->
+                                                pattern.copy(
+                                                    effects = pattern.effects.mapIndexed { i, fx ->
+                                                        val vol = pattern.noteVolumes[i]
+                                                        if (vol >= 0) 0xc00 + vol else fx
+                                                    },
+                                                    noteVolumes = List(pattern.notes.size) { -1 },
+                                                )
+                                            }
+                                        } else {
+                                            current.patterns
+                                        }
+                                        current.copy(
+                                            format = format,
+                                            importedModule = false,
+                                            patterns = patterns,
+                                        )
+                                    }
                                 }
                             },
                             label = { Text(format.name) },

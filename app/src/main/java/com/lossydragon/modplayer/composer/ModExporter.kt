@@ -74,7 +74,7 @@ object ModExporter {
     internal fun instrument(project: TrackerProject, index: Int): Instrument =
         allInstruments(project)[index]
 
-    fun encode(project: TrackerProject): ByteArray {
+    fun encode(project: TrackerProject, includeVolumes: Boolean = true): ByteArray {
         val instruments = allInstruments(project)
         val channels = project.channelCount
         val out = ByteArrayOutputStream(
@@ -118,7 +118,10 @@ object ModExporter {
                 pattern.effect(0, it) in 0xf20..0xfff
             }
             val tempoChannel = if (!explicitTempo && !project.importedModule) {
-                (0 until channels).firstOrNull { pattern.effect(0, it) == NO_EFFECT }
+                (0 until channels).firstOrNull {
+                    pattern.effect(0, it) == NO_EFFECT &&
+                        (!includeVolumes || pattern.volume(0, it) == -1)
+                }
             } else {
                 null
             }
@@ -137,8 +140,14 @@ object ModExporter {
                     out.write((sample and 0xf0) or (period shr 8))
                     out.write(period and 0xff)
                     val cut = !project.sustainEmptyRows && note == EMPTY_NOTE &&
+                        pattern.volume(row, channel) < 0 &&
                         instruments.getOrNull(activeSamples[channel] - 1)?.loop == true
-                    val command = pattern.effect(row, channel)
+                    val authored = pattern.effect(row, channel)
+                    val volume = if (includeVolumes) pattern.volume(row, channel) else -1
+                    require(volume < 0 || authored == NO_EFFECT) {
+                        "MOD cannot preserve both volume and effect in one cell"
+                    }
+                    val command = if (volume >= 0) 0xc00 + volume else authored
                     val effect = when {
                         tempo -> 0x0f
                         command != NO_EFFECT -> command shr 8

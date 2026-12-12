@@ -45,7 +45,8 @@ data class TrackerBlock(
     val channels: Int,
     val notes: List<Int>,
     val samples: List<Int>,
-    val effects: List<Int>
+    val effects: List<Int>,
+    val volumes: List<Int> = List(notes.size) { -1 }
 ) {
     fun fits(
         row: Int,
@@ -63,7 +64,8 @@ data class TrackerPattern(
     val samples: List<Int> = List(TRACK_ROWS * TRACK_CHANNELS) { 0 },
     val effects: List<Int> = List(TRACK_ROWS * TRACK_CHANNELS) { NO_EFFECT },
     val channelCount: Int = TRACK_CHANNELS,
-    val useChannelDefaults: Boolean = true
+    val useChannelDefaults: Boolean = true,
+    val noteVolumes: List<Int> = List(notes.size) { -1 }
 ) {
     init {
         require(channelCount in TRACK_CHANNELS..MAX_TRACK_CHANNELS)
@@ -71,6 +73,7 @@ data class TrackerPattern(
         require(notes.all { it in HOLD_NOTE until NOTE_COUNT })
         require(samples.size == notes.size && samples.all { it in 0..MAX_INSTRUMENTS })
         require(effects.size == notes.size && effects.all { it in NO_EFFECT..0xfff })
+        require(noteVolumes.size == notes.size && noteVolumes.all { it in -1..64 })
     }
 
     fun note(row: Int, channel: Int): Int = notes[row * channelCount + channel]
@@ -84,6 +87,15 @@ data class TrackerPattern(
             }
 
     fun effect(row: Int, channel: Int): Int = effects[row * channelCount + channel]
+
+    fun volume(row: Int, channel: Int): Int = noteVolumes[row * channelCount + channel]
+
+    fun withVolume(row: Int, channel: Int, volume: Int): TrackerPattern {
+        require(row in 0 until TRACK_ROWS && channel in 0 until channelCount)
+        require(volume in -1..64)
+        val index = row * channelCount + channel
+        return copy(noteVolumes = noteVolumes.toMutableList().apply { set(index, volume) })
+    }
 
     fun withNote(row: Int, channel: Int, note: Int, sample: Int = 0): TrackerPattern {
         require(row in 0 until TRACK_ROWS && channel in 0 until channelCount)
@@ -104,6 +116,7 @@ data class TrackerPattern(
 
     fun clearCell(row: Int, channel: Int): TrackerPattern =
         withNote(row, channel, EMPTY_NOTE).withEffect(row, channel, NO_EFFECT)
+            .withVolume(row, channel, -1)
 
     fun copyBlock(range: TrackerRange): TrackerBlock {
         require(range.lastChannel < channelCount)
@@ -121,6 +134,7 @@ data class TrackerPattern(
                 sample(it / channelCount, it % channelCount)
             },
             effects = indices.map { effects[it] },
+            volumes = indices.map { noteVolumes[it] },
         )
     }
 
@@ -134,6 +148,7 @@ data class TrackerPattern(
         val newNotes = notes.toMutableList()
         val newSamples = samples.toMutableList()
         val newEffects = effects.toMutableList()
+        val newVolumes = noteVolumes.toMutableList()
         repeat(block.rows) { r ->
             repeat(block.channels) { c ->
                 val source = r * block.channels + c
@@ -141,9 +156,15 @@ data class TrackerPattern(
                 newNotes[target] = block.notes[source]
                 newSamples[target] = block.samples[source]
                 newEffects[target] = block.effects[source]
+                newVolumes[target] = block.volumes[source]
             }
         }
-        return copy(notes = newNotes, samples = newSamples, effects = newEffects)
+        return copy(
+            notes = newNotes,
+            samples = newSamples,
+            effects = newEffects,
+            noteVolumes = newVolumes,
+        )
     }
 
     fun clearBlock(range: TrackerRange): TrackerPattern = copy(
@@ -152,6 +173,9 @@ data class TrackerPattern(
         },
         samples = samples.mapIndexed { index, sample ->
             if (range.contains(index / channelCount, index % channelCount)) 0 else sample
+        },
+        noteVolumes = noteVolumes.mapIndexed { index, volume ->
+            if (range.contains(index / channelCount, index % channelCount)) -1 else volume
         },
         effects = effects.mapIndexed { index, effect ->
             if (range.contains(index / channelCount, index % channelCount)) {
@@ -174,7 +198,7 @@ data class TrackerPattern(
         return (0 until TRACK_ROWS).all { row ->
             (count until channelCount).all { channel ->
                 note(row, channel) == EMPTY_NOTE && sample(row, channel) == 0 &&
-                    effect(row, channel) == NO_EFFECT
+                    effect(row, channel) == NO_EFFECT && volume(row, channel) == -1
             }
         }
     }
@@ -191,6 +215,9 @@ data class TrackerPattern(
             },
             effects = List(size) { i ->
                 if (i % count < channelCount) effect(i / count, i % count) else NO_EFFECT
+            },
+            noteVolumes = List(size) { i ->
+                if (i % count < channelCount) volume(i / count, i % count) else -1
             },
             channelCount = count,
         )

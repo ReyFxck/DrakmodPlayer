@@ -14,7 +14,7 @@ object ScreamExporter {
     )
 
     private fun events(project: TrackerProject): List<List<Event>> {
-        val bytes = ModExporter.encode(project)
+        val bytes = ModExporter.encode(project, includeVolumes = false)
         val cells = TRACK_ROWS * project.channelCount
         return List(project.order.max() + 1) { pattern ->
             List(cells) { index ->
@@ -28,7 +28,15 @@ object ScreamExporter {
                 val sample = (a and 0xf0) or (c shr 4)
                 val effect = c and 15
                 val (fx, param) = convert(effect, p)
-                Event(note, sample, if (effect == 12) p.coerceAtMost(64) else -1, fx, param)
+                val volume = project.patterns[pattern].volume(
+                    index / project.channelCount,
+                    index % project.channelCount,
+                )
+                require(volume < 0 || effect != 12) {
+                    "S3M/IT cannot store both Cxx translation and a separate volume"
+                }
+                val outVolume = if (effect == 12) p.coerceAtMost(64) else volume
+                Event(note, sample, outVolume, fx, param)
             }
         }
     }
@@ -260,7 +268,7 @@ object ScreamExporter {
                 if (fx) {
                     out.push(event.fx)
                     val param = when {
-                        !it && event.fx == 24 -> event.p / 2
+                        !it && event.fx == 24 -> (event.p + 1) / 2
                         !it && event.fx == 3 -> (event.p / 10 shl 4) or (event.p % 10)
                         else -> event.p
                     }

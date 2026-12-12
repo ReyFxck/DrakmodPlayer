@@ -6,7 +6,7 @@ import java.io.ByteArrayOutputStream
 object XmExporter {
     fun encode(project: TrackerProject): ByteArray {
         // Reuse validated MOD event semantics, including tempo, sample memory and empty-row cuts.
-        val mod = ModExporter.encode(project)
+        val mod = ModExporter.encode(project, includeVolumes = false)
         val channels = project.channelCount
         val patternCount = project.order.max() + 1
         val instruments = ModExporter.allInstruments(project)
@@ -42,7 +42,8 @@ object XmExporter {
                 val note = if (period == 0) 0 else ModExporter.periods.indexOf(period) + 37
                 out.write(note)
                 out.write((a and 0xf0) or (c shr 4))
-                out.write(0) // volume column; effects are retained in the FX column
+                val volume = project.patterns[pattern].volume(cell / channels, cell % channels)
+                out.write(if (volume >= 0) 0x10 + volume else 0)
                 out.write(c and 15)
                 out.write(d)
             }

@@ -117,10 +117,63 @@ class ModuleFormatsTest {
             assertEquals(source.bpm, decoded.bpm)
             assertEquals(12, decoded.patterns[0].note(0, 0))
             assertEquals(23, decoded.patterns[0].note(1, 2))
-            assertEquals(0xc20, decoded.patterns[0].effect(1, 2))
+            if (format == TrackerFormat.XM) {
+                assertEquals(0xc20, decoded.patterns[0].effect(1, 2))
+            } else {
+                assertEquals(32, decoded.patterns[0].volume(1, 2))
+            }
             assertArrayEquals(ModExporter.instruments[2].data, decoded.customSamples[2].pcm)
             assertArrayEquals(original, format.encode(decoded))
         }
+    }
+
+    @Test
+    fun xmPackedCellsAndLinearFrequencyAreRecognized() {
+        val project = TrackerProject(
+            sustainEmptyRows = true,
+            initialSpeed = 3,
+            xmLinearFrequency = true,
+        ).withNote(0, 0, 1, 12, 2)
+        val raw = XmExporter.encode(project)
+        val start = 345
+        val count = 64 * 4
+        val packed = java.io.ByteArrayOutputStream()
+        repeat(count) { i ->
+            val cell = raw.copyOfRange(start + i * 5, start + i * 5 + 5)
+            var mask = 128
+            cell.forEachIndexed { index, value ->
+                if (value.toInt() != 0) mask = mask or (1 shl index)
+            }
+            packed.write(mask)
+            cell.forEach { if (it.toInt() != 0) packed.write(it.toInt() and 255) }
+        }
+        val encoded = packed.toByteArray()
+        val header = raw.copyOfRange(0, start)
+        header[343] = encoded.size.toByte()
+        header[344] = (encoded.size shr 8).toByte()
+        val bytes = header + encoded + raw.copyOfRange(start + count * 5, raw.size)
+        val imported = ModuleImporter.decode(bytes)
+        assertTrue(imported.xmLinearFrequency)
+        assertEquals(3, imported.initialSpeed)
+        assertEquals(12, imported.patterns[0].note(0, 1))
+        assertArrayEquals(raw, XmExporter.encode(imported))
+    }
+
+    @Test
+    fun nativeVolumeAndEffectCanShareOneCell() {
+        val project = TrackerProject(sustainEmptyRows = true)
+            .withNote(0, 1, 2, 12, 3)
+            .editPattern(0) { it.withEffect(1, 2, 0x448).withVolume(1, 2, 28) }
+        for (format in listOf(TrackerFormat.XM, TrackerFormat.S3M, TrackerFormat.IT)) {
+            val imported = ModuleImporter.decode(format.encode(project))
+            assertEquals(28, imported.patterns[0].volume(1, 2))
+            assertEquals(0x448, imported.patterns[0].effect(1, 2))
+        }
+        assertThrows(IllegalArgumentException::class.java) { ModExporter.encode(project) }
+        val block = project.patterns[0].copyBlock(TrackerRange.between(1, 2, 1, 2))
+        val copied = project.patterns[0].pasteBlock(2, 0, block, project.instrumentCount)
+        assertEquals(28, copied.volume(2, 0))
+        assertEquals(0x448, copied.effect(2, 0))
     }
 
     @Test

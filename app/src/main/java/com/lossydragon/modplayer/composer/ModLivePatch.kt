@@ -32,11 +32,9 @@ internal object ModLivePatch {
             val oldFx = before[offset + 2].toInt() and 15
             val newFx = after[offset + 2].toInt() and 15
             if (oldFx !in listOf(0, 12) || newFx !in listOf(0, 12)) return null
-            if (oldFx == 0 && before[offset + 3].toInt() != 0 ||
-                newFx == 0 && after[offset + 3].toInt() != 0
-            ) {
-                return null
-            }
+            val oldArpeggio = oldFx == 0 && before[offset + 3].toInt() != 0
+            val newArpeggio = newFx == 0 && after[offset + 3].toInt() != 0
+            if (oldArpeggio || newArpeggio) return null
             var packed = 0
             repeat(4) { packed = (packed shl 8) or (after[offset + it].toInt() and 255) }
             changes.add(cell)

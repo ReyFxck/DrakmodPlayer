@@ -124,4 +124,5 @@
     <string name="composer_lesson_back">Back</string>
     <string name="composer_initial_speed">Initial speed: %1$d</string>
     <string name="composer_linear_frequency">Linear frequencies</string>
+    <string name="composer_clear_volume">Clear volume</string>
 </resources>
