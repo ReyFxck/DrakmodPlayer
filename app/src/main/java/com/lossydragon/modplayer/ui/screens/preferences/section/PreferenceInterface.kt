@@ -54,6 +54,24 @@ private val modeItems = persistentListOf(
     ),
 )
 
+private val orientationItems = persistentListOf(
+    PreferenceItem(
+        key = "auto",
+        title = R.string.composer_orientation_auto,
+        description = R.string.composer_orientation_auto_desc,
+    ),
+    PreferenceItem(
+        key = "portrait",
+        title = R.string.composer_orientation_portrait,
+        description = R.string.composer_orientation_portrait_desc,
+    ),
+    PreferenceItem(
+        key = "landscape",
+        title = R.string.composer_orientation_landscape,
+        description = R.string.composer_orientation_landscape_desc,
+    ),
+)
+
 private val styleItems = persistentListOf(
     PreferenceItem(
         key = PaletteStyle.TonalSpot.name,
@@ -119,6 +137,7 @@ fun PreferenceInterface(
         prefs.getThemeColorFlow().map { Color(it) }
     }.collectAsStateWithLifecycle(seed)
 
+    val composerOrientation by prefs.collectPref("auto") { getComposerOrientationFlow() }
     val mode by prefs.collectPref(AppPreferences.DEFAULT_THEME_MODE) { getAppThemeModeFlow() }
 
     val controller = rememberColorPickerController()
@@ -226,7 +245,7 @@ fun PreferenceInterface(
                 selectedKey = mode,
                 onSelected = { scope.launch { prefs.setAppThemeMode(it) } },
                 colors = colors,
-                shapes = ListItemDefaults.segmentedShapes(0, 4),
+                shapes = ListItemDefaults.segmentedShapes(0, 5),
             )
             ChoicePreference(
                 title = R.string.pref_scheme_style,
@@ -235,22 +254,33 @@ fun PreferenceInterface(
                 selectedKey = style.name,
                 onSelected = { scope.launch { prefs.setAppThemeStyle(it) } },
                 colors = colors,
-                shapes = ListItemDefaults.segmentedShapes(1, 4),
+                shapes = ListItemDefaults.segmentedShapes(1, 5),
             )
             SettingsMenuLink(
                 title = { Text(text = stringResource(R.string.pref_theme_color)) },
                 subtitle = { Text(text = color.toHex()) },
                 colors = colors,
-                shapes = ListItemDefaults.segmentedShapes(2, 4),
+                shapes = ListItemDefaults.segmentedShapes(2, 5),
                 onClick = { isThemeColorShowing = true }
             )
             SettingsSwitch(
                 title = { Text(text = stringResource(R.string.pref_amoled)) },
                 subtitle = { Text(text = stringResource(R.string.pref_amoled_desc)) },
                 colors = colors,
-                shapes = ListItemDefaults.segmentedShapes(3, 4),
+                shapes = ListItemDefaults.segmentedShapes(3, 5),
                 state = amoled,
                 onCheckedChange = { scope.launch { prefs.setAppThemeAmoled(it) } }
+            )
+            ChoicePreference(
+                title = R.string.composer_orientation,
+                subtitle = orientationItems.titleOf(composerOrientation)?.let {
+                    stringResource(it)
+                } ?: stringResource(R.string.composer_orientation_auto),
+                items = orientationItems,
+                selectedKey = composerOrientation,
+                onSelected = { scope.launch { prefs.setComposerOrientation(it) } },
+                colors = colors,
+                shapes = ListItemDefaults.segmentedShapes(4, 5),
             )
         }
     )

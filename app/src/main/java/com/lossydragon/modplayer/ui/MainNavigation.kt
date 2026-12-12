@@ -26,6 +26,8 @@ import com.lossydragon.modplayer.di.appModule
 import com.lossydragon.modplayer.player.PlayerViewModel
 import com.lossydragon.modplayer.ui.components.AppSnackbarHostState
 import com.lossydragon.modplayer.ui.components.PlayerErrorEffect
+import com.lossydragon.modplayer.ui.components.collectPref
+import com.lossydragon.modplayer.ui.components.rememberAppPreferences
 import com.lossydragon.modplayer.ui.screens.browser.FileBrowserScreen
 import com.lossydragon.modplayer.ui.screens.composer.ComposerScreen
 import com.lossydragon.modplayer.ui.screens.downloads.NavDownloads
@@ -73,14 +75,21 @@ fun MainNavigation(
     val selectTab = { tab: MainTab -> tabIndex = tab.ordinal }
     val tabStateHolder = rememberSaveableStateHolder()
     val activity = LocalActivity.current
-    DisposableEffect(activity, currentTab) {
+    val prefs = rememberAppPreferences()
+    val orientation by prefs.collectPref("auto") { getComposerOrientationFlow() }
+    val isComposer = currentTab == MainTab.Composer
+    DisposableEffect(activity, isComposer) {
         val previous = activity?.requestedOrientation
-        if (currentTab == MainTab.Composer) {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        }
         onDispose {
-            if (currentTab == MainTab.Composer && previous != null) {
-                activity?.requestedOrientation = previous
+            if (isComposer && previous != null) activity.requestedOrientation = previous
+        }
+    }
+    LaunchedEffect(activity, isComposer, orientation) {
+        if (isComposer && activity != null) {
+            activity.requestedOrientation = when (orientation) {
+                "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
         }
     }

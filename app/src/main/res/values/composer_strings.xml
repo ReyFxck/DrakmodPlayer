@@ -164,4 +164,11 @@
     <string name="composer_rhythm_syncopated">Syncopated</string>
     <string name="composer_rhythm_dance">Dance</string>
     <string name="composer_echo">Echo</string>
+    <string name="composer_orientation">Composer orientation</string>
+    <string name="composer_orientation_auto">Automatic</string>
+    <string name="composer_orientation_auto_desc">Follow system rotation settings</string>
+    <string name="composer_orientation_portrait">Portrait</string>
+    <string name="composer_orientation_portrait_desc">Keep the composer in portrait</string>
+    <string name="composer_orientation_landscape">Landscape</string>
+    <string name="composer_orientation_landscape_desc">Keep the composer in landscape</string>
 </resources>

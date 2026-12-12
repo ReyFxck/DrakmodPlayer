@@ -120,6 +120,14 @@ open class AppPreferences(context: Context) {
     fun getThemeColorFlow(): Flow<Int> = flow(appThemeColor, DEFAULT_THEME_COLOR)
     suspend fun setThemeColor(argb: Int) = set(appThemeColor, argb)
 
+    /* Composer */
+    private val composerOrientation = stringPreferencesKey("composer_orientation")
+    fun getComposerOrientationFlow() = flow(composerOrientation, "auto")
+    suspend fun setComposerOrientation(value: String) = set(
+        composerOrientation,
+        value.takeIf { it in listOf("auto", "portrait", "landscape") } ?: "auto",
+    )
+
     /* File Browser */
     private val lastDirectoryUri = stringPreferencesKey("last_directory_uri")
     fun getLastDirectoryFlow() = flowNullable(lastDirectoryUri)

@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
@@ -47,6 +48,7 @@ internal fun InstrumentEditor(
     onUse: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val compact = LocalConfiguration.current.screenWidthDp < 600
     val instrument = remember(project, index) { ModExporter.instrument(project, index) }
     val sample = project.customSamples.getOrNull(index - project.factoryCount)
     val canAdd = project.instrumentCount < MAX_INSTRUMENTS && !busy
@@ -74,14 +76,14 @@ internal fun InstrumentEditor(
             color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Column(Modifier.padding(10.dp)) {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         stringResource(R.string.composer_instruments) +
                             " ${project.instrumentCount}/$MAX_INSTRUMENTS",
-                        modifier = Modifier.weight(1f),
+                        modifier = if (compact) Modifier.fillMaxWidth() else Modifier.weight(1f),
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Box {
@@ -128,40 +130,9 @@ internal fun InstrumentEditor(
                         TextButton(onClick = onClearMessage) { Text("OK") }
                     }
                 }
-                Row(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    LazyColumn(
-                        modifier = Modifier.width(142.dp).fillMaxHeight(),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        items(project.instrumentCount) { slot ->
-                            Surface(
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    onStop()
-                                    onSelect(slot)
-                                },
-                                shape = RoundedCornerShape(6.dp),
-                                color = if (slot == index) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                            ) {
-                                Text(
-                                    "${(slot + 1).toString(16).uppercase().padStart(2, '0')} " +
-                                        instrumentLabel(project, slot),
-                                    modifier = Modifier.padding(8.dp),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
+                val details: @Composable (Modifier) -> Unit = { detailModifier ->
                     Column(
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                            .verticalScroll(rememberScrollState()),
+                        modifier = detailModifier.verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         if (sample != null) {
@@ -429,6 +400,60 @@ internal fun InstrumentEditor(
                         }
                     }
                 }
+                if (compact) {
+                    Column(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        val pickerState = rememberLazyListState()
+                        LaunchedEffect(index) {
+                            val visible = pickerState.layoutInfo.visibleItemsInfo
+                            if (visible.none { it.index == index }) pickerState.scrollToItem(index)
+                        }
+                        LazyRow(
+                            state = pickerState,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            items(project.instrumentCount) { slot ->
+                                InstrumentChoice(
+                                    project,
+                                    slot,
+                                    slot == index,
+                                    {
+                                        onStop()
+                                        onSelect(slot)
+                                    },
+                                    Modifier.width(125.dp),
+                                )
+                            }
+                        }
+                        details(Modifier.weight(1f).fillMaxWidth())
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        LazyColumn(
+                            modifier = Modifier.width(142.dp).fillMaxHeight(),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            items(project.instrumentCount) { slot ->
+                                InstrumentChoice(
+                                    project,
+                                    slot,
+                                    slot == index,
+                                    {
+                                        onStop()
+                                        onSelect(slot)
+                                    },
+                                    Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                        details(Modifier.weight(1f).fillMaxHeight())
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
@@ -446,6 +471,33 @@ internal fun InstrumentEditor(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun InstrumentChoice(
+    project: TrackerProject,
+    slot: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(6.dp),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+    ) {
+        Text(
+            "${(slot + 1).toString(16).uppercase().padStart(2, '0')} " +
+                instrumentLabel(project, slot),
+            modifier = Modifier.padding(8.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

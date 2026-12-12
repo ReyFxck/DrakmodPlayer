@@ -457,3 +457,20 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
 - Ainda pendentes: backend HivelyTracker completo, modo instrumento IT,
   espectrograma do mix ao vivo, outros efeitos temporais e validação no
   dispositivo. EQ durante playback não entra na renderização offline.
+
+### Compositor adaptativo
+
+- Orientação do compositor persistida nas configurações: automática (segue
+  o sistema), vertical ou horizontal; a orientação anterior é restaurada ao
+  sair do compositor. A atividade já trata mudanças de configuração sem
+  recriar o player.
+- Layout compacto com duas barras de edição, controles principais
+  prioritários, piano de uma oitava, linhas de 30 dp, seleção de instrumentos
+  horizontal e mixer de uma coluna. Em telas largas, duas oitavas, uma barra
+  de edição, instrumentos lado a lado e mixer de duas colunas.
+- Corrigido acompanhamento automático da linha durante REC, rolagem da
+  grade quando o modo clássico não está visível, faixa de notas no topo do
+  teclado e excesso de entradas de undo ao ajustar volume do mixer.
+- Testes de geometria das duas orientações, limites de oitavas por formato
+  e revelação do canal selecionado. Validação física de toque/rotação e
+  desempenho continua necessária.
