@@ -90,8 +90,6 @@ fun ContentResolver.queryDirectoryEntries(treeRoot: Uri, docId: String): List<Di
     return entries
 }
 
-private const val DOWNLOAD_ROOT = "TheModArchive"
-
 private inline fun <T> orNullLogged(block: () -> T?): T? = try {
     block()
 } catch (e: Exception) {
@@ -144,14 +142,14 @@ private fun ContentResolver.findOrCreateChildDir(
     return newUri?.let { DocumentsContract.getDocumentId(it) }
 }
 
-/** The download directory for [module], `TheModArchive/{artist}/`, created if needed. */
+/** The download directory for [module], grouped by source and artist. */
 private fun Context.getDownloadDir(
     rootUri: Uri,
     module: Module
 ): Uri? = orNullLogged {
     val rootDoc = DocumentsContract.getTreeDocumentId(rootUri)
     val cr = contentResolver
-    val tmaDoc = cr.findOrCreateChildDir(rootUri, rootDoc, DOWNLOAD_ROOT) ?: return null
+    val tmaDoc = cr.findOrCreateChildDir(rootUri, rootDoc, module.downloadRoot) ?: return null
     val artistDoc = cr.findOrCreateChildDir(rootUri, tmaDoc, module.artist) ?: tmaDoc
     DocumentsContract.buildDocumentUriUsingTree(rootUri, artistDoc)
 }
@@ -163,11 +161,12 @@ private fun Context.getDownloadDir(
 internal fun Context.findDownloadedModule(
     rootUri: Uri,
     artist: String,
-    filename: String
+    filename: String,
+    downloadRoot: String,
 ): Uri? = orNullLogged {
     val rootDocId = DocumentsContract.getTreeDocumentId(rootUri)
     val cr = contentResolver
-    val tmaDocId = cr.findChild(rootUri, rootDocId, DOWNLOAD_ROOT, dirOnly = true)
+    val tmaDocId = cr.findChild(rootUri, rootDocId, downloadRoot, dirOnly = true)
     val dirDocId = tmaDocId?.let { cr.findChild(rootUri, it, artist, dirOnly = true) ?: it }
     dirDocId?.let { cr.findChild(rootUri, it, filename) }
         ?.let { DocumentsContract.buildDocumentUriUsingTree(rootUri, it) }

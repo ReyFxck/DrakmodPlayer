@@ -7,6 +7,7 @@ import com.lossydragon.modplayer.data.DownloadHistoryRepository
 import com.lossydragon.modplayer.data.ModArchiveService
 import com.lossydragon.modplayer.data.ModuleRepository
 import com.lossydragon.modplayer.data.PlaylistRepository
+import com.lossydragon.modplayer.data.PublicModuleCatalog
 import com.lossydragon.modplayer.data.SafDataSource
 import com.lossydragon.modplayer.db.AppDatabase
 import com.lossydragon.modplayer.db.AppPreferences
@@ -43,7 +44,7 @@ val appModule = module {
 
     // ViewModels
     viewModel { FileBrowserViewModel(get(), get(), get()) }
-    viewModel { DownloadsViewModel(get(), get(), get(), get(), get(), get()) }
+    viewModel { DownloadsViewModel(get(), get(), get(), get(), get(), get(), get()) }
     viewModel { PlayerViewModel(get(), get(), get()) }
     viewModel { PlaylistsViewModel(get()) }
 
@@ -88,6 +89,7 @@ val appModule = module {
         }
     }
     single { ModArchiveService(get(), get()) }
+    single { PublicModuleCatalog(get(), androidContext().cacheDir) }
 
     // Media Player
     single<Engine> { PlayerEngine(androidContext(), get()) }

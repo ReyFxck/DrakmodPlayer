@@ -63,7 +63,7 @@ fun legacyPaletteStyleName(ordinal: Int?): String =
 open class AppPreferences(context: Context) {
 
     companion object {
-        const val DEFAULT_THEME_STYLE = "Rainbow" // Accents UI element with gray-ish background
+        const val DEFAULT_THEME_STYLE = "TonalSpot" // Tinted surfaces from the purple seed
         const val DEFAULT_THEME_COLOR: Int = 0xFF660099.toInt() // Purple
 
         const val THEME_MODE_DARK = "dark"

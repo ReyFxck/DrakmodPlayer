@@ -37,7 +37,8 @@ internal fun DownloadModuleScreen(
     moduleId: Int,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    onPlay: (Module) -> Unit
+    onPlay: (Module) -> Unit,
+    publicModule: Module? = null,
 ) {
     val context = LocalContext.current
     val state by viewModel.moduleResultState.collectAsStateWithLifecycle()
@@ -47,8 +48,10 @@ internal fun DownloadModuleScreen(
     // Once per entry (the ViewModel is shared, so its result may be another entry's),
     // and again if the result was lost with the process.
     var requested by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(moduleId) {
-        if (!requested || state.result == null) {
+    LaunchedEffect(moduleId, publicModule) {
+        if (publicModule != null) {
+            if (state.result?.module != publicModule) viewModel.showPublicModule(publicModule)
+        } else if (!requested || state.result == null) {
             requested = true
             viewModel.getModuleById(moduleId)
         }

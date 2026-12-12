@@ -49,13 +49,15 @@ fun DownloadSearchScreen(
     val scope = rememberCoroutineScope()
 
     var query by rememberSaveable { mutableStateOf("") }
-    var type by rememberSaveable { mutableStateOf(SearchType.TITLE) }
+    var selectedType by rememberSaveable { mutableStateOf<SearchType?>(null) }
+    val type = selectedType ?: if (hasApiKey) SearchType.TITLE else SearchType.MODLAND
+    val canSearch = hasApiKey || type == SearchType.MODLAND || type == SearchType.SCENE
     var hasInteracted by rememberSaveable { mutableStateOf(false) }
     var hasAutoFocused by rememberSaveable { mutableStateOf(false) }
 
     val submit: () -> Unit = {
         val error = when {
-            !hasApiKey -> R.string.snack_no_api
+            !canSearch -> R.string.snack_no_api
             query.length < MIN_QUERY -> R.string.snack_query_too_short
             else -> null
         }
@@ -108,8 +110,18 @@ fun DownloadSearchScreen(
                         content = {
                             Text(
                                 text = annotatedLinkString(
-                                    text = stringResource(R.string.search_api_credits),
-                                    url = Constants.TMA_BASE_URL,
+                                    text = when (type) {
+                                        SearchType.MODLAND ->
+                                            stringResource(R.string.search_source_modland)
+                                        SearchType.SCENE ->
+                                            stringResource(R.string.search_source_scene)
+                                        else -> stringResource(R.string.search_api_credits)
+                                    },
+                                    url = when (type) {
+                                        SearchType.MODLAND -> "https://modland.com"
+                                        SearchType.SCENE -> "https://files.scene.org"
+                                        else -> Constants.TMA_BASE_URL
+                                    },
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -144,7 +156,7 @@ fun DownloadSearchScreen(
                         SearchField(
                             modifier = Modifier.focusRequester(focusRequester),
                             query = query,
-                            enabled = hasApiKey,
+                            enabled = canSearch,
                             isError = hasInteracted && query.length < MIN_QUERY,
                             onQueryChange = {
                                 query = it
@@ -167,7 +179,7 @@ fun DownloadSearchScreen(
                                     checked = type == SearchType.TITLE,
                                     enabled = hasApiKey,
                                     shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-                                    onClick = { type = SearchType.TITLE },
+                                    onClick = { selectedType = SearchType.TITLE },
                                 )
                                 SearchTypeButton(
                                     modifier = Modifier.weight(1f),
@@ -175,10 +187,36 @@ fun DownloadSearchScreen(
                                     checked = type == SearchType.ARTIST,
                                     enabled = hasApiKey,
                                     shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-                                    onClick = { type = SearchType.ARTIST },
+                                    onClick = { selectedType = SearchType.ARTIST },
                                 )
                             }
                         )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(
+                                ButtonGroupDefaults.ConnectedSpaceBetween
+                            ),
+                        ) {
+                            SearchTypeButton(
+                                modifier = Modifier.weight(1f),
+                                label = stringResource(R.string.search_source_modland),
+                                checked = type == SearchType.MODLAND,
+                                enabled = true,
+                                shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                                onClick = { selectedType = SearchType.MODLAND },
+                            )
+                            SearchTypeButton(
+                                modifier = Modifier.weight(1f),
+                                label = stringResource(R.string.search_source_scene),
+                                checked = type == SearchType.SCENE,
+                                enabled = true,
+                                shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                                onClick = { selectedType = SearchType.SCENE },
+                            )
+                        }
 
                         SectionLabel(text = stringResource(R.string.search_discover))
 
@@ -197,7 +235,7 @@ fun DownloadSearchScreen(
                                     modifier = Modifier.weight(1f),
                                     icon = Icons.Default.History,
                                     label = stringResource(R.string.history),
-                                    enabled = hasApiKey,
+                                    enabled = true,
                                     onClick = onHistory,
                                 )
                             }

@@ -1,0 +1,201 @@
+package com.lossydragon.modplayer.data
+
+import com.lossydragon.modplayer.model.ArtistInfo
+import com.lossydragon.modplayer.model.GuessedArtists
+import com.lossydragon.modplayer.model.Module
+import com.lossydragon.modplayer.model.SearchListResult
+import io.ktor.client.HttpClient
+import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.get
+import io.ktor.client.request.parameter
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.utils.io.readAvailable
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.URI
+import java.util.zip.ZipFile
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/** Public, token-free catalogues also used by Aura Player. No audio conversion. */
+class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
+    private val index = File(cacheDir, "modland-allmods.zip")
+    private val indexLock = Mutex()
+
+    suspend fun searchModland(query: String, page: Int): Result<SearchListResult> = search {
+        indexLock.withLock {
+            refreshIndex()
+            ZipFile(index).use { zip ->
+                val entry = zip.entries().asSequence().firstOrNull {
+                    !it.isDirectory && it.name.substringAfterLast('/').equals("allmods.txt", true)
+                } ?: error("Modland catalogue has no allmods.txt")
+                require(entry.size in 1..MAX_TEXT_BYTES) { "Modland catalogue is too large" }
+                zip.getInputStream(entry).bufferedReader().use { reader ->
+                    val matches = mutableListOf<Module>()
+                    val terms = query.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+                    var total = 0
+                    var readChars = 0L
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val line = reader.readLine() ?: break
+                        readChars += line.length + 1
+                        require(readChars <= MAX_TEXT_BYTES) { "Modland catalogue is too large" }
+                        val path = line.substringAfter('\t', "")
+                        if (!terms.all { path.contains(it, ignoreCase = true) }) continue
+                        val module = modlandModule(line) ?: continue
+                        if (total / PAGE_SIZE + 1 == page) matches.add(module)
+                        total++
+                    }
+                    pageResult(matches, total)
+                }
+            }
+        }
+    }
+
+    suspend fun searchScene(query: String, page: Int): Result<SearchListResult> = search {
+        val bytes = fetchBytes("https://files.scene.org/api/search/", MAX_JSON_BYTES) {
+            parameter("q", query.take(90))
+        }
+        val response = Json { ignoreUnknownKeys = true }.decodeFromString<SceneResponse>(
+            bytes.decodeToString(),
+        )
+        check(response.success) { "Scene.org search unavailable" }
+        val matches = response.files.take(1500).mapNotNull {
+            sceneModule(it.fullPath, it.size)
+        }.distinctBy { it.url }
+        val offset = ((page - 1) * PAGE_SIZE).coerceAtLeast(0)
+        pageResult(matches.drop(offset).take(PAGE_SIZE), matches.size)
+    }
+
+    private suspend fun refreshIndex() {
+        if (index.isFile && System.currentTimeMillis() - index.lastModified() < WEEK_MS) return
+        val pending = File(index.parentFile, "modland-allmods.pending")
+        try {
+            val bytes = fetchBytes("https://modland.com/allmods.zip", MAX_ZIP_BYTES)
+            pending.writeBytes(bytes)
+            ZipFile(pending).use { zip ->
+                require(zip.entries().asSequence().any {
+                    !it.isDirectory &&
+                        it.name.substringAfterLast('/').equals("allmods.txt", true) &&
+                        it.size in 1..MAX_TEXT_BYTES
+                }) { "Invalid Modland catalogue" }
+            }
+            check(pending.renameTo(index)) { "Could not save Modland catalogue" }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!index.isFile) throw e
+            // Keep the previous valid index when an update is unavailable.
+        } finally {
+            pending.delete()
+        }
+    }
+
+    private suspend fun fetchBytes(
+        url: String,
+        maxBytes: Int,
+        configure: HttpRequestBuilder.() -> Unit = {},
+    ): ByteArray {
+        val channel = client.get(url, configure).bodyAsChannel()
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        while (!channel.isClosedForRead) {
+            val count = channel.readAvailable(buffer, 0, buffer.size)
+            if (count < 0) break
+            require(output.size() + count <= maxBytes) { "Catalogue response too large" }
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
+    }
+
+    private suspend fun search(
+        block: suspend CoroutineScope.() -> SearchListResult,
+    ): Result<SearchListResult> = withContext(Dispatchers.IO) {
+        try {
+            Result.success(block())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+}
+
+@Serializable
+private data class SceneResponse(
+    val success: Boolean = false,
+    val files: List<SceneFile> = emptyList(),
+)
+
+@Serializable
+private data class SceneFile(val fullPath: String = "", val size: Long = 0)
+
+private const val PAGE_SIZE = 25
+private const val MAX_ZIP_BYTES = 16 * 1024 * 1024
+private const val MAX_TEXT_BYTES = 130L * 1024 * 1024
+private const val MAX_JSON_BYTES = 2 * 1024 * 1024
+private const val MAX_MODULE_BYTES = 20L * 1024 * 1024
+private const val WEEK_MS = 7L * 24 * 60 * 60 * 1000
+
+private val trackerExtensions = setOf(
+    "mod", "xm", "s3m", "it", "mptm", "669", "stm", "med", "mtm", "okt",
+    "amf", "ams", "dbm", "digi", "dmf", "dsm", "dtm", "far", "imf", "m15",
+    "mdl", "mt2", "nst", "psm", "ptm", "stx", "ult", "wow", "umx", "gdm",
+)
+
+private fun safePath(path: String): Boolean = path.length in 1..1000 &&
+    '\\' !in path && ':' !in path && path.none { it.isISOControl() } &&
+    path.split('/').none { it.isEmpty() || it == "." || it == ".." }
+
+internal fun modlandModule(line: String): Module? {
+    if (line.length > 4096) return null
+    val size = line.substringBefore('\t').toLongOrNull() ?: return null
+    val path = line.substringAfter('\t', "")
+    val parts = path.split('/')
+    if (parts.size < 3 || !safePath(path)) return null
+    val artist = parts.drop(1).dropLast(1).joinToString(" - ")
+    return publicModule("modland.com", "/pub/modules/$path", parts.last(), artist, size)
+}
+
+internal fun sceneModule(rawPath: String, size: Long): Module? {
+    val path = rawPath.removePrefix("/")
+    if (!safePath(path)) return null
+    return publicModule(
+        "files.scene.org", "/get/$path", path.substringAfterLast('/'), "Scene.org", size,
+    )
+}
+
+private fun publicModule(
+    host: String,
+    path: String,
+    filename: String,
+    artist: String,
+    size: Long,
+): Module? {
+    val format = filename.substringAfterLast('.', "").lowercase()
+    if (format !in trackerExtensions || size !in 100..MAX_MODULE_BYTES) return null
+    val url = URI("https", host, path, null).toASCIIString()
+    return Module(
+        id = url.hashCode(),
+        filename = filename,
+        format = format.uppercase(),
+        songtitle = filename.substringBeforeLast('.'),
+        bytes = size.toInt(),
+        url = url,
+        infopage = URI("https", host, "/", null).toASCIIString(),
+        artistInfo = ArtistInfo(guessed_artist = GuessedArtists(listOf(artist))),
+    )
+}
+
+private fun pageResult(modules: List<Module>, total: Int) = SearchListResult(
+    module = modules,
+    results = total,
+    totalpages = (total + PAGE_SIZE - 1) / PAGE_SIZE,
+)

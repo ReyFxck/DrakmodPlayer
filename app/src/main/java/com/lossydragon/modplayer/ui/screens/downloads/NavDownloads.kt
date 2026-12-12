@@ -31,6 +31,10 @@ private sealed interface NavKeyDownload : NavKey {
     @Serializable data class Artist(val id: Int, val alias: String) : NavKeyDownload
 
     @Serializable data class Module(val moduleId: Int) : NavKeyDownload
+
+    @Serializable data class PublicModule(
+        val module: com.lossydragon.modplayer.model.Module,
+    ) : NavKeyDownload
 }
 
 @Composable
@@ -56,7 +60,15 @@ fun NavDownloads(
             viewModel = downloadsViewModel,
             request = request,
             onBack = backStack::removeLastOrNull,
-            onModuleClick = { backStack.add(NavKeyDownload.Module(it)) },
+            onModuleClick = { module ->
+                if (request is ResultRequest.Search &&
+                    request.type in setOf(SearchType.MODLAND, SearchType.SCENE)
+                ) {
+                    backStack.add(NavKeyDownload.PublicModule(module))
+                } else {
+                    backStack.add(NavKeyDownload.Module(module.id))
+                }
+            },
             onArtistClick = { id, alias -> backStack.add(NavKeyDownload.Artist(id, alias)) },
         )
     }
@@ -98,6 +110,25 @@ fun NavDownloads(
 
             entry<NavKeyDownload.Artist> {
                 results(ResultRequest.Artist(it.id, it.alias))
+            }
+
+            entry<NavKeyDownload.PublicModule> { key ->
+                DownloadModuleScreen(
+                    modifier = modifier,
+                    viewModel = downloadsViewModel,
+                    snackbarHostState = snackbarHostState,
+                    moduleId = key.module.id,
+                    publicModule = key.module,
+                    onBack = { backStack.removeLastOrNull() },
+                    onPlay = { module ->
+                        scope.launch {
+                            downloadsViewModel.findDownloaded(module)?.let {
+                                playerViewModel.play(it)
+                                onNavigateToPlayer()
+                            }
+                        }
+                    },
+                )
             }
 
             entry<NavKeyDownload.Module> { key ->

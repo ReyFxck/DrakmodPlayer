@@ -14,6 +14,7 @@ import com.lossydragon.modplayer.R
 import com.lossydragon.modplayer.data.DownloadHistoryRepository
 import com.lossydragon.modplayer.data.ModArchiveService
 import com.lossydragon.modplayer.data.ModuleRepository
+import com.lossydragon.modplayer.data.PublicModuleCatalog
 import com.lossydragon.modplayer.data.ResultPagingSource
 import com.lossydragon.modplayer.data.SafDataSource
 import com.lossydragon.modplayer.db.AppPreferences
@@ -26,6 +27,7 @@ import com.lossydragon.modplayer.model.ResultItem
 import com.lossydragon.modplayer.model.SearchListResult
 import com.lossydragon.modplayer.model.TypeResult
 import com.lossydragon.modplayer.util.UiText
+import com.lossydragon.renderer.model.ModInfo
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
@@ -56,7 +58,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
-enum class SearchType { ARTIST, TITLE }
+enum class SearchType { ARTIST, TITLE, MODLAND, SCENE }
 
 enum class SearchResultType { NONE, MODULES, ARTISTS }
 
@@ -102,11 +104,13 @@ class DownloadsViewModel(
     private val historyRepo: DownloadHistoryRepository,
     private val moduleRepo: ModuleRepository,
     private val saf: SafDataSource,
-    prefs: AppPreferences
+    prefs: AppPreferences,
+    private val publicCatalog: PublicModuleCatalog,
 ) : ViewModel() {
 
     private companion object {
         const val DOWNLOAD_BUFFER_BYTES = 64 * 1024
+        const val PUBLIC_MODULE_MAX_BYTES = 20L * 1024 * 1024
         const val DOWNLOAD_REQUEST_TIMEOUT_MS = 10 * 60 * 1000L
         const val DOWNLOAD_SOCKET_TIMEOUT_MS = 60 * 1000L
     }
@@ -141,6 +145,14 @@ class DownloadsViewModel(
                 ) {
                     service.getArtistSearch(request.query, it)
                 }
+
+                is ResultRequest.Search if request.type == SearchType.MODLAND ->
+                    pager(SearchListResult::module) {
+                        publicCatalog.searchModland(request.query, it)
+                    }
+
+                is ResultRequest.Search if request.type == SearchType.SCENE ->
+                    pager(SearchListResult::module) { publicCatalog.searchScene(request.query, it) }
 
                 is ResultRequest.Search -> pager(SearchListResult::module) {
                     service.searchByFileNameOrTitle(request.query, it)
@@ -179,6 +191,22 @@ class DownloadsViewModel(
         }
     }
 
+    fun showPublicModule(module: Module) {
+        viewModelScope.launch {
+            moduleResultState.update {
+                it.copy(isLoading = true, isRandom = false, softError = null, result = null)
+            }
+            val exists = checkExists(module)
+            moduleResultState.update {
+                it.copy(
+                    result = ModuleResult(module = module),
+                    moduleExists = exists,
+                    isLoading = false,
+                )
+            }
+        }
+    }
+
     fun getRandomModule() = getModuleById(-1)
 
     fun downloadModule(module: Module) {
@@ -204,7 +232,11 @@ class DownloadsViewModel(
                         socketTimeoutMillis = DOWNLOAD_SOCKET_TIMEOUT_MS
                     }
                 }
+                val isPublicModule = module.downloadRoot != "TheModArchive"
                 val totalBytes = response.contentLength() ?: 0L
+                if (isPublicModule) {
+                    require(totalBytes <= PUBLIC_MODULE_MAX_BYTES) { "Module is too large" }
+                }
                 val channel = response.bodyAsChannel()
                 var bytesRead = 0L
                 var lastPercent = -1
@@ -219,6 +251,9 @@ class DownloadsViewModel(
                         if (read < 0) break
                         out.write(buf, 0, read)
                         bytesRead += read
+                        if (isPublicModule) {
+                            require(bytesRead <= PUBLIC_MODULE_MAX_BYTES) { "Module is too large" }
+                        }
                         if (totalBytes > 0) {
                             // Whole-percent steps only; per-chunk updates recompose too often.
                             val percent = (bytesRead * 100 / totalBytes).toInt()
@@ -228,6 +263,12 @@ class DownloadsViewModel(
                                 moduleResultState.update { it.copy(downloadStatus = status) }
                             }
                         }
+                    }
+                }
+
+                if (isPublicModule) {
+                    require(saf.testModule(download.partUri, ModInfo())) {
+                        "The source did not return a playable tracker module"
                     }
                 }
 
@@ -337,6 +378,7 @@ class DownloadsViewModel(
             rootUri = rootUri,
             artist = module.artist,
             filename = module.downloadFilename,
+            downloadRoot = module.downloadRoot,
         )
     }
 }

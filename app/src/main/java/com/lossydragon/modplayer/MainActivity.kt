@@ -169,8 +169,11 @@ class MainActivity : ComponentActivity() {
             permissionRequest.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
 
-        handleViewIntent(intent)
-        if (savedInstanceState == null) handleSearchIntent(intent)
+        // A restored Activity must not replay the original file-open or voice-search intent.
+        if (savedInstanceState == null) {
+            handleViewIntent(intent)
+            handleSearchIntent(intent)
+        }
 
         setContent {
             AppTheme {

@@ -294,9 +294,11 @@
     <string name="search">Search</string>
     <string name="search_by">Search by</string>
     <string name="search_discover">Discover</string>
-    <string name="search_no_api_message">Search needs a Mod Archive API key.\nAdd yours in the Downloads section of Preferences.</string>
+    <string name="search_no_api_message">Mod Archive requires an API key. Modland and Scene.org can be searched without one. Add your own Mod Archive key in Preferences.</string>
     <string name="search_no_api_title">No API key set</string>
     <string name="search_api_credits">Powered by The Mod Archive</string>
+    <string name="search_source_modland">Modland</string>
+    <string name="search_source_scene">Scene.org</string>
     <string name="search_placeholder">Search modules…</string>
     <string name="search_quick_play_hint">Type to filter. Tap a result to play just that file.</string>
     <string name="search_selection_artist">Artist</string>

@@ -36,6 +36,7 @@ A spiritual successor to [cmatsuoka/xmp-android](https://github.com/cmatsuoka/xm
 - **File browser** — browse your module folders, filter by name, and sort by name, type, or size
 - **Playlists** — create, reorder, and edit playlists, with JSON import and export
 - **Mod Archive downloads** — search [The Mod Archive](https://modarchive.org/), view module details, and download straight into your library, with a history of viewed modules
+- **Public catalogues** — search [Modland](https://modland.com/) and [Scene.org](https://files.scene.org/) without an API key; download original tracker files into source-specific library folders.
 
 ### Interface
 - **Material 3 Expressive** UI with dynamic theming
@@ -84,8 +85,11 @@ A spiritual successor to [cmatsuoka/xmp-android](https://github.com/cmatsuoka/xm
 - The Mod Archive search needs an API key: set `modArchiveApiKey="your-key"` (quotes included —
   the value is used as a Java string literal) in `~/.gradle/gradle.properties`, or
   `ORG_GRADLE_PROJECT_modArchiveApiKey` in the environment. Without one the app builds
-  fine and search stays disabled until a key is entered in the Downloads section of Preferences
-  (a key entered there always takes precedence over the compiled-in one).
+  fine; only Mod Archive search and random discovery require the key (a key entered in the
+  Downloads section of Preferences always takes precedence over the compiled-in one).
+  Modland and Scene.org remain available without a key. The first Modland search downloads
+  a compressed catalogue, cached for seven days; Scene.org uses its public JSON search.
+  These integrations were inspired by Authentic_Hell’s Aura Player.
 
 ---
 

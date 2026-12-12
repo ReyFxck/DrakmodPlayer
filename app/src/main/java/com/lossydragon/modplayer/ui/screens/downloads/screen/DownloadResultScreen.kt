@@ -41,7 +41,7 @@ internal fun DownloadResultScreen(
     request: ResultRequest,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    onModuleClick: (Int) -> Unit,
+    onModuleClick: (Module) -> Unit,
     onArtistClick: (Int, String) -> Unit
 ) {
     val state by viewModel.searchState.collectAsStateWithLifecycle()
@@ -66,7 +66,7 @@ private fun DownloadScreenContent(
     state: DownloadSearchState,
     pagingItems: LazyPagingItems<ResultItem>,
     onBack: () -> Unit,
-    onModuleClick: (Int) -> Unit,
+    onModuleClick: (Module) -> Unit,
     modifier: Modifier = Modifier,
     onArtistClick: (Int, String) -> Unit
 ) {
@@ -140,7 +140,9 @@ private fun DownloadScreenContent(
                     ) {
                         items(
                             count = itemCount,
-                            key = pagingItems.itemKey { it.id }
+                            key = pagingItems.itemKey {
+                                if (it is Module && it.url.isNotEmpty()) it.url else it.id
+                            }
                         ) { idx ->
                             val itemModifier = Modifier
                                 .animateItem()
@@ -154,7 +156,7 @@ private fun DownloadScreenContent(
                                     leadingText = item.format,
                                     trailingText = stringResource(R.string.size_kb, item.sizeKb),
                                     segmentedShapes = shapes,
-                                    onClick = { onModuleClick(item.id) }
+                                    onClick = { onModuleClick(item) }
                                 )
 
                                 is Item -> DownloadListItem(

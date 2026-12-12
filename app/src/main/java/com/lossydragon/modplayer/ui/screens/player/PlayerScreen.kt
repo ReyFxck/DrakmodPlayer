@@ -5,6 +5,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.*
 import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
@@ -16,6 +17,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.graphics.vector.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.tooling.preview.*
@@ -342,7 +344,7 @@ private fun PlayerScreenContent(
 
     var controlsCollapsed by rememberSaveable { mutableStateOf(false) }
     var controlsDrag by remember { mutableFloatStateOf(0f) }
-    val dragThreshold = with(LocalDensity.current) { 36.dp.toPx() }
+    val dragThreshold = with(LocalDensity.current) { 20.dp.toPx() }
 
     Scaffold(
         modifier = modifier,
@@ -403,12 +405,22 @@ private fun PlayerScreenContent(
                         .padding(bottom = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    HorizontalDivider(modifier = Modifier.fillMaxWidth())
-                    // Only the header handles vertical dragging; seeking and the pattern view
-                    // retain their own gestures. The toggle also works without a swipe.
-                    Row(
+                    // The centered handle is both a tap target and a vertical drag target.
+                    val handleDescription = stringResource(
+                        if (controlsCollapsed) {
+                            R.string.desc_expand_player_controls
+                        } else {
+                            R.string.desc_collapse_player_controls
+                        },
+                    )
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .height(32.dp)
+                            .semantics { contentDescription = handleDescription }
+                            .clickable(role = Role.Button) {
+                                controlsCollapsed = !controlsCollapsed
+                            }
                             .draggable(
                                 state = rememberDraggableState { delta -> controlsDrag += delta },
                                 orientation = Orientation.Vertical,
@@ -419,6 +431,19 @@ private fun PlayerScreenContent(
                                     controlsDrag = 0f
                                 },
                             ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 64.dp, height = 4.dp)
+                                .background(
+                                    MaterialTheme.colorScheme.onSurfaceVariant,
+                                    CircleShape,
+                                ),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         PatternInfoRow(frameInfo = frameInfo, modifier = Modifier.weight(1f))
@@ -436,22 +461,6 @@ private fun PlayerScreenContent(
                                     ),
                                 )
                             }
-                        }
-                        IconButton(onClick = { controlsCollapsed = !controlsCollapsed }) {
-                            Icon(
-                                imageVector = if (controlsCollapsed) {
-                                    Icons.Default.KeyboardArrowUp
-                                } else {
-                                    Icons.Default.KeyboardArrowDown
-                                },
-                                contentDescription = stringResource(
-                                    if (controlsCollapsed) {
-                                        R.string.desc_expand_player_controls
-                                    } else {
-                                        R.string.desc_collapse_player_controls
-                                    }
-                                ),
-                            )
                         }
                     }
                     AnimatedVisibility(

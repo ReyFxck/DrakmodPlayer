@@ -101,8 +101,14 @@ data class Module(
         get() = format.lowercase() !in Constants.UNSUPPORTED_EXTENSIONS
     val downloadUrl: String
         get() = url.trim()
+    val downloadRoot: String
+        get() = when {
+            url.startsWith("https://modland.com/") -> "Modland"
+            url.startsWith("https://files.scene.org/") -> "Scene.org"
+            else -> "TheModArchive"
+        }
     val downloadFilename: String
-        get() = url.substringAfterLast('#')
+        get() = if ('#' in url) url.substringAfterLast('#') else filename
     val artist: String
         get() = artistInfo.artist.firstOrNull()
             ?.alias
