@@ -13,6 +13,9 @@ target_compile_options(xmp_static PRIVATE -Wno-unused-function)
 target_sources(xmp_static PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/xmp-extras.c")
 
 # Add OpenMPT
+# Multiple ABI configure processes share this checkout. Lock the patch transaction.
+file(LOCK "${CMAKE_CURRENT_SOURCE_DIR}/openmpt/.drak-waveform.lock"
+        GUARD PROCESS TIMEOUT 120)
 set(OPENMPT_WAVEFORM_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/patches/openmpt-waveform-api.patch")
 execute_process(
         COMMAND git apply --check --ignore-whitespace "${OPENMPT_WAVEFORM_PATCH}"
@@ -57,6 +60,8 @@ else ()
         message(FATAL_ERROR "OpenMPT waveform API patch is neither applicable nor already applied")
     endif ()
 endif ()
+
+file(LOCK "${CMAKE_CURRENT_SOURCE_DIR}/openmpt/.drak-waveform.lock" RELEASE)
 
 file(GLOB OPENMPT_COMMON CONFIGURE_DEPENDS openmpt/common/*.cpp)
 file(GLOB OPENMPT_SOUNDLIB CONFIGURE_DEPENDS openmpt/soundlib/*.cpp)

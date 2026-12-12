@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.lossydragon.modplayer.R
 import com.lossydragon.modplayer.composer.CUT_NOTE
+import com.lossydragon.modplayer.composer.ComposerTools
 import com.lossydragon.modplayer.composer.ComposerViewModel
 import com.lossydragon.modplayer.composer.EMPTY_NOTE
 import com.lossydragon.modplayer.composer.HOLD_NOTE
@@ -39,6 +40,7 @@ import com.lossydragon.modplayer.composer.MAX_PATTERN_ROWS
 import com.lossydragon.modplayer.composer.MAX_TRACK_CHANNELS
 import com.lossydragon.modplayer.composer.MidiKeyboard
 import com.lossydragon.modplayer.composer.NO_EFFECT
+import com.lossydragon.modplayer.composer.NoteEntrySession
 import com.lossydragon.modplayer.composer.TRACK_CHANNELS
 import com.lossydragon.modplayer.composer.TRACK_ROWS
 import com.lossydragon.modplayer.composer.TrackerBlock
@@ -52,6 +54,7 @@ import com.lossydragon.modplayer.composer.encodePitch
 import com.lossydragon.modplayer.composer.isNativeEffect
 import com.lossydragon.modplayer.composer.nativeEffect
 import com.lossydragon.modplayer.composer.noteName
+import com.lossydragon.modplayer.composer.pitchSemitone
 import com.lossydragon.modplayer.composer.trackerNoteName
 import com.lossydragon.modplayer.player.PlaybackStatus
 import com.lossydragon.modplayer.player.PlayerViewModel
@@ -97,9 +100,8 @@ fun ComposerScreen(
     var chosenChannel by rememberSaveable { mutableIntStateOf(2) }
     val channel = chosenChannel.coerceIn(0, project.channelCount - 1)
     val heldKeys = remember { mutableStateListOf<Int>() }
-    var chordRow by remember { mutableIntStateOf(0) }
-    var chordChannel by remember { mutableIntStateOf(0) }
-    var chordNotes by remember { mutableIntStateOf(0) }
+    val entry = remember { NoteEntrySession() }
+    var selectionRevision by remember { mutableIntStateOf(0) }
     var scale by rememberSaveable { mutableIntStateOf(0) }
     val context = LocalContext.current
     val midi = remember(context) { MidiKeyboard(context) }
@@ -116,6 +118,7 @@ fun ComposerScreen(
     var pianoVisible by rememberSaveable { mutableStateOf(true) }
     var autoRefresh by rememberSaveable { mutableStateOf(false) }
     var simpleMode by rememberSaveable { mutableIntStateOf(0) }
+    var showGenerator by remember { mutableStateOf(false) }
     var showTutorial by remember { mutableStateOf(false) }
     var tutorialStep by rememberSaveable { mutableIntStateOf(0) }
     var chordMenu by remember { mutableStateOf(false) }
@@ -187,6 +190,22 @@ fun ComposerScreen(
             chosenRow = 0
         }
     }
+    val remixModule = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let {
+            viewModel.importModule(it, remix = true)
+            clipboard = null
+            selectingBlock = false
+            chosenPattern = 0
+            chosenChannel = 0
+            chosenRow = 0
+        }
+    }
+    val stemsMessage = stringResource(R.string.composer_stems_saved)
+    val exportStems = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri -> uri?.let { viewModel.exportStems(it, stemsMessage) } }
     val exportXm = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("audio/x-xm")
     ) { uri -> uri?.let { viewModel.exportXm(it, modMessage) } }
@@ -228,6 +247,7 @@ fun ComposerScreen(
     val playRow = if (previewActive && frame.pattern == patternIndex) frame.row else -1
 
     fun selectCell(r: Int, c: Int) {
+        selectionRevision++
         chosenRow = r
         chosenChannel = c
     }
@@ -240,40 +260,43 @@ fun ComposerScreen(
         showEffect = true
     }
 
+    fun currentCursor(current: TrackerProject): NoteEntrySession.Cursor {
+        val p = chosenPattern.coerceIn(current.patterns.indices)
+        return NoteEntrySession.Cursor(
+            p,
+            chosenRow.coerceIn(0, current.patterns[p].rowCount - 1),
+            chosenChannel.coerceIn(0, current.channelCount - 1),
+            selectionRevision,
+        )
+    }
+
     fun enterNote(pitch: Int) {
-        if (state.busy || !state.ready || pitch in heldKeys) return
-        if (!project.format.supportsNote(pitch)) return
-        val instrument = selectedSample.coerceIn(1, project.instrumentCount)
-        if (heldKeys.isEmpty()) {
-            chordRow = row
-            chordChannel = channel
-            chordNotes = 0
-        }
+        val latest = viewModel.state.value
+        val current = latest.project
+        if (latest.busy || !latest.ready || pitch in heldKeys) return
+        if (!current.format.supportsNote(pitch)) return
+        val instrument = selectedSample.coerceIn(1, current.instrumentCount)
         heldKeys.add(pitch)
         viewModel.pressKey(instrument - 1, pitch)
-        if (record && chordChannel + chordNotes < project.channelCount) {
-            selectingBlock = false
-            val target = chordChannel + chordNotes
-            viewModel.edit {
-                it.withNote(
-                    patternIndex,
-                    chordRow.coerceAtMost(pattern.rowCount - 1),
-                    target,
-                    pitch,
-                    instrument,
-                )
-            }
-            chordNotes++
+        val target = entry.press(
+            pitch,
+            currentCursor(current),
+            current.channelCount,
+            record,
+        ) ?: return
+        selectingBlock = false
+        viewModel.edit {
+            it.withNote(target.pattern, target.row, target.channel, pitch, instrument)
         }
     }
 
     fun releaseNote(pitch: Int) {
         viewModel.releaseKey(pitch)
         heldKeys.remove(pitch)
-        if (heldKeys.isEmpty() && chordNotes > 0) {
-            chosenRow = (chordRow + step).coerceAtMost(pattern.rowCount - 1)
-            chordNotes = 0
-        }
+        val current = viewModel.state.value.project
+        val cursor = currentCursor(current)
+        val next = entry.release(pitch, cursor, step, current.patterns[cursor.pattern].rowCount)
+        if (next != null) chosenRow = next
     }
 
     val midiEvent by rememberUpdatedState<(Int, Boolean) -> Unit> { note, pressed ->
@@ -317,7 +340,7 @@ fun ComposerScreen(
     }
 
     LaunchedEffect(patternIndex, pattern.rowCount) {
-        chosenRow = row
+        chosenRow = chosenRow.coerceIn(0, pattern.rowCount - 1)
         selectingBlock = false
         showEffect = false
     }
@@ -339,6 +362,21 @@ fun ComposerScreen(
         }
     }
 
+    if (showGenerator) {
+        GenerateBaseDialog(
+            onGenerate = { root, minor, groove ->
+                val current = viewModel.state.value.project
+                val instrument = selectedSample.coerceIn(1, current.instrumentCount)
+                viewModel.edit { ComposerTools.generate(it, root, minor, groove, instrument) }
+                if (viewModel.state.value.project.patterns.size > current.patterns.size) {
+                    chosenPattern = current.patterns.size
+                    selectCell(0, 2)
+                }
+                showGenerator = false
+            },
+            onDismiss = { showGenerator = false },
+        )
+    }
     if (showTutorial) {
         val lessons = listOf(
             R.string.composer_lesson_instrument,
@@ -677,6 +715,12 @@ fun ComposerScreen(
                         onClick = close { showTutorial = true },
                     )
                     DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_generate_base)) },
+                        enabled = !state.busy && project.patterns.size < MAX_PATTERNS &&
+                            project.order.size < 128,
+                        onClick = close { showGenerator = true },
+                    )
+                    DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_new)) },
                         onClick = close { newProject = true },
                     )
@@ -687,6 +731,10 @@ fun ComposerScreen(
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_import_mod)) },
                         onClick = close { importMod.launch(arrayOf("*/*")) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_remix)) },
+                        onClick = close { remixModule.launch(arrayOf("*/*")) },
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_import_current)) },
@@ -726,6 +774,11 @@ fun ComposerScreen(
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_export_wav)) },
                         onClick = close { exportWav.launch("$filename.wav") },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_export_stems)) },
+                        enabled = !state.busy,
+                        onClick = close { exportStems.launch(null) },
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_project_settings)) },
@@ -1184,27 +1237,7 @@ private fun TrackerGrid(
             }
             LazyColumn(
                 state = listState,
-                modifier = Modifier.weight(1f).pointerInput(listState, pattern.channelCount) {
-                    // Hit-test the actual visible row, not enlarged overlapping touch targets.
-                    fun target(x: Float, y: Float): Pair<Int, Int>? {
-                        val start = 30.dp.toPx()
-                        if (x < start || x >= size.width || y < 0 || y >= size.height) return null
-                        val item = listState.layoutInfo.visibleItemsInfo.firstOrNull {
-                            y >= it.offset && y < it.offset + it.size
-                        } ?: return null
-                        val channel = ((x - start) * pattern.channelCount / (size.width - start))
-                            .toInt().coerceIn(0, pattern.channelCount - 1)
-                        return item.index to channel
-                    }
-                    detectTapGestures(
-                        onTap = { point ->
-                            target(point.x, point.y)?.let { (r, c) -> latestSelect(r, c) }
-                        },
-                        onLongPress = { point ->
-                            target(point.x, point.y)?.let { (r, c) -> latestEffect(r, c) }
-                        },
-                    )
-                },
+                modifier = Modifier.weight(1f),
             ) {
                 items(pattern.rowCount) { row ->
                     val background = when {
@@ -1254,6 +1287,12 @@ private fun TrackerGrid(
                                             Color.Transparent
                                         },
                                     )
+                                    .pointerInput(row, channel) {
+                                        detectTapGestures(
+                                            onTap = { latestSelect(row, channel) },
+                                            onLongPress = { latestEffect(row, channel) },
+                                        )
+                                    }
                                     .semantics(mergeDescendants = true) {
                                         role = Role.Button
                                         onClick {
@@ -1349,31 +1388,28 @@ private fun PianoKeyboard(
                 return encodePitch(octave * 12 + index / 7 * 12 + whites[index % 7])
             }
             awaitEachGesture {
-                val touches = mutableMapOf<PointerId, Int>()
+                val touches = mutableMapOf<PointerId, Int?>()
                 try {
-                    var anyPressed: Boolean
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val pitch = pitchAt(down.position.x, down.position.y)
+                    touches[down.id] = pitch
+                    pitch?.let(latestPress)
+                    down.consume()
                     do {
                         val event = awaitPointerEvent()
-                        anyPressed = event.changes.any { it.pressed }
-                        val next = event.changes.mapNotNull { change ->
-                            if (change.pressed) {
-                                pitchAt(change.position.x, change.position.y)?.let {
-                                    change.id to it
-                                }
-                            } else {
-                                null
-                            }
-                        }.toMap()
-                        val before = touches.values.toSet()
-                        val after = next.values.toSet()
-                        (before - after).forEach(latestRelease)
-                        (after - before).forEach(latestPress)
-                        touches.clear()
-                        touches.putAll(next)
+                        event.changes.filter { !it.pressed }.forEach { change ->
+                            val key = touches.remove(change.id)
+                            if (key != null && key !in touches.values) latestRelease(key)
+                        }
+                        event.changes.filter { it.pressed && it.id !in touches }.forEach { change ->
+                            val key = pitchAt(change.position.x, change.position.y)
+                            if (key != null && key !in touches.values) latestPress(key)
+                            touches[change.id] = key
+                        }
                         event.changes.forEach { it.consume() }
-                    } while (anyPressed)
+                    } while (event.changes.any { it.pressed })
                 } finally {
-                    touches.values.toSet().forEach(latestRelease)
+                    touches.values.filterNotNull().toSet().forEach(latestRelease)
                 }
             }
         },
@@ -1391,7 +1427,7 @@ private fun PianoKeyboard(
                     onNote = onNote,
                     onRelease = onRelease,
                     pressed = pitch in pressedNotes,
-                    highlighted = pitch % 12 in scalePitches,
+                    highlighted = Math.floorMod(pitchSemitone(pitch), 12) in scalePitches,
                 )
             }
         }
@@ -1409,7 +1445,7 @@ private fun PianoKeyboard(
                     onNote = onNote,
                     onRelease = onRelease,
                     pressed = pitch in pressedNotes,
-                    highlighted = pitch % 12 in scalePitches,
+                    highlighted = Math.floorMod(pitchSemitone(pitch), 12) in scalePitches,
                 )
             }
         }
@@ -1840,6 +1876,24 @@ private fun ArrangementDialog(
                     enabled = project.order.size < 128,
                 ) {
                     Text(stringResource(R.string.composer_append_pattern, selectedPattern + 1))
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    itemsIndexed(project.order) { index, pattern ->
+                        Surface(
+                            shape = RoundedCornerShape(5.dp),
+                            color = if (pattern == selectedPattern) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                        ) {
+                            Text(
+                                "${index + 1} · ${hex(pattern, 2)}",
+                                Modifier.padding(8.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
                 }
                 LazyColumn(Modifier.heightIn(max = 350.dp)) {
                     itemsIndexed(project.order) { index, pattern ->

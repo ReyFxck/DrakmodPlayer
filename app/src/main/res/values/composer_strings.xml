@@ -134,4 +134,15 @@
     <string name="composer_add_layer">Add layer from instrument</string>
     <string name="composer_layer_mapping">Select the sample layer to assign to each note.</string>
     <string name="composer_map_octave">Assign octave</string>
+    <string name="composer_synth">Chip synthesizer</string>
+    <string name="composer_harmonics">Harmonics</string>
+    <string name="composer_decay">Decay</string>
+    <string name="composer_add_synth">Add instrument</string>
+    <string name="composer_generate_base">Generate a musical base</string>
+    <string name="composer_generate_explanation">Choose a key and rhythm. Creates a new editable pattern without changing your notes.</string>
+    <string name="composer_spectrum">Sample spectrum</string>
+    <string name="composer_export_stems">Export individual channels (WAV)</string>
+    <string name="composer_stems_saved">Channel WAV files exported</string>
+    <string name="composer_remix">Remix module as copy</string>
+    <string name="composer_envelope_graph">Tap a point to edit its value</string>
 </resources>

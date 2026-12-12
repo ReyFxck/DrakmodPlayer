@@ -145,9 +145,9 @@ METHOD(jboolean, testModuleFdForBackend)(JNIEnv* env, jobject, jint fd, jobject 
   });
 }
 
-METHOD(jboolean, renderWavFd)(JNIEnv*, jobject, jint inputFd, jint outputFd) {
+METHOD(jboolean, renderWavFd)(JNIEnv*, jobject, jint inputFd, jint outputFd, jint soloChannel) {
   return guarded("renderWavFd", JNI_FALSE, [&]() -> jboolean {
-    return openmpt_renderWavFd(inputFd, outputFd);
+    return openmpt_renderWavFd(inputFd, outputFd, soloChannel);
   });
 }
 

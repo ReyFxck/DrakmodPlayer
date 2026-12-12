@@ -421,3 +421,25 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
 - Arranjo visual de música, automação de efeitos e exportação de stems.
 - Editor gráfico de envelopes e análise espectral dos samples.
 - Remix não destrutivo de módulos compatíveis em um novo projeto.
+
+### Correções de toque e ferramentas de composição
+
+- O cursor é lido no instante da entrada (pattern, linha, canal e instrumento),
+  não de uma composição visual anterior. Cada dedo permanece na tecla inicial
+  até soltar; o avanço acontece somente ao terminar a entrada. A seleção
+  manual não é desfeita por um release atrasado. Testes de regressão cobrem
+  repetições rápidas, acordes, seleção e limite de linhas.
+- Grade: cada célula recebe a seleção e o long press pelas próprias
+  coordenadas, em vez de inferir o canal pela largura da tela.
+- Sintetizador original SINE/TRIANGLE/SAW/PULSE/NOISE com PWM, harmônicos,
+  decaimento e gráfico. Gera sample real editável e exportável.
+- Gerador de bases: tonalidade maior/menor, três ritmos, bateria quando
+  disponível, baixo e arpejo; sempre adiciona outro pattern.
+- Análise de magnitude espectral do sample, gráfico de envelope XM editável
+  por toque, linha visual de ordens e importação para remix como cópia.
+- Exportação WAV por canal: renderização offline com mute de outros canais
+  pelo OpenMPT, sem tocar no módulo ativo. Arquivos gerados via SAF.
+- CI: lock compartilhado por ABIs durante a aplicação do patch OpenMPT.
+- Ainda não equivale a um DAW completo: equalizador em tempo real,
+  espectrograma temporal, automação e AHX/HVL playback, assim como modo
+  instrumento IT, continuam pendentes. Validação física e CI necessárias.

@@ -103,7 +103,7 @@ object Player {
     external fun patchModCells(cells: IntArray, channels: Int): Boolean
     external fun playAudio(): Int
     external fun releaseModule(): Int
-    external fun renderWavFd(inputFd: Int, outputFd: Int): Boolean
+    external fun renderWavFd(inputFd: Int, outputFd: Int, soloChannel: Int = -1): Boolean
     external fun seek(time: Int, precise: Boolean): Int
     external fun setBackend(backend: Int)
     external fun setLoopMode(loop: Boolean)

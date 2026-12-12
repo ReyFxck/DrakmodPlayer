@@ -134,4 +134,15 @@
     <string name="composer_add_layer">Adicionar camada de instrumento</string>
     <string name="composer_layer_mapping">Escolha a camada para atribuir a cada nota.</string>
     <string name="composer_map_octave">Atribuir oitava</string>
+    <string name="composer_synth">Sintetizador chiptune</string>
+    <string name="composer_harmonics">Harmônicos</string>
+    <string name="composer_decay">Decaimento</string>
+    <string name="composer_add_synth">Adicionar instrumento</string>
+    <string name="composer_generate_base">Gerar base musical</string>
+    <string name="composer_generate_explanation">Escolha um tom e ritmo. Cria um pattern editável sem alterar suas notas.</string>
+    <string name="composer_spectrum">Espectro do sample</string>
+    <string name="composer_export_stems">Exportar canais separados (WAV)</string>
+    <string name="composer_stems_saved">Arquivos WAV dos canais exportados</string>
+    <string name="composer_remix">Remixar módulo como cópia</string>
+    <string name="composer_envelope_graph">Toque perto de um ponto para alterar seu valor</string>
 </resources>

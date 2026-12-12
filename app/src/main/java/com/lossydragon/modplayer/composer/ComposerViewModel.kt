@@ -11,6 +11,7 @@ import android.media.MediaRecorder
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.AtomicFile
 import androidx.lifecycle.ViewModel
@@ -444,6 +445,61 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
         message(success)
     }
 
+    fun exportStems(tree: Uri, success: String) = operation {
+        val project = state.value.project
+        withContext(Dispatchers.IO) {
+            val resolver = context.contentResolver
+            val parent = DocumentsContract.buildDocumentUriUsingTree(
+                tree,
+                DocumentsContract.getTreeDocumentId(tree),
+            )
+            val input = File.createTempFile("composer-", ".module", context.cacheDir)
+            val output = File.createTempFile("composer-", ".wav", context.cacheDir)
+            try {
+                input.writeBytes(project.format.encode(project))
+                val name = project.name.ifBlank { "Untitled" }
+                    .replace(Regex("[^A-Za-z0-9_-]"), "_").take(48)
+                repeat(project.channelCount) { channel ->
+                    ParcelFileDescriptor.open(input, ParcelFileDescriptor.MODE_READ_ONLY)
+                        .use { src ->
+                            ParcelFileDescriptor.open(
+                                output,
+                                ParcelFileDescriptor.MODE_WRITE_ONLY or
+                                    ParcelFileDescriptor.MODE_TRUNCATE,
+                            ).use { dst ->
+                                val rendered = Player.renderWavFd(
+                                    src.detachFd(),
+                                    dst.detachFd(),
+                                    channel,
+                                )
+                                require(rendered) {
+                                    "Channel render failed"
+                                }
+                            }
+                        }
+                    val uri = DocumentsContract.createDocument(
+                        resolver,
+                        parent,
+                        "audio/wav",
+                        "$name-ch${(channel + 1).toString().padStart(2, '0')}.wav",
+                    ) ?: error("Could not create channel WAV")
+                    try {
+                        val stream = resolver.openOutputStream(uri, "wt")
+                            ?: error("Could not open channel WAV")
+                        stream.use { dest -> output.inputStream().use { it.copyTo(dest) } }
+                    } catch (e: Exception) {
+                        runCatching { DocumentsContract.deleteDocument(resolver, uri) }
+                        throw e
+                    }
+                }
+            } finally {
+                input.delete()
+                output.delete()
+            }
+        }
+        message(success)
+    }
+
     fun exportXm(uri: Uri, success: String) = exportModule(uri, success, XmExporter::encode)
 
     fun exportS3m(uri: Uri, success: String) = exportModule(uri, success, ScreamExporter::s3m)
@@ -465,7 +521,7 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
         message(success)
     }
 
-    fun importModule(uri: Uri) = operation {
+    fun importModule(uri: Uri, remix: Boolean = false) = operation {
         val imported = withContext(Dispatchers.IO) {
             val stream = context.contentResolver.openInputStream(uri)
                 ?: error("Could not open module")
@@ -474,7 +530,7 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
         undo.addLast(state.value.project)
         if (undo.size > 40) undo.removeFirst()
         redo.clear()
-        publish(imported)
+        publish(if (remix) imported.copy(name = imported.name.take(73) + " remix") else imported)
     }
 
     fun importProject(uri: Uri) = operation {

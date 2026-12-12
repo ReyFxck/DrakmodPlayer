@@ -1,6 +1,7 @@
 package com.lossydragon.modplayer.ui.screens.composer
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
@@ -10,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.geometry.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
@@ -49,6 +51,19 @@ internal fun InstrumentEditor(
     val sample = project.customSamples.getOrNull(index - project.factoryCount)
     val canAdd = project.instrumentCount < MAX_INSTRUMENTS && !busy
     var libraryOpen by remember { mutableStateOf(false) }
+    var synthOpen by remember { mutableStateOf(false) }
+    var spectrumOpen by remember { mutableStateOf(false) }
+    if (synthOpen) {
+        SynthDialog(
+            onCreate = { generated ->
+                onStop()
+                onEdit { it.addSample(generated) }
+                onSelect(project.instrumentCount)
+                synthOpen = false
+            },
+            onDismiss = { synthOpen = false },
+        )
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -77,6 +92,13 @@ internal fun InstrumentEditor(
                             expanded = libraryOpen,
                             onDismissRequest = { libraryOpen = false },
                         ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.composer_synth)) },
+                                onClick = {
+                                    libraryOpen = false
+                                    synthOpen = true
+                                },
+                            )
                             SampleLibrary.names.forEachIndexed { slot, name ->
                                 DropdownMenuItem(
                                     text = { Text(name) },
@@ -167,6 +189,15 @@ internal fun InstrumentEditor(
                             loopEnd = sample?.loopEnd ?: instrument.loopEnd,
                             modifier = Modifier.fillMaxWidth().height(68.dp),
                         )
+                        TextButton(onClick = { spectrumOpen = !spectrumOpen }) {
+                            Text(stringResource(R.string.composer_spectrum))
+                        }
+                        if (spectrumOpen) {
+                            SampleSpectrum(
+                                sample?.pcm ?: instrument.data,
+                                Modifier.fillMaxWidth().height(64.dp),
+                            )
+                        }
                         Text(
                             stringResource(
                                 R.string.composer_sample_detail,
@@ -544,6 +575,50 @@ private fun XmEnvelopeEditor(
         )
     }
     if (expanded) {
+        if (envelope.points.isNotEmpty()) {
+            Text(
+                stringResource(R.string.composer_envelope_graph),
+                style = MaterialTheme.typography.labelSmall,
+            )
+            val primary = MaterialTheme.colorScheme.primary
+            val secondary = MaterialTheme.colorScheme.tertiary
+            val maxTick = maxOf(12, envelope.points.last().tick)
+            val latestChange by rememberUpdatedState(onChange)
+            Canvas(
+                Modifier.fillMaxWidth().height(85.dp).pointerInput(envelope, enabled) {
+                    if (enabled) {
+                        detectTapGestures { point ->
+                            val tick = point.x / size.width * maxTick
+                            val index = envelope.points.indices.minBy { i ->
+                                kotlin.math.abs(envelope.points[i].tick - tick)
+                            }
+                            val value = ((1f - point.y / size.height) * 64).toInt().coerceIn(0, 64)
+                            val points = envelope.points.mapIndexed { i, old ->
+                                if (i == index) old.copy(value = value) else old
+                            }
+                            latestChange(envelope.copy(points = points))
+                        }
+                    }
+                },
+            ) {
+                val points = envelope.points.map {
+                    Offset(
+                        it.tick.toFloat() / maxTick * size.width,
+                        (1f - it.value / 64f) * size.height,
+                    )
+                }
+                points.zipWithNext().forEach { (a, b) ->
+                    drawLine(primary, a, b, strokeWidth = 2.dp.toPx())
+                }
+                points.forEachIndexed { index, point ->
+                    drawCircle(
+                        if (index == envelope.sustain) secondary else primary,
+                        radius = 4.dp.toPx(),
+                        center = point,
+                    )
+                }
+            }
+        }
         envelope.points.forEachIndexed { index, point ->
             Text("#${index + 1}")
             val firstTick = envelope.points.getOrNull(index - 1)?.tick?.plus(1) ?: 0

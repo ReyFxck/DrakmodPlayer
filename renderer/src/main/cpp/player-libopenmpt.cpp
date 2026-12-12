@@ -301,7 +301,7 @@ jboolean openmpt_setSequence(JNIEnv* env, jint seq) {
 }
 
 // Independent offline render: never accesses the active audio context or its globals.
-jboolean openmpt_renderWavFd(jint inputFd, jint outputFd) {
+jboolean openmpt_renderWavFd(jint inputFd, jint outputFd, jint soloChannel) {
   UniqueFd input(inputFd), output(outputFd);
   constexpr int rate = 44100;
   constexpr uint32_t maxFrames = rate * 60 * 10;
@@ -313,6 +313,15 @@ jboolean openmpt_renderWavFd(jint inputFd, jint outputFd) {
       data.data(), data.size(), nullptr, nullptr, nullptr, nullptr, &error, &message, nullptr));
   openmpt_free_string(message);
   if (!mod) return JNI_FALSE;
+  if (soloChannel >= 0) {
+    const int channels = openmpt_module_get_num_channels(mod.get());
+    if (soloChannel >= channels) return JNI_FALSE;
+    for (int channel = 0; channel < channels; ++channel) {
+      if (openmpt_module_channel_mute(mod.get(), channel, channel != soloChannel) < 0) {
+        return JNI_FALSE;
+      }
+    }
+  }
   openmpt_module_set_repeat_count(mod.get(), 0);
   const double duration = openmpt_module_get_duration_seconds(mod.get());
   if (!std::isfinite(duration) || duration < 0 || duration > 600) return JNI_FALSE;
