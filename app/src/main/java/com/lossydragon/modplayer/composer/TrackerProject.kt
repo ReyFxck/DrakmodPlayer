@@ -20,7 +20,8 @@ data class TrackerRange(
     init {
         require(firstRow in 0 until TRACK_ROWS && lastRow in firstRow until TRACK_ROWS)
         require(
-            firstChannel in 0 until TRACK_CHANNELS && lastChannel in firstChannel until TRACK_CHANNELS
+            firstChannel in 0 until TRACK_CHANNELS &&
+                lastChannel in firstChannel until TRACK_CHANNELS
         )
     }
 
@@ -92,7 +93,9 @@ data class TrackerPattern(
 
     fun copyBlock(range: TrackerRange): TrackerBlock {
         val indices = (range.firstRow..range.lastRow).flatMap { row ->
-            (range.firstChannel..range.lastChannel).map { channel -> row * TRACK_CHANNELS + channel }
+            (range.firstChannel..range.lastChannel).map { channel ->
+                row * TRACK_CHANNELS + channel
+            }
         }
         return TrackerBlock(
             rows = range.lastRow - range.firstRow + 1,
@@ -106,7 +109,12 @@ data class TrackerPattern(
         )
     }
 
-    fun pasteBlock(row: Int, channel: Int, block: TrackerBlock, instrumentCount: Int): TrackerPattern {
+    fun pasteBlock(
+        row: Int,
+        channel: Int,
+        block: TrackerBlock,
+        instrumentCount: Int
+    ): TrackerPattern {
         require(block.fits(row, channel, instrumentCount))
         val newNotes = notes.toMutableList()
         val newSamples = samples.toMutableList()
@@ -131,7 +139,11 @@ data class TrackerPattern(
             if (range.contains(index / TRACK_CHANNELS, index % TRACK_CHANNELS)) 0 else sample
         },
         effects = effects.mapIndexed { index, effect ->
-            if (range.contains(index / TRACK_CHANNELS, index % TRACK_CHANNELS)) NO_EFFECT else effect
+            if (range.contains(index / TRACK_CHANNELS, index % TRACK_CHANNELS)) {
+                NO_EFFECT
+            } else {
+                effect
+            }
         },
     )
 

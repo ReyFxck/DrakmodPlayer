@@ -571,7 +571,9 @@ fun ComposerScreen(
                             enabled = pattern.canTranspose(editRange, semitones),
                             onClick = {
                                 viewModel.edit { p ->
-                                    p.editPattern(patternIndex) { it.transpose(editRange, semitones) }
+                                    p.editPattern(patternIndex) {
+                                        it.transpose(editRange, semitones)
+                                    }
                                 }
                                 blockMenu = false
                             },
@@ -730,7 +732,11 @@ private fun TrackerGrid(
                                 )
                                 .border(
                                     width = 1.dp,
-                                    color = if (selected || inBlock) colors.primary else Color.Transparent,
+                                    color = if (selected || inBlock) {
+                                        colors.primary
+                                    } else {
+                                        Color.Transparent
+                                    },
                                 )
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button

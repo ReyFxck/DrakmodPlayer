@@ -247,8 +247,10 @@ private fun publicModule(
     val prefix = filename.substringBefore('.', "").lowercase()
     val format = when {
         suffix in trackerExtensions -> suffix
+
         host == "modland.com" && prefix in trackerExtensions &&
             suffix !in Constants.SKIP_EXTENSIONS -> prefix
+
         else -> return null
     }
     if (size !in 100..MAX_MODULE_BYTES) return null
