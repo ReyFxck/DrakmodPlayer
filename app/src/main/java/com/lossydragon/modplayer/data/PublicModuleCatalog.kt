@@ -1,5 +1,6 @@
 package com.lossydragon.modplayer.data
 
+import com.lossydragon.modplayer.core.Constants
 import com.lossydragon.modplayer.model.ArtistInfo
 import com.lossydragon.modplayer.model.GuessedArtists
 import com.lossydragon.modplayer.model.Module
@@ -107,7 +108,11 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
 
     /** Scene.org has search, not a random endpoint. Sample supported search results. */
     suspend fun randomScene(): Result<SearchListResult> {
-        for (extension in listOf("xm", "it", "s3m", "mod").shuffled()) {
+        val randomFormats = listOf(
+            "xm", "it", "s3m", "mod", "mptm", "mo3", "669", "mtm",
+            "med", "okt", "far", "dbm", "dsm", "ult", "stm", "amf",
+        )
+        for (extension in randomFormats.shuffled()) {
             val result = searchScene(".$extension", 1)
             val first = result.getOrElse { return Result.failure(it) }
             if (first.results == 0) continue
@@ -200,6 +205,9 @@ private val trackerExtensions = setOf(
     "mod", "xm", "s3m", "it", "mptm", "669", "stm", "med", "mtm", "okt",
     "amf", "ams", "dbm", "digi", "dmf", "dsm", "dtm", "far", "imf", "m15",
     "mdl", "mt2", "nst", "psm", "ptm", "stx", "ult", "wow", "umx", "gdm",
+    "667", "c67", "dsym", "fmt", "fst", "ice", "j2b", "mms", "mus", "plm",
+    "pt36", "sfx", "sfx2", "st26", "stk", "stp", "symmod", "gtk", "gt2",
+    "xmf", "mo3", "oxm", "xpk", "ppm", "mmcmp",
 )
 
 private fun safePath(path: String): Boolean = path.length in 1..1000 &&
@@ -235,8 +243,15 @@ private fun publicModule(
     artist: String,
     size: Long
 ): Module? {
-    val format = filename.substringAfterLast('.', "").lowercase()
-    if (format !in trackerExtensions || size !in 100..MAX_MODULE_BYTES) return null
+    val suffix = filename.substringAfterLast('.', "").lowercase()
+    val prefix = filename.substringBefore('.', "").lowercase()
+    val format = when {
+        suffix in trackerExtensions -> suffix
+        host == "modland.com" && prefix in trackerExtensions &&
+            suffix !in Constants.SKIP_EXTENSIONS -> prefix
+        else -> return null
+    }
+    if (size !in 100..MAX_MODULE_BYTES) return null
     val url = URI("https", host, path, null).toASCIIString()
     return Module(
         id = url.hashCode(),

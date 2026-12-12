@@ -215,14 +215,11 @@ private fun DownloadModuleContent(
 
                         state.moduleExists -> stringResource(R.string.play)
 
-                        module?.isSupported == false -> stringResource(R.string.unsupported)
-
                         else -> stringResource(R.string.download)
                     }
                     val buttonIcon = when {
                         state.isLoading || isDownloading -> null
                         state.moduleExists -> Icons.Default.PlayArrow
-                        module?.isSupported == false -> null
                         else -> Icons.Default.Download
                     }
                     val buttonShape = ButtonDefaults.shapesFor(ActionButtonHeight).shape
@@ -243,7 +240,7 @@ private fun DownloadModuleContent(
                                     hasStartIcon = buttonIcon != null,
                                 ),
                                 enabled = !state.isLoading && !isDownloading &&
-                                    module?.isSupported == true,
+                                    module != null,
                                 onClick = {
                                     if (state.moduleExists) {
                                         module?.let { onPlay(it) }

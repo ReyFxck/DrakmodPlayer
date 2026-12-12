@@ -10,6 +10,46 @@ const val NO_EFFECT = -1
 const val NOTE_COUNT = 36
 const val MAX_PATTERNS = 16
 
+/** Inclusive rectangular selection in a 64-row, four-channel MOD pattern. */
+data class TrackerRange(
+    val firstRow: Int,
+    val lastRow: Int,
+    val firstChannel: Int,
+    val lastChannel: Int
+) {
+    init {
+        require(firstRow in 0 until TRACK_ROWS && lastRow in firstRow until TRACK_ROWS)
+        require(
+            firstChannel in 0 until TRACK_CHANNELS && lastChannel in firstChannel until TRACK_CHANNELS
+        )
+    }
+
+    fun contains(row: Int, channel: Int): Boolean =
+        row in firstRow..lastRow && channel in firstChannel..lastChannel
+
+    companion object {
+        fun between(row: Int, channel: Int, endRow: Int, endChannel: Int): TrackerRange =
+            TrackerRange(
+                minOf(row, endRow),
+                maxOf(row, endRow),
+                minOf(channel, endChannel),
+                maxOf(channel, endChannel),
+            )
+    }
+}
+
+data class TrackerBlock(
+    val rows: Int,
+    val channels: Int,
+    val notes: List<Int>,
+    val samples: List<Int>,
+    val effects: List<Int>
+) {
+    fun fits(row: Int, channel: Int, instrumentCount: Int): Boolean =
+        row >= 0 && channel >= 0 && row + rows <= TRACK_ROWS &&
+            channel + channels <= TRACK_CHANNELS && samples.all { it <= instrumentCount }
+}
+
 @Serializable
 data class TrackerPattern(
     val notes: List<Int> = List(TRACK_ROWS * TRACK_CHANNELS) { EMPTY_NOTE },
@@ -49,6 +89,70 @@ data class TrackerPattern(
 
     fun clearCell(row: Int, channel: Int): TrackerPattern =
         withNote(row, channel, EMPTY_NOTE).withEffect(row, channel, NO_EFFECT)
+
+    fun copyBlock(range: TrackerRange): TrackerBlock {
+        val indices = (range.firstRow..range.lastRow).flatMap { row ->
+            (range.firstChannel..range.lastChannel).map { channel -> row * TRACK_CHANNELS + channel }
+        }
+        return TrackerBlock(
+            rows = range.lastRow - range.firstRow + 1,
+            channels = range.lastChannel - range.firstChannel + 1,
+            notes = indices.map { notes[it] },
+            // Resolve implicit source-channel instruments before moving to another channel.
+            samples = indices.map {
+                if (notes[it] >= 0) sample(it / TRACK_CHANNELS, it % TRACK_CHANNELS) else 0
+            },
+            effects = indices.map { effects[it] },
+        )
+    }
+
+    fun pasteBlock(row: Int, channel: Int, block: TrackerBlock, instrumentCount: Int): TrackerPattern {
+        require(block.fits(row, channel, instrumentCount))
+        val newNotes = notes.toMutableList()
+        val newSamples = samples.toMutableList()
+        val newEffects = effects.toMutableList()
+        repeat(block.rows) { r ->
+            repeat(block.channels) { c ->
+                val source = r * block.channels + c
+                val target = (row + r) * TRACK_CHANNELS + channel + c
+                newNotes[target] = block.notes[source]
+                newSamples[target] = block.samples[source]
+                newEffects[target] = block.effects[source]
+            }
+        }
+        return copy(notes = newNotes, samples = newSamples, effects = newEffects)
+    }
+
+    fun clearBlock(range: TrackerRange): TrackerPattern = copy(
+        notes = notes.mapIndexed { index, note ->
+            if (range.contains(index / TRACK_CHANNELS, index % TRACK_CHANNELS)) EMPTY_NOTE else note
+        },
+        samples = samples.mapIndexed { index, sample ->
+            if (range.contains(index / TRACK_CHANNELS, index % TRACK_CHANNELS)) 0 else sample
+        },
+        effects = effects.mapIndexed { index, effect ->
+            if (range.contains(index / TRACK_CHANNELS, index % TRACK_CHANNELS)) NO_EFFECT else effect
+        },
+    )
+
+    fun canTranspose(range: TrackerRange, semitones: Int): Boolean =
+        notes.withIndex().all { (index, note) ->
+            note < 0 || !range.contains(index / TRACK_CHANNELS, index % TRACK_CHANNELS) ||
+                note + semitones in 0 until NOTE_COUNT
+        }
+
+    fun transpose(range: TrackerRange, semitones: Int): TrackerPattern {
+        require(canTranspose(range, semitones))
+        return copy(
+            notes = notes.mapIndexed { index, note ->
+                if (note >= 0 && range.contains(index / TRACK_CHANNELS, index % TRACK_CHANNELS)) {
+                    note + semitones
+                } else {
+                    note
+                }
+            },
+        )
+    }
 }
 
 @Serializable

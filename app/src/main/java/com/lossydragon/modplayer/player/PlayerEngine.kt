@@ -178,12 +178,16 @@ class PlayerEngine(
     override fun load(file: ModuleEntity): LoadResult {
         val p = prefs()
         Timber.d("load: '${file.filename}' backend=${p.backend} initialized=$initialized")
-        selectBackend(p.backend)
-        reopenAudioIfConfigChanged(p.audio)
-        stop()
-        if (!initialized && !initAudio(p)) return LoadResult.NO_AUDIO
-        applyPreLoadSettings(p)
-        return if (loadModule(file)) LoadResult.OK else LoadResult.UNPLAYABLE
+        for (backend in p.backend.playbackOrder()) {
+            selectBackend(backend)
+            reopenAudioIfConfigChanged(p.audio)
+            stop()
+            if (!initialized && !initAudio(p)) return LoadResult.NO_AUDIO
+            applyPreLoadSettings(p)
+            if (loadModule(file)) return LoadResult.OK
+            Timber.w("Decoder $backend rejected '${file.filename}'")
+        }
+        return LoadResult.UNPLAYABLE
     }
 
     override fun play(): Boolean {

@@ -30,6 +30,18 @@ class PublicModuleCatalogTest {
     }
 
     @Test
+    fun extendedTrackerFormatsAndAmigaPrefixNamesAreDiscovered() {
+        for (format in listOf("mo3", "oxm", "667", "j2b", "sfx", "dsym", "gtk", "xmf")) {
+            val module = sceneModule("/music/artist/song.$format", 1234)!!
+            assertEquals(format.uppercase(), module.format)
+        }
+        val amiga = modlandModule("1234\tProtracker/Artist/mod.Example")!!
+        assertEquals("MOD", amiga.format)
+        assertEquals("mod.Example", amiga.downloadFilename)
+        assertNull(modlandModule("1234\tProtracker/Artist/mod.example.zip"))
+    }
+
+    @Test
     fun invalidPathsAndNonModulesAreExcluded() {
         assertNull(modlandModule("1234\tFT2/../song.xm"))
         assertNull(modlandModule("1234\tFT2/artist/song.zip"))

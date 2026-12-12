@@ -34,8 +34,10 @@ import com.lossydragon.modplayer.composer.MAX_PATTERNS
 import com.lossydragon.modplayer.composer.NO_EFFECT
 import com.lossydragon.modplayer.composer.TRACK_CHANNELS
 import com.lossydragon.modplayer.composer.TRACK_ROWS
+import com.lossydragon.modplayer.composer.TrackerBlock
 import com.lossydragon.modplayer.composer.TrackerPattern
 import com.lossydragon.modplayer.composer.TrackerProject
+import com.lossydragon.modplayer.composer.TrackerRange
 import com.lossydragon.modplayer.composer.noteName
 import com.lossydragon.modplayer.composer.trackerNoteName
 import com.lossydragon.modplayer.player.PlaybackStatus
@@ -94,10 +96,21 @@ fun ComposerScreen(
     var showMenu by remember { mutableStateOf(false) }
     var sampleMenu by remember { mutableStateOf(false) }
     var patternMenu by remember { mutableStateOf(false) }
+    var blockMenu by remember { mutableStateOf(false) }
+    var selectingBlock by rememberSaveable { mutableStateOf(false) }
+    var anchorRow by rememberSaveable { mutableIntStateOf(0) }
+    var anchorChannel by rememberSaveable { mutableIntStateOf(0) }
+    var clipboard by remember { mutableStateOf<TrackerBlock?>(null) }
     val listState = rememberLazyListState()
 
     val patternIndex = chosenPattern.coerceIn(project.patterns.indices)
     val pattern = project.patterns[patternIndex]
+    val selection = if (selectingBlock) {
+        TrackerRange.between(anchorRow, anchorChannel, row, channel)
+    } else {
+        null
+    }
+    val editRange = selection ?: TrackerRange.between(row, channel, row, channel)
     val savedMessage = stringResource(R.string.composer_saved)
     val modMessage = stringResource(R.string.composer_exported)
     val saveProject = rememberLauncherForActivityResult(
@@ -108,6 +121,8 @@ fun ComposerScreen(
     ) { uri ->
         uri?.let {
             viewModel.importProject(it)
+            clipboard = null
+            selectingBlock = false
             chosenPattern = 0
             row = 0
         }
@@ -129,6 +144,7 @@ fun ComposerScreen(
     val previewActive = playerState.currentModule?.filePath
         ?.endsWith("/composer-preview.mod") == true
     val playing = previewActive && playerState.status == PlaybackStatus.PLAYING
+    val loading = previewActive && playerState.status == PlaybackStatus.LOADING
     val playRow = if (previewActive && frame.pattern == patternIndex) frame.row else -1
 
     fun selectCell(r: Int, c: Int) {
@@ -137,6 +153,7 @@ fun ComposerScreen(
     }
 
     fun openEffect(r: Int, c: Int) {
+        selectingBlock = false
         selectCell(r, c)
         effectRow = r
         effectChannel = c
@@ -148,9 +165,18 @@ fun ComposerScreen(
         val instrument = selectedSample.coerceIn(1, project.instrumentCount)
         viewModel.audition(instrument - 1, pitch)
         if (record) {
+            selectingBlock = false
             viewModel.edit { it.withNote(patternIndex, row, channel, pitch, instrument) }
             row = (row + step).coerceAtMost(TRACK_ROWS - 1)
         }
+    }
+
+    LaunchedEffect(patternIndex) {
+        selectingBlock = false
+    }
+
+    LaunchedEffect(project.instrumentCount) {
+        clipboard = null
     }
 
     LaunchedEffect(row, patternIndex) {
@@ -174,6 +200,8 @@ fun ComposerScreen(
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.edit { TrackerProject.starter() }
+                    clipboard = null
+                    selectingBlock = false
                     chosenPattern = 0
                     row = 0
                     newProject = false
@@ -186,6 +214,8 @@ fun ComposerScreen(
                     }
                     TextButton(onClick = {
                         viewModel.edit { TrackerProject(sustainEmptyRows = true) }
+                        clipboard = null
+                        selectingBlock = false
                         chosenPattern = 0
                         row = 0
                         newProject = false
@@ -286,9 +316,12 @@ fun ComposerScreen(
                 )
             }
             IconButton(
-                enabled = !state.busy,
+                enabled = !state.busy && !loading,
                 onClick = {
-                    viewModel.playPreview { module, loop ->
+                    viewModel.playPreview(
+                        canRestart = previewActive,
+                        onRestart = player::restartCurrent,
+                    ) { module, loop ->
                         player.playAll(
                             persistentListOf(module),
                             startAt = 0,
@@ -313,7 +346,7 @@ fun ComposerScreen(
                     ),
                 )
             }
-            IconButton(enabled = previewActive, onClick = player::togglePlayPause) {
+            IconButton(enabled = previewActive && !loading, onClick = player::togglePlayPause) {
                 Icon(
                     if (playing || !previewActive) Icons.Default.Pause else Icons.Default.PlayArrow,
                     stringResource(
@@ -391,7 +424,10 @@ fun ComposerScreen(
             }
         }
 
-        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        // Reserve the same height in both states; preparing preview must not move the grid.
+        Box(Modifier.fillMaxWidth().height(4.dp)) {
+            if (state.busy || loading) LinearProgressIndicator(Modifier.fillMaxSize())
+        }
         state.message?.let { message ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(message, Modifier.weight(1f), maxLines = 1)
@@ -479,6 +515,70 @@ fun ComposerScreen(
                     viewModel.edit { it.withNote(patternIndex, row, channel, pitch, sample) }
                 },
             ) { Text(stringResource(R.string.composer_apply_instrument)) }
+            FilterChip(
+                selected = selectingBlock,
+                onClick = {
+                    if (!selectingBlock) {
+                        anchorRow = row
+                        anchorChannel = channel
+                    }
+                    selectingBlock = !selectingBlock
+                },
+                label = { Text(stringResource(R.string.composer_select_block)) },
+            )
+            Box {
+                TextButton(onClick = { blockMenu = true }) {
+                    Text(stringResource(R.string.composer_block))
+                }
+                DropdownMenu(expanded = blockMenu, onDismissRequest = { blockMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_copy_block)) },
+                        onClick = {
+                            clipboard = pattern.copyBlock(editRange)
+                            blockMenu = false
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_cut_block)) },
+                        onClick = {
+                            clipboard = pattern.copyBlock(editRange)
+                            viewModel.edit { p ->
+                                p.editPattern(patternIndex) { it.clearBlock(editRange) }
+                            }
+                            blockMenu = false
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_paste_block)) },
+                        enabled = clipboard?.fits(row, channel, project.instrumentCount) == true,
+                        onClick = {
+                            clipboard?.let { block ->
+                                viewModel.edit { p ->
+                                    p.editPattern(patternIndex) {
+                                        it.pasteBlock(row, channel, block, p.instrumentCount)
+                                    }
+                                }
+                            }
+                            selectingBlock = false
+                            blockMenu = false
+                        },
+                    )
+                    listOf(-12, -1, 1, 12).forEach { semitones ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(stringResource(R.string.composer_transpose, semitones))
+                            },
+                            enabled = pattern.canTranspose(editRange, semitones),
+                            onClick = {
+                                viewModel.edit { p ->
+                                    p.editPattern(patternIndex) { it.transpose(editRange, semitones) }
+                                }
+                                blockMenu = false
+                            },
+                        )
+                    }
+                }
+            }
             TextButton(onClick = { openEffect(row, channel) }) { Text("FX") }
             TextButton(onClick = {
                 viewModel.edit { it.withNote(patternIndex, row, channel, HOLD_NOTE) }
@@ -486,7 +586,7 @@ fun ComposerScreen(
             }) { Text(stringResource(R.string.composer_hold)) }
             TextButton(onClick = {
                 viewModel.edit { p ->
-                    p.editPattern(patternIndex) { it.clearCell(row, channel) }
+                    p.editPattern(patternIndex) { it.clearBlock(editRange) }
                 }
             }) { Text(stringResource(R.string.delete)) }
         }
@@ -496,6 +596,7 @@ fun ComposerScreen(
             pattern = pattern,
             selectedRow = row,
             selectedChannel = channel,
+            selection = selection,
             playRow = playRow,
             listState = listState,
             onSelect = ::selectCell,
@@ -539,6 +640,7 @@ private fun TrackerGrid(
     pattern: TrackerPattern,
     selectedRow: Int,
     selectedChannel: Int,
+    selection: TrackerRange?,
     playRow: Int,
     listState: LazyListState,
     onSelect: (Int, Int) -> Unit,
@@ -616,14 +718,19 @@ private fun TrackerGrid(
                         val command = pattern.effect(row, channel)
                         val effect = if (command == NO_EFFECT) "..." else hex(command, 3)
                         val selected = row == selectedRow && channel == selectedChannel
+                        val inBlock = selection?.contains(row, channel) == true
                         Row(
                             modifier = Modifier.weight(1f).fillMaxHeight()
                                 .background(
-                                    if (selected) colors.primaryContainer else Color.Transparent
+                                    when {
+                                        selected -> colors.primaryContainer
+                                        inBlock -> colors.secondaryContainer
+                                        else -> Color.Transparent
+                                    }
                                 )
                                 .border(
                                     width = 1.dp,
-                                    color = if (selected) colors.primary else Color.Transparent,
+                                    color = if (selected || inBlock) colors.primary else Color.Transparent,
                                 )
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button

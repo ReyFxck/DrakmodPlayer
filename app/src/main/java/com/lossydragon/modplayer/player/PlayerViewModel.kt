@@ -166,6 +166,11 @@ class PlayerViewModel(
 
     fun seek(posMs: Long) = player.seekTo(player.currentMediaItemIndex, posMs)
 
+    fun restartCurrent() {
+        seek(0L)
+        player.play()
+    }
+
     fun next() = player.next()
 
     fun previous() = player.previous()

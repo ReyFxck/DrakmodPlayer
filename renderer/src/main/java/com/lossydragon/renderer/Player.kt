@@ -110,6 +110,7 @@ object Player {
     external fun setSequence(seq: Int): Boolean
     external fun startPlayer(rate: Int, format: Int = 0): Int
     external fun testModuleFd(fd: Int, modInfo: ModInfo): Boolean
+    private external fun testModuleFdForBackend(fd: Int, modInfo: ModInfo, backend: Int): Boolean
 
     /** Result of [loadFromFd] when the URI could not be opened (missing file, revoked grant). */
     const val LOAD_ERROR_OPEN_FAILED = -1
@@ -121,10 +122,15 @@ object Player {
      */
     fun testFromFd(context: Context, uri: Uri, modInfo: ModInfo = ModInfo()): Boolean {
         Log.d(TAG, "Testing: $uri")
-        val fd = openFd(context, uri) ?: return false
-        return testModuleFd(fd, modInfo).also { success ->
-            if (success) Log.i(TAG, "Test Success: ${modInfo.name} | ${modInfo.type}")
+        // Probe both independent decoders without changing the active playback backend.
+        for (backend in renderingBackend.playbackOrder()) {
+            val fd = openFd(context, uri) ?: return false
+            if (testModuleFdForBackend(fd, modInfo, backend.id)) {
+                Log.i(TAG, "Test Success ($backend): ${modInfo.name} | ${modInfo.type}")
+                return true
+            }
         }
+        return false
     }
 
     /**

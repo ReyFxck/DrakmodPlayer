@@ -13,7 +13,6 @@ object Constants {
 
     /** Folder name used for downloads whose artist The Mod Archive does not know. */
     const val UNKNOWN_ARTIST: String = "unknown"
-    val UNSUPPORTED_EXTENSIONS = setOf("ahx", "hvl", "mo3")
     val SKIP_EXTENSIONS = setOf(
         "txt", "pdf", "doc", "docx", "rtf", "nfo", "diz", "me",
         "jpg", "jpeg", "png", "gif", "bmp", "webp",

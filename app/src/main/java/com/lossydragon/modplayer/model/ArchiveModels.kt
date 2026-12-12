@@ -97,8 +97,6 @@ data class Module(
     @XmlSerialName("overall_ratings", "", "")
     @XmlElement val overallRatings: OverallRatings = OverallRatings()
 ) : ResultItem {
-    val isSupported: Boolean
-        get() = format.lowercase() !in Constants.UNSUPPORTED_EXTENSIONS
     val downloadUrl: String
         get() = url.trim()
     val downloadRoot: String

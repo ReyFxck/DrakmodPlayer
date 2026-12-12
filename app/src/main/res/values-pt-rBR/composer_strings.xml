@@ -76,4 +76,10 @@
     <string name="composer_use_sample">Usar instrumento</string>
     <string name="composer_restart_preview">Reiniciar prévia</string>
     <string name="composer_apply_instrument">Aplicar INS</string>
+    <string name="composer_select_block">Selecionar</string>
+    <string name="composer_block">Bloco</string>
+    <string name="composer_copy_block">Copiar</string>
+    <string name="composer_cut_block">Recortar</string>
+    <string name="composer_paste_block">Colar</string>
+    <string name="composer_transpose">Transpor %1$d semitons</string>
 </resources>

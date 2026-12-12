@@ -135,6 +135,16 @@ METHOD(jboolean, testModuleFd)(JNIEnv* env, jobject, jint fd, jobject modInfo) {
   });
 }
 
+// Probe a specified decoder without changing g_backend or interrupting the audio stream.
+METHOD(jboolean, testModuleFdForBackend)(JNIEnv* env, jobject, jint fd, jobject modInfo, jint backend) {
+  return guarded("testModuleFdForBackend", JNI_FALSE, [&]() -> jboolean {
+    if (backend == BACKEND_OPENMPT) return openmpt_testFd(env, fd, modInfo);
+    if (backend == BACKEND_LIBXMP) return xmp_testFd(env, fd, modInfo);
+    close(fd);
+    return JNI_FALSE;
+  });
+}
+
 METHOD(jint, startPlayer)(JNIEnv* env, jobject, jint rate, jint format) {
   return dispatch(env, "startPlayer", -1, openmpt_startPlayer, xmp_startPlayer, rate, format);
 }

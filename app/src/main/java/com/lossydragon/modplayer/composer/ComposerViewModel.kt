@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.AtomicFile
 import androidx.lifecycle.ViewModel
@@ -41,6 +42,8 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
     private val undo = ArrayDeque<TrackerProject>()
     private val redo = ArrayDeque<TrackerProject>()
     private var auditionJob: Job? = null
+    private var previewProject: TrackerProject? = null
+    private var lastPreviewRequest = -1_000L
 
     private val mutableState = MutableStateFlow(ComposerState())
     val state: StateFlow<ComposerState> = mutableState
@@ -193,11 +196,31 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
         onReady(replaceIndex ?: next.instrumentCount - 1)
     }
 
-    fun playPreview(onReady: (ModuleEntity, Boolean) -> Unit) = operation {
+    fun playPreview(
+        canRestart: Boolean,
+        onRestart: () -> Unit,
+        onReady: (ModuleEntity, Boolean) -> Unit
+    ) {
+        if (!state.value.ready || state.value.busy) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastPreviewRequest < 450L) return
+        lastPreviewRequest = now
         val project = state.value.project
+        if (canRestart && previewProject == project) {
+            onRestart()
+            return
+        }
+        operation { preparePreview(project, onReady) }
+    }
+
+    private suspend fun preparePreview(
+        project: TrackerProject,
+        onReady: (ModuleEntity, Boolean) -> Unit
+    ) {
         val bytes = withContext(Dispatchers.IO) {
             ModExporter.encode(project).also { writeAtomic(preview, it) }
         }
+        previewProject = project
         onReady(
             ModuleEntity(
                 filename = "${project.name.ifBlank { "Untitled" }}.mod",

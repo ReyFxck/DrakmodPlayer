@@ -76,4 +76,10 @@
     <string name="composer_use_sample">Use instrument</string>
     <string name="composer_restart_preview">Restart preview</string>
     <string name="composer_apply_instrument">Apply INS</string>
+    <string name="composer_select_block">Select</string>
+    <string name="composer_block">Block</string>
+    <string name="composer_copy_block">Copy</string>
+    <string name="composer_cut_block">Cut</string>
+    <string name="composer_paste_block">Paste</string>
+    <string name="composer_transpose">Transpose %1$d semitones</string>
 </resources>

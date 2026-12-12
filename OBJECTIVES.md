@@ -254,3 +254,22 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
 | Abrir e editar módulos existentes, importar samples de módulos | Pendente |
 | Mais canais, XM, S3M e IT editáveis, envelopes e efeitos específicos | Pendente |
 | Exportar WAV, mixagem avançada, testes de fidelidade e desempenho | Pendente |
+
+### Edição em blocos, transporte e descoberta de formatos
+
+- Seleção retangular inclusive por duas células, com realce na grade, copiar, recortar,
+  colar entre patterns, apagar e transpor ±1/±12 semitons. O bloco preserva notas,
+  instrumentos (inclusive os implícitos no canal), sustentação e FX; colagem fora
+  dos limites e transposição fora das oitavas MOD são recusadas sem truncamento.
+- Play ignora repetição rápida, bloqueia nova carga enquanto a prévia está sendo
+  carregada e reinicia o módulo já carregado se o projeto não mudou. O indicador
+  ocupa altura fixa para não deslocar a grade.
+- Catálogos deixam de bloquear formatos pelo nome; validação independente tenta
+  OpenMPT e libxmp sem alterar o motor ativo e a reprodução usa o outro motor
+  caso o preferido não decodifique o módulo. Modland/Scene.org têm uma lista
+  ampliada de extensões (incluindo MO3, OXM, J2B, SFX, DSYM, XMF e formatos
+  compactados), e Modland aceita nomes Amiga como mod.Nome. O formato precisa ser aceito por
+  um decoder real; AHX/HVL não ganham um novo decoder por esta mudança.
+- CI da revisão anterior (#10) passou APK debug, kotlinter, testes e Android Lint.
+  A revisão atual adiciona testes de blocos e ordem dos decoders; aguarda CI e
+  validação no aparelho.
