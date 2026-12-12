@@ -38,7 +38,7 @@ internal fun DownloadModuleScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onPlay: (Module) -> Unit,
-    publicModule: Module? = null,
+    publicModule: Module? = null
 ) {
     val context = LocalContext.current
     val state by viewModel.moduleResultState.collectAsStateWithLifecycle()

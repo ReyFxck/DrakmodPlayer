@@ -33,7 +33,7 @@ private sealed interface NavKeyDownload : NavKey {
     @Serializable data class Module(val moduleId: Int) : NavKeyDownload
 
     @Serializable data class PublicModule(
-        val module: com.lossydragon.modplayer.model.Module,
+        val module: com.lossydragon.modplayer.model.Module
     ) : NavKeyDownload
 }
 

@@ -81,11 +81,13 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
             val bytes = fetchBytes("https://modland.com/allmods.zip", MAX_ZIP_BYTES)
             pending.writeBytes(bytes)
             ZipFile(pending).use { zip ->
-                require(zip.entries().asSequence().any {
-                    !it.isDirectory &&
-                        it.name.substringAfterLast('/').equals("allmods.txt", true) &&
-                        it.size in 1..MAX_TEXT_BYTES
-                }) { "Invalid Modland catalogue" }
+                require(
+                    zip.entries().asSequence().any {
+                        !it.isDirectory &&
+                            it.name.substringAfterLast('/').equals("allmods.txt", true) &&
+                            it.size in 1..MAX_TEXT_BYTES
+                    }
+                ) { "Invalid Modland catalogue" }
             }
             check(pending.renameTo(index)) { "Could not save Modland catalogue" }
         } catch (e: CancellationException) {
@@ -101,7 +103,7 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
     private suspend fun fetchBytes(
         url: String,
         maxBytes: Int,
-        configure: HttpRequestBuilder.() -> Unit = {},
+        configure: HttpRequestBuilder.() -> Unit = {}
     ): ByteArray {
         val channel = client.get(url, configure).bodyAsChannel()
         val output = ByteArrayOutputStream()
@@ -116,7 +118,7 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
     }
 
     private suspend fun search(
-        block: suspend CoroutineScope.() -> SearchListResult,
+        block: suspend CoroutineScope.() -> SearchListResult
     ): Result<SearchListResult> = withContext(Dispatchers.IO) {
         try {
             Result.success(block())
@@ -131,7 +133,7 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
 @Serializable
 private data class SceneResponse(
     val success: Boolean = false,
-    val files: List<SceneFile> = emptyList(),
+    val files: List<SceneFile> = emptyList()
 )
 
 @Serializable
@@ -168,7 +170,11 @@ internal fun sceneModule(rawPath: String, size: Long): Module? {
     val path = rawPath.removePrefix("/")
     if (!safePath(path)) return null
     return publicModule(
-        "files.scene.org", "/get/$path", path.substringAfterLast('/'), "Scene.org", size,
+        "files.scene.org",
+        "/get/$path",
+        path.substringAfterLast('/'),
+        "Scene.org",
+        size,
     )
 }
 
@@ -177,7 +183,7 @@ private fun publicModule(
     path: String,
     filename: String,
     artist: String,
-    size: Long,
+    size: Long
 ): Module? {
     val format = filename.substringAfterLast('.', "").lowercase()
     if (format !in trackerExtensions || size !in 100..MAX_MODULE_BYTES) return null

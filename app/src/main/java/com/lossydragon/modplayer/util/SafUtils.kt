@@ -162,7 +162,7 @@ internal fun Context.findDownloadedModule(
     rootUri: Uri,
     artist: String,
     filename: String,
-    downloadRoot: String,
+    downloadRoot: String
 ): Uri? = orNullLogged {
     val rootDocId = DocumentsContract.getTreeDocumentId(rootUri)
     val cr = contentResolver

@@ -113,8 +113,10 @@ fun DownloadSearchScreen(
                                     text = when (type) {
                                         SearchType.MODLAND ->
                                             stringResource(R.string.search_source_modland)
+
                                         SearchType.SCENE ->
                                             stringResource(R.string.search_source_scene)
+
                                         else -> stringResource(R.string.search_api_credits)
                                     },
                                     url = when (type) {

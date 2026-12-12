@@ -38,6 +38,12 @@ A spiritual successor to [cmatsuoka/xmp-android](https://github.com/cmatsuoka/xm
 - **Mod Archive downloads** — search [The Mod Archive](https://modarchive.org/), view module details, and download straight into your library, with a history of viewed modules
 - **Public catalogues** — search [Modland](https://modland.com/) and [Scene.org](https://files.scene.org/) without an API key; download original tracker files into source-specific library folders.
 
+### Composition (early preview)
+- **Create tab** — build original four-channel patterns using a virtual keyboard, step grid
+  or basic piano roll, with generated instruments, tempo and volume controls.
+- **Projects** — automatic local draft, undo/redo, JSON import/export and real MOD export.
+- Preview through the existing player; press Play again after editing to hear the updated module.
+
 ### Interface
 - **Material 3 Expressive** UI with dynamic theming
 - **Custom seed color picker** — recolor the entire app on the fly

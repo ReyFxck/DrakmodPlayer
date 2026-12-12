@@ -83,7 +83,7 @@ class SafDataSource(private val context: Context) {
         rootUri: Uri,
         artist: String,
         filename: String,
-        downloadRoot: String,
+        downloadRoot: String
     ): Uri? = context.findDownloadedModule(rootUri, artist, filename, downloadRoot)
 
     fun createPartialDownload(rootUri: Uri, module: Module): PartialDownload? =

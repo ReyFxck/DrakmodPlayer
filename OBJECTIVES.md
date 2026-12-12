@@ -138,6 +138,22 @@ Os limites de cada formato devem ser aplicados conforme suas especificações; n
 - [ ] Consolidar documentação, testes e distribuição de APK.
 - [ ] Publicar matriz de compatibilidade real dos formatos suportados.
 
+### Progresso de implementação — editor inicial
+
+- Implementado em código: aba Criar independente do estado do player, modelo editável,
+  rascunho local automático, arquivos de projeto JSON via SAF e undo/redo (40 estados).
+- Implementado em código: teclado de três oitavas com prévia PCM, grade de quatro canais,
+  piano roll de uma oitava por vez, até 16 patterns de 64 linhas, ordem sequencial,
+  BPM, loop e mixer de volume/mute.
+- Implementado em código: quatro samples sintetizados pelo próprio projeto, exportação
+  ProTracker MOD M.K. e reprodução de uma cópia do projeto pelo motor existente.
+- Testes automatizados adicionados para cabeçalho MOD, samples, notas e tempo, ordem,
+  mixer, persistência JSON, limites e prévia PCM. Aguardando CI e validação no aparelho.
+- Limitações atuais: notas melódicas ocupam uma linha; duração/arrastar, solo/pan,
+  edição durante a reprodução, importação de módulos e XM/S3M/IT ainda pendentes.
+  A prévia é atualizada ao pressionar Play novamente. O rascunho não modifica músicas
+  existentes; o cabeçalho MOD usa apenas 20 caracteres ASCII no título.
+
 ## 7. Critérios de aceitação
 
 - O player original continua abrindo e reproduzindo seus módulos.

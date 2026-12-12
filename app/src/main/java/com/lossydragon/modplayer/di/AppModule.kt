@@ -1,6 +1,7 @@
 package com.lossydragon.modplayer.di
 
 import androidx.room.Room
+import com.lossydragon.modplayer.composer.ComposerViewModel
 import com.lossydragon.modplayer.core.Constants
 import com.lossydragon.modplayer.core.FileLoggingTree
 import com.lossydragon.modplayer.data.DownloadHistoryRepository
@@ -43,6 +44,7 @@ val appModule = module {
     single { SafDataSource(androidContext()) }
 
     // ViewModels
+    viewModel { ComposerViewModel(androidContext()) }
     viewModel { FileBrowserViewModel(get(), get(), get()) }
     viewModel { DownloadsViewModel(get(), get(), get(), get(), get(), get(), get()) }
     viewModel { PlayerViewModel(get(), get(), get()) }

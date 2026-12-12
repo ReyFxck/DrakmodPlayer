@@ -105,7 +105,7 @@ class DownloadsViewModel(
     private val moduleRepo: ModuleRepository,
     private val saf: SafDataSource,
     prefs: AppPreferences,
-    private val publicCatalog: PublicModuleCatalog,
+    private val publicCatalog: PublicModuleCatalog
 ) : ViewModel() {
 
     private companion object {

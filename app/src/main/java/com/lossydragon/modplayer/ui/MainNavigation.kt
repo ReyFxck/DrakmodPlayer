@@ -24,6 +24,7 @@ import com.lossydragon.modplayer.player.PlayerViewModel
 import com.lossydragon.modplayer.ui.components.AppSnackbarHostState
 import com.lossydragon.modplayer.ui.components.PlayerErrorEffect
 import com.lossydragon.modplayer.ui.screens.browser.FileBrowserScreen
+import com.lossydragon.modplayer.ui.screens.composer.ComposerScreen
 import com.lossydragon.modplayer.ui.screens.downloads.NavDownloads
 import com.lossydragon.modplayer.ui.screens.player.components.MiniPlayerBar
 import com.lossydragon.modplayer.ui.screens.playlists.NavPlaylists
@@ -44,7 +45,8 @@ private enum class MainTab(
         Icons.AutoMirrored.Outlined.List
     ),
     Downloads(R.string.nav_downloads, Icons.Filled.Download, Icons.Outlined.Download),
-    Settings(R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings)
+    Settings(R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings),
+    Composer(R.string.nav_composer, Icons.Filled.Edit, Icons.Outlined.Edit)
 }
 
 /**
@@ -141,6 +143,11 @@ fun MainNavigation(
                         modifier = contentModifier,
                         snackbarHostState = snackbarHostState,
                         onBack = { selectTab(MainTab.Browser) },
+                        onNavigateToPlayer = onNavigateToPlayer,
+                    )
+
+                    MainTab.Composer -> ComposerScreen(
+                        modifier = contentModifier,
                         onNavigateToPlayer = onNavigateToPlayer,
                     )
 
