@@ -39,6 +39,7 @@ import com.lossydragon.modplayer.composer.NO_EFFECT
 import com.lossydragon.modplayer.composer.TRACK_CHANNELS
 import com.lossydragon.modplayer.composer.TRACK_ROWS
 import com.lossydragon.modplayer.composer.TrackerBlock
+import com.lossydragon.modplayer.composer.TrackerFormat
 import com.lossydragon.modplayer.composer.TrackerPattern
 import com.lossydragon.modplayer.composer.TrackerProject
 import com.lossydragon.modplayer.composer.TrackerRange
@@ -48,9 +49,11 @@ import com.lossydragon.modplayer.player.PlaybackStatus
 import com.lossydragon.modplayer.player.PlayerViewModel
 import com.lossydragon.modplayer.ui.activityViewModel
 import com.lossydragon.modplayer.ui.screens.player.components.views.ChannelView
+import com.lossydragon.renderer.RenderingBackend
 import kotlin.math.abs
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
+import com.lossydragon.renderer.Player as NativePlayer
 
 private val channelLabels = listOf(
     R.string.composer_kick,
@@ -106,6 +109,7 @@ fun ComposerScreen(
     var autoRefresh by rememberSaveable { mutableStateOf(false) }
     var simpleMode by rememberSaveable { mutableIntStateOf(0) }
     var showTutorial by remember { mutableStateOf(false) }
+    var tutorialStep by rememberSaveable { mutableIntStateOf(0) }
     var chordMenu by remember { mutableStateOf(false) }
     val composerScope = rememberCoroutineScope()
     var showMixer by rememberSaveable { mutableStateOf(false) }
@@ -163,7 +167,7 @@ fun ComposerScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         uri?.let {
-            viewModel.importMod(it)
+            viewModel.importModule(it)
             clipboard = null
             selectingBlock = false
             chosenPattern = 0
@@ -206,7 +210,7 @@ fun ComposerScreen(
     }
     val filename = project.name.ifBlank { "Untitled" }.replace(Regex("[\\\\/:*?\"<>|]"), "_")
     val previewActive = playerState.currentModule?.filePath
-        ?.endsWith("/composer-preview.mod") == true
+        ?.substringAfterLast('/')?.startsWith("composer-preview.") == true
     val playing = previewActive && playerState.status == PlaybackStatus.PLAYING
     val loading = previewActive && playerState.status == PlaybackStatus.LOADING
     val playRow = if (previewActive && frame.pattern == patternIndex) frame.row else -1
@@ -265,11 +269,18 @@ fun ComposerScreen(
     LaunchedEffect(project, playing, autoRefresh, state.busy) {
         if (autoRefresh && playing && !state.busy && !viewModel.previewMatches(project)) {
             kotlinx.coroutines.delay(450)
-            viewModel.refreshPreview { module, loop ->
+            viewModel.refreshPreview(
+                canPatch = {
+                    val current = player.state.value
+                    current.currentModule?.filePath?.endsWith("/composer-preview.mod") == true &&
+                        current.status == PlaybackStatus.PLAYING &&
+                        NativePlayer.renderingBackend == RenderingBackend.OPENMPT
+                },
+            ) { module, loop ->
                 val current = player.state.value
-                if (current.currentModule?.filePath?.endsWith("/composer-preview.mod") == true &&
-                    current.status == PlaybackStatus.PLAYING
-                ) {
+                val isPreview = current.currentModule?.filePath?.substringAfterLast('/')
+                    ?.startsWith("composer-preview.") == true
+                if (isPreview && current.status == PlaybackStatus.PLAYING) {
                     player.playAll(
                         persistentListOf(module),
                         startAt = 0,
@@ -306,16 +317,66 @@ fun ComposerScreen(
     }
 
     if (showTutorial) {
+        val lessons = listOf(
+            R.string.composer_lesson_instrument,
+            R.string.composer_lesson_piano,
+            R.string.composer_lesson_steps,
+            R.string.composer_lesson_effect,
+            R.string.composer_lesson_order,
+            R.string.composer_lesson_save,
+        )
         AlertDialog(
             onDismissRequest = { showTutorial = false },
-            title = { Text(stringResource(R.string.composer_tutorial)) },
-            text = {
-                Text(
-                    stringResource(R.string.composer_tutorial_steps),
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                )
+            title = {
+                Text("${stringResource(R.string.composer_tutorial)} ${tutorialStep + 1}/6")
             },
-            confirmButton = { TextButton(onClick = { showTutorial = false }) { Text("OK") } },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    LinearProgressIndicator(
+                        progress = { (tutorialStep + 1) / lessons.size.toFloat() },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(stringResource(lessons[tutorialStep]))
+                    TextButton(onClick = {
+                        showTutorial = false
+                        when (tutorialStep) {
+                            0 -> showInstruments = true
+
+                            1 -> {
+                                record = true
+                                pianoVisible = true
+                                simpleMode = 0
+                            }
+
+                            2 -> simpleMode = 2
+
+                            3 -> openEffect(row, channel)
+
+                            4 -> showArrangement = true
+
+                            5 -> showMenu = true
+                        }
+                    }) {
+                        Text(stringResource(R.string.composer_lesson_try))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (tutorialStep < lessons.lastIndex) tutorialStep++ else showTutorial = false
+                }) {
+                    Text(stringResource(R.string.composer_lesson_next))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = tutorialStep > 0,
+                    onClick = { tutorialStep-- },
+                ) {
+                    Text(stringResource(R.string.composer_lesson_back))
+                }
+            },
         )
     }
 
@@ -395,12 +456,17 @@ fun ComposerScreen(
             onDismissRequest = { showLiveMixer = false },
             title = { Text(stringResource(R.string.composer_live_channels)) },
             text = {
-                ChannelView(
-                    numChannels = playerState.modVars.chn.coerceAtMost(MAX_TRACK_CHANNELS),
-                    instrumentNames = playerState.instruments,
-                    isPlaying = playing,
-                    modifier = Modifier.fillMaxWidth().height(170.dp),
-                )
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    ChannelView(
+                        numChannels = playerState.modVars.chn.coerceAtMost(MAX_TRACK_CHANNELS),
+                        instrumentNames = playerState.instruments,
+                        isPlaying = playing,
+                        modifier = Modifier.fillMaxWidth().height(100.dp),
+                    )
+                    LiveMixControls(
+                        channels = playerState.modVars.chn.coerceAtMost(MAX_TRACK_CHANNELS),
+                    )
+                }
             },
             confirmButton = { TextButton(onClick = { showLiveMixer = false }) { Text("OK") } },
         )
@@ -491,7 +557,7 @@ fun ComposerScreen(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
-                    "MOD · ${project.channelCount} CH  |  ${project.bpm} BPM",
+                    "${project.format.name} · ${project.channelCount} CH  |  ${project.bpm} BPM",
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
@@ -573,7 +639,7 @@ fun ComposerScreen(
                         enabled = playerState.currentModule != null && !previewActive,
                         onClick = close {
                             playerState.currentModule?.uri?.let {
-                                viewModel.importMod(it)
+                                viewModel.importModule(it)
                                 clipboard = null
                                 selectingBlock = false
                                 chosenPattern = 0
@@ -1377,6 +1443,22 @@ private fun ProjectSettings(
                     label = { Text(stringResource(R.string.composer_name)) },
                     singleLine = true,
                 )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TrackerFormat.entries.forEach { format ->
+                        FilterChip(
+                            selected = project.format == format,
+                            enabled = (format != TrackerFormat.S3M || project.channelCount <= 16) &&
+                                (format != TrackerFormat.MOD || project.initialSpeed == 6) &&
+                                (format == TrackerFormat.XM || !project.xmLinearFrequency),
+                            onClick = {
+                                if (format != project.format) {
+                                    onEdit { it.copy(format = format, importedModule = false) }
+                                }
+                            },
+                            label = { Text(format.name) },
+                        )
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         stringResource(R.string.composer_channels, project.channelCount),
@@ -1388,7 +1470,8 @@ private fun ProjectSettings(
                         onClick = { onEdit { it.resizeChannels(it.channelCount - 1) } },
                     ) { Text("−") }
                     TextButton(
-                        enabled = project.channelCount < MAX_TRACK_CHANNELS,
+                        enabled = project.channelCount <
+                            if (project.format == TrackerFormat.S3M) 16 else MAX_TRACK_CHANNELS,
                         onClick = { onEdit { it.resizeChannels(it.channelCount + 1) } },
                     ) { Text("+") }
                 }
@@ -1397,9 +1480,38 @@ private fun ProjectSettings(
                     value = project.bpm.toFloat(),
                     valueRange = 32f..255f,
                     onValueChange = { bpm ->
-                        onEdit { it.copy(bpm = bpm.toInt(), importedModule = false) }
+                        onEdit {
+                            it.copy(
+                                bpm = bpm.toInt(),
+                                importedModule = it.importedModule && it.format != TrackerFormat.MOD,
+                            )
+                        }
                     },
                 )
+                if (project.format != TrackerFormat.MOD) {
+                    Text(stringResource(R.string.composer_initial_speed, project.initialSpeed))
+                    Slider(
+                        value = project.initialSpeed.toFloat(),
+                        valueRange = 1f..31f,
+                        onValueChange = { speed ->
+                            onEdit { it.copy(initialSpeed = speed.toInt()) }
+                        },
+                    )
+                }
+                if (project.format == TrackerFormat.XM) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(R.string.composer_linear_frequency),
+                            Modifier.weight(1f),
+                        )
+                        Switch(
+                            checked = project.xmLinearFrequency,
+                            onCheckedChange = { linear ->
+                                onEdit { it.copy(xmLinearFrequency = linear) }
+                            },
+                        )
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.composer_sustain), Modifier.weight(1f))
                     Switch(
@@ -1419,6 +1531,54 @@ private fun ProjectSettings(
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
+    )
+}
+
+@Composable
+private fun LiveMixControls(channels: Int) {
+    var channel by remember(channels) { mutableIntStateOf(0) }
+    var volume by remember { mutableIntStateOf(64) }
+    var pan by remember { mutableIntStateOf(128) }
+    var available by remember { mutableStateOf(false) }
+    LaunchedEffect(channel, channels) {
+        val mix = NativePlayer.channelMix(channel)
+        available = mix >= 0
+        if (available) {
+            volume = (mix shr 9).coerceIn(0, 64)
+            pan = (mix and 511).coerceIn(0, 256)
+        }
+    }
+    Text(stringResource(R.string.composer_live_mix_hint))
+    if (NativePlayer.renderingBackend != RenderingBackend.OPENMPT) {
+        Text(stringResource(R.string.composer_live_mix_backend))
+        return
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(
+            enabled = channel > 0,
+            onClick = { channel-- },
+        ) { Text("‹") }
+        Text("CH ${channel + 1} / $channels", modifier = Modifier.weight(1f))
+        TextButton(
+            enabled = channel + 1 < channels,
+            onClick = { channel++ },
+        ) { Text("›") }
+    }
+    Text("${stringResource(R.string.composer_fx_volume)}: $volume / 64")
+    Slider(
+        value = volume.toFloat(),
+        enabled = available,
+        onValueChange = { volume = it.toInt() },
+        valueRange = 0f..64f,
+        onValueChangeFinished = { NativePlayer.channelMix(channel, volume = volume) },
+    )
+    Text("${stringResource(R.string.composer_live_pan)}: ${pan - 128}")
+    Slider(
+        value = pan.toFloat(),
+        enabled = available,
+        onValueChange = { pan = it.toInt() },
+        valueRange = 0f..256f,
+        onValueChangeFinished = { NativePlayer.channelMix(channel, pan = pan) },
     )
 }
 

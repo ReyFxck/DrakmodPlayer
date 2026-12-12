@@ -38,6 +38,8 @@ jint openmpt_getPatternRows(JNIEnv* env, jint pat);
 jint openmpt_getPlayer(JNIEnv* env, jint parm);
 jint openmpt_loadFd(JNIEnv* env, jint fd, jobject modInfo);
 jint openmpt_mute(JNIEnv* env, jint chn, jint status);
+jint openmpt_channelMix(jint channel, jint volume, jint pan);
+jboolean openmpt_patchModCells(JNIEnv* env, jintArray cells, jint channels);
 jint openmpt_releaseModule(JNIEnv* env);
 jint openmpt_seek(JNIEnv* env, jint time, jboolean precise);
 jint openmpt_setPlayer(JNIEnv* env, jint parm, jint value);

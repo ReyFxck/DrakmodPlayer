@@ -82,7 +82,7 @@
     <string name="composer_cut_block">Recortar</string>
     <string name="composer_paste_block">Colar</string>
     <string name="composer_transpose">Transpor %1$d semitons</string>
-    <string name="composer_import_mod">Abrir MOD</string>
+    <string name="composer_import_mod">Abrir MOD / XM / S3M / IT</string>
     <string name="composer_export_xm">Exportar XM</string>
     <string name="composer_channels">Canais: %1$d</string>
     <string name="composer_reverse_sample">Inverter áudio</string>
@@ -99,7 +99,7 @@
     <string name="composer_step_mode">Sequenciador</string>
     <string name="composer_export_s3m">Exportar S3M</string>
     <string name="composer_export_it">Exportar IT</string>
-    <string name="composer_import_current">Editar MOD atual</string>
+    <string name="composer_import_current">Editar módulo atual</string>
     <string name="composer_sound_library">Sons</string>
     <string name="composer_record_sample">Gravar 3 s</string>
     <string name="composer_recording_name">Gravação</string>
@@ -110,4 +110,18 @@
     <string name="composer_tutorial">Guia rápido</string>
     <string name="composer_chords">Acordes</string>
     <string name="composer_tutorial_steps">1. Escolha um instrumento.\n2. Toque em uma célula e use o piano com REC ligado.\n3. Use o sequenciador ou piano roll para compor visualmente.\n4. Abra FX para efeitos ou VOL para volume da nota.\n5. Aperte Play, organize os patterns e salve ou exporte.</string>
+    <string name="composer_live_mix_hint">Ajustes ao vivo desta reprodução. Efeitos do pattern podem alterá-los.</string>
+    <string name="composer_live_mix_backend">Volume e panorama precisam do decodificador OpenMPT.</string>
+    <string name="composer_live_pan">Panorama</string>
+    <string name="composer_lesson_instrument">Escolha um som. Abra o painel de instrumentos, selecione um sample e escute.</string>
+    <string name="composer_lesson_piano">Toque em uma célula da grade e em uma tecla do piano com REC ligado. A nota entra na célula; ao soltar a tecla, o cursor avança.</string>
+    <string name="composer_lesson_steps">Experimente o sequenciador: toque nos passos para criar um ritmo. Cada passo representa quatro linhas do pattern atual.</string>
+    <string name="composer_lesson_effect">Selecione uma célula e abra FX. C20 deixa a nota mais baixa; 800 e 8FF movem o som para a esquerda e a direita.</string>
+    <string name="composer_lesson_order">Abra a ordem da música e adicione ou reorganize patterns para criar uma música mais longa.</string>
+    <string name="composer_lesson_save">Salve o projeto editável ou exporte um módulo compatível ou arquivo WAV.</string>
+    <string name="composer_lesson_try">Experimentar</string>
+    <string name="composer_lesson_next">Avançar / concluir</string>
+    <string name="composer_lesson_back">Voltar</string>
+    <string name="composer_initial_speed">Velocidade inicial: %1$d</string>
+    <string name="composer_linear_frequency">Frequências lineares</string>
 </resources>

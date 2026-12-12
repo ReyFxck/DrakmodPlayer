@@ -191,6 +191,18 @@ METHOD(jint, mute)(JNIEnv* env, jobject, jint chn, jint status) {
   return dispatch(env, "mute", -1, openmpt_mute, xmp_mute, chn, status);
 }
 
+METHOD(jboolean, patchModCells)(JNIEnv* env, jobject, jintArray cells, jint channels) {
+  return guarded("patchModCells", JNI_FALSE, [&]() -> jboolean {
+    return isOpenMpt() && cells ? openmpt_patchModCells(env, cells, channels) : JNI_FALSE;
+  });
+}
+
+METHOD(jint, channelMix)(JNIEnv*, jobject, jint channel, jint volume, jint pan) {
+  return guarded("channelMix", -1, [&]() -> jint {
+    return isOpenMpt() ? openmpt_channelMix(channel, volume, pan) : -1;
+  });
+}
+
 METHOD(void, getFrameInfo)(JNIEnv* env, jobject, jobject frameInfo) {
   dispatch(env, "getFrameInfo", openmpt_getFrameInfo, xmp_getFrameInfo, frameInfo);
 }

@@ -43,7 +43,6 @@ data class ComposerState(
 
 class ComposerViewModel(private val context: Context) : ViewModel() {
     private val draft = AtomicFile(File(context.filesDir, "composer-draft.json"))
-    private val preview = AtomicFile(File(context.filesDir, "composer-preview.mod"))
     private val saveRequests = MutableStateFlow<TrackerProject?>(null)
     private val undo = ArrayDeque<TrackerProject>()
     private val redo = ArrayDeque<TrackerProject>()
@@ -321,28 +320,51 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
         previewProject = null
     }
 
-    fun refreshPreview(onReady: (ModuleEntity, Boolean) -> Unit) = operation {
+    fun refreshPreview(
+        canPatch: () -> Boolean,
+        onReady: (ModuleEntity, Boolean) -> Unit
+    ) = operation {
         val project = state.value.project
-        if (!previewMatches(project)) preparePreview(project, onReady)
+        if (!previewMatches(project)) {
+            val previous = previewProject
+            val patch = if (previous != null && canPatch()) {
+                withContext(Dispatchers.IO) { ModLivePatch.build(previous, project) }
+            } else {
+                null
+            }
+            if (patch != null && canPatch() &&
+                (patch.cells.isEmpty() || Player.patchModCells(patch.cells, project.channelCount))
+            ) {
+                withContext(Dispatchers.IO) {
+                    val file = AtomicFile(File(context.filesDir, "composer-preview.mod"))
+                    writeAtomic(file, patch.bytes)
+                }
+                previewProject = project
+            } else {
+                preparePreview(project, onReady)
+            }
+        }
     }
 
     private suspend fun preparePreview(
         project: TrackerProject,
         onReady: (ModuleEntity, Boolean) -> Unit
     ) {
+        val format = project.format
+        val preview = AtomicFile(File(context.filesDir, "composer-preview.${format.extension}"))
         val bytes = withContext(Dispatchers.IO) {
-            ModExporter.encode(project).also { writeAtomic(preview, it) }
+            format.encode(project).also { writeAtomic(preview, it) }
         }
         previewProject = project
         onReady(
             ModuleEntity(
-                filename = "${project.name.ifBlank { "Untitled" }}.mod",
-                fileExtension = "mod",
+                filename = "${project.name.ifBlank { "Untitled" }}.${format.extension}",
+                fileExtension = format.extension,
                 filePath = Uri.fromFile(preview.baseFile).toString(),
                 fileSize = bytes.size.toLong(),
                 isValidModule = true,
                 moduleName = project.name,
-                moduleType = "ProTracker MOD",
+                moduleType = format.description,
             ),
             project.loop,
         )
@@ -352,7 +374,18 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
         val project = state.value.project
         withContext(Dispatchers.IO) {
             val bytes = if (asMod) {
-                ModExporter.encode(project)
+                require(project.initialSpeed == 6) {
+                    "MOD export requires initial speed 6; use a native format instead"
+                }
+                require(!project.xmLinearFrequency) {
+                    "MOD cannot preserve XM linear frequencies"
+                }
+                ModExporter.encode(
+                    project.copy(
+                        importedModule = project.importedModule &&
+                            project.format == TrackerFormat.MOD,
+                    ),
+                )
             } else {
                 Json.encodeToString(project).encodeToByteArray()
             }
@@ -366,10 +399,12 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
     fun exportWav(uri: Uri, success: String) = operation {
         val project = state.value.project
         withContext(Dispatchers.IO) {
-            val input = File.createTempFile("composer-", ".mod", context.cacheDir)
+            val input = File.createTempFile(
+                "composer-", ".${project.format.extension}", context.cacheDir,
+            )
             val output = File.createTempFile("composer-", ".wav", context.cacheDir)
             try {
-                input.writeBytes(ModExporter.encode(project))
+                input.writeBytes(project.format.encode(project))
                 ParcelFileDescriptor.open(input, ParcelFileDescriptor.MODE_READ_ONLY).use { src ->
                     ParcelFileDescriptor.open(
                         output,
@@ -412,11 +447,11 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
         message(success)
     }
 
-    fun importMod(uri: Uri) = operation {
+    fun importModule(uri: Uri) = operation {
         val imported = withContext(Dispatchers.IO) {
             val stream = context.contentResolver.openInputStream(uri)
                 ?: error("Could not open module")
-            stream.use { ModImporter.decode(readBounded(it)) }
+            stream.use { ModuleImporter.decode(readBounded(it)) }
         }
         undo.addLast(state.value.project)
         if (undo.size > 40) undo.removeFirst()

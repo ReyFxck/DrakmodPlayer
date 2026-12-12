@@ -82,7 +82,7 @@
     <string name="composer_cut_block">Cut</string>
     <string name="composer_paste_block">Paste</string>
     <string name="composer_transpose">Transpose %1$d semitones</string>
-    <string name="composer_import_mod">Open MOD</string>
+    <string name="composer_import_mod">Open MOD / XM / S3M / IT</string>
     <string name="composer_export_xm">Export XM</string>
     <string name="composer_channels">Channels: %1$d</string>
     <string name="composer_reverse_sample">Reverse</string>
@@ -99,7 +99,7 @@
     <string name="composer_step_mode">Step sequencer</string>
     <string name="composer_export_s3m">Export S3M</string>
     <string name="composer_export_it">Export IT</string>
-    <string name="composer_import_current">Edit current MOD</string>
+    <string name="composer_import_current">Edit current module</string>
     <string name="composer_sound_library">Sounds</string>
     <string name="composer_record_sample">Record 3 s</string>
     <string name="composer_recording_name">Recording</string>
@@ -110,4 +110,18 @@
     <string name="composer_tutorial">Quick guide</string>
     <string name="composer_chords">Chords</string>
     <string name="composer_tutorial_steps">1. Choose an instrument.\n2. Tap a cell and play the piano with REC on.\n3. Use the step sequencer or piano roll to compose visually.\n4. Open FX for effects or VOL for note volume.\n5. Press Play, arrange patterns, then save or export.</string>
+    <string name="composer_live_mix_hint">Live adjustments apply to the current playback. Pattern effects may override them.</string>
+    <string name="composer_live_mix_backend">Volume and pan require the OpenMPT decoder.</string>
+    <string name="composer_live_pan">Pan</string>
+    <string name="composer_lesson_instrument">Choose a sound. Open the instruments panel, select a sample, and listen to it.</string>
+    <string name="composer_lesson_piano">Tap a cell in the tracker and play a piano key with REC enabled. The note appears in that cell; releasing the key moves to the next row.</string>
+    <string name="composer_lesson_steps">Try the step sequencer: tap steps to create a rhythm. Each step represents four rows in the current pattern.</string>
+    <string name="composer_lesson_effect">Select a cell and open FX. C20 is a quieter note; 800 and 8FF move the sound left and right.</string>
+    <string name="composer_lesson_order">Open the song order and append or rearrange patterns to create a longer song.</string>
+    <string name="composer_lesson_save">Save the editable project or export a compatible module or WAV file.</string>
+    <string name="composer_lesson_try">Try now</string>
+    <string name="composer_lesson_next">Next / finish</string>
+    <string name="composer_lesson_back">Back</string>
+    <string name="composer_initial_speed">Initial speed: %1$d</string>
+    <string name="composer_linear_frequency">Linear frequencies</string>
 </resources>

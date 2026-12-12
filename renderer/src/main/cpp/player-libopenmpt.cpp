@@ -485,6 +485,28 @@ jint openmpt_mute(JNIEnv* env, jint chn, jint status) {
   return previous;
 }
 
+jboolean openmpt_patchModCells(JNIEnv* env, jintArray cells, jint channels) {
+  const jsize count = env->GetArrayLength(cells);
+  if (count <= 0 || count > 128 * 64 * 32 * 2 || count % 2 != 0) return JNI_FALSE;
+  std::vector<int32_t> data(count);
+  env->GetIntArrayRegion(cells, 0, count, data.data());
+  if (env->ExceptionCheck()) return JNI_FALSE;
+  OpenMptState& state = OpenMptState::instance();
+  RenderPause pause;
+  std::lock_guard<std::mutex> lock(state.mutex);
+  if (!state.mod) return JNI_FALSE;
+  return openmpt_module_patch_mod_cells(state.mod, data.data(), data.size(), channels)
+      ? JNI_TRUE : JNI_FALSE;
+}
+
+jint openmpt_channelMix(jint channel, jint volume, jint pan) {
+  OpenMptState& state = OpenMptState::instance();
+  RenderPause pause;
+  std::lock_guard<std::mutex> lock(state.mutex);
+  if (!state.mod) return -1;
+  return openmpt_module_channel_mix(state.mod, channel, volume, pan);
+}
+
 jint openmpt_releaseModule(JNIEnv* env) {
   OpenMptState& state = OpenMptState::instance();
   RenderPause pause;

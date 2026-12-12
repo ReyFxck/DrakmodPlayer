@@ -99,6 +99,8 @@ object Player {
     external fun init(rate: Int, ms: Int, perfMode: Int, channels: Int, audioApi: Int, flags: Int): Boolean
     external fun loadModuleFd(fd: Int, modInfo: ModInfo): Int
     external fun mute(chn: Int, status: Int): Int
+    external fun channelMix(channel: Int, volume: Int = -1, pan: Int = -1): Int
+    external fun patchModCells(cells: IntArray, channels: Int): Boolean
     external fun playAudio(): Int
     external fun releaseModule(): Int
     external fun renderWavFd(inputFd: Int, outputFd: Int): Boolean

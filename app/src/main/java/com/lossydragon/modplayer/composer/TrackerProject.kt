@@ -168,16 +168,16 @@ data class TrackerPattern(
                 note + semitones in 0 until NOTE_COUNT
         }
 
-    fun canResizeChannels(count: Int): Boolean =
-        count in TRACK_CHANNELS..MAX_TRACK_CHANNELS &&
-            (
-                count >= channelCount || (0 until TRACK_ROWS).all { row ->
-                    (count until channelCount).all { channel ->
-                        note(row, channel) == EMPTY_NOTE && sample(row, channel) == 0 &&
-                            effect(row, channel) == NO_EFFECT
-                    }
-                }
-            )
+    fun canResizeChannels(count: Int): Boolean {
+        if (count !in TRACK_CHANNELS..MAX_TRACK_CHANNELS) return false
+        if (count >= channelCount) return true
+        return (0 until TRACK_ROWS).all { row ->
+            (count until channelCount).all { channel ->
+                note(row, channel) == EMPTY_NOTE && sample(row, channel) == 0 &&
+                    effect(row, channel) == NO_EFFECT
+            }
+        }
+    }
 
     fun resizeChannels(count: Int): TrackerPattern {
         require(canResizeChannels(count)) { "Removing channels would lose notes or effects" }
@@ -211,6 +211,21 @@ data class TrackerPattern(
 }
 
 @Serializable
+enum class TrackerFormat(val extension: String, val description: String) {
+    MOD("mod", "ProTracker MOD"),
+    XM("xm", "FastTracker XM"),
+    S3M("s3m", "Scream Tracker S3M"),
+    IT("it", "Impulse Tracker IT");
+
+    fun encode(project: TrackerProject): ByteArray = when (this) {
+        MOD -> ModExporter.encode(project)
+        XM -> XmExporter.encode(project)
+        S3M -> ScreamExporter.s3m(project)
+        IT -> ScreamExporter.it(project)
+    }
+}
+
+@Serializable
 data class TrackerProject(
     val name: String = "Untitled",
     val bpm: Int = 125,
@@ -223,11 +238,15 @@ data class TrackerProject(
     val customSamples: List<SampleAsset> = emptyList(),
     val factoryInstruments: Boolean = true,
     val importedModule: Boolean = false,
-    val restartPosition: Int = 0x7f
+    val restartPosition: Int = 0x7f,
+    val format: TrackerFormat = TrackerFormat.MOD,
+    val initialSpeed: Int = 6,
+    val xmLinearFrequency: Boolean = false
 ) {
     init {
         require(name.length <= 80)
         require(bpm in 32..255)
+        require(initialSpeed in 1..31)
         require(patterns.size in 1..MAX_PATTERNS)
         require(order.size in 1..128 && order.all { it in patterns.indices })
         require(volumes.size == TRACK_CHANNELS && volumes.all { it in 0..64 })

@@ -22,8 +22,8 @@ object XmExporter {
         out.le(channels, 2)
         out.le(patternCount, 2)
         out.le(instruments.size, 2)
-        out.le(0, 2) // Amiga frequency table
-        out.le(6, 2)
+        out.le(if (project.xmLinearFrequency) 1 else 0, 2)
+        out.le(project.initialSpeed, 2)
         out.le(project.bpm, 2)
         repeat(256) { out.write(project.order.getOrElse(it) { 0 }) }
         repeat(patternCount) { pattern ->

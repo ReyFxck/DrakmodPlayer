@@ -308,3 +308,32 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
   com envelopes, samples de 16 bits, outros efeitos específicos, suporte AHX/HVL
   por decoder próprio, controle de volume/pan de canal sem recarga, tutorial
   interativo completo, otimização e testes de Android/compatibilidade.
+
+### Segunda expansão: formatos editáveis e ajustes ao vivo
+
+- A abertura detecta MOD, XM 1.04, S3M PCM e IT sample-based pelo conteúdo. O
+  importador aceita patterns de 64 linhas, até 31 samples PCM mono de 8 bits e
+  o conjunto de comandos traduzível para o modelo atual. Rejeita dados
+  incompatíveis (envelopes, multisample, compactação, instrumentos IT,
+  volumes e efeitos simultâneos, canais/pan não representados, notas fora
+  das três oitavas), módulos truncados e demais casos não representáveis.
+- O formato do projeto é persistido no JSON; a prévia e exportação WAV usam
+  esse formato. Seletor de MOD/XM/S3M/IT, velocidade inicial dos formatos
+  nativos e frequência linear/amiga para XM nas configurações.
+- Mudanças pequenas de nota, instrumento e volume Cxx em MOD criado no
+  editor podem atualizar as células do OpenMPT sem recarregar o módulo.
+  Alterações estruturais, comandos avançados ou outros backends ainda
+  usam recarga na mesma posição. Não há garantia de áudio sem interrupção
+  de callback durante a atualização.
+- Mixer de reprodução OpenMPT: volume global e panorama atuais de cada
+  canal, sem recarga. Efeitos e nova reprodução podem redefinir esses
+  ajustes; são controles de audição, não gravação permanente no projeto.
+- Tutorial guiado em seis etapas com botão para abrir os controles
+  correspondentes. Testes de importação/exportação nativa, rejeição de
+  formatos incompatíveis e atualização segura de células.
+- A primeira CI da expansão anterior gerou o APK debug, mas o kotlinter
+  falhou. Os erros de estilo reportados foram corrigidos; esta expansão
+  precisa de confirmação da CI e teste real de áudio.
+- Pendências: editor nativo de 16 bits, samples estéreo, envelopes,
+  colunas de volume e efeitos independentes, patterns com tamanhos
+  variados, anotações de todos os formatos e AHX/HVL com decoder dedicado.

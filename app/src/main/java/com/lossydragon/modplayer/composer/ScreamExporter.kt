@@ -88,6 +88,7 @@ object ScreamExporter {
     }
 
     fun s3m(project: TrackerProject): ByteArray {
+        require(!project.xmLinearFrequency) { "Cannot preserve XM linear frequencies in S3M" }
         require(project.channelCount <= 16) { "S3M supports up to 16 PCM channels here" }
         val patterns = events(project)
         val samples = ModExporter.allInstruments(project)
@@ -106,7 +107,7 @@ object ScreamExporter {
         out.word(42, 1) // signed PCM
         out.text(44, "SCRM", 4)
         out.put(48, 64)
-        out.put(49, 6)
+        out.put(49, project.initialSpeed)
         out.put(50, project.bpm)
         out.put(51, 0x80 or 48)
         repeat(32) { ch ->
@@ -156,6 +157,7 @@ object ScreamExporter {
     }
 
     fun it(project: TrackerProject): ByteArray {
+        require(!project.xmLinearFrequency) { "Cannot preserve XM linear frequencies in IT" }
         val patterns = events(project)
         val samples = ModExporter.allInstruments(project)
         val orders = project.order + 255
@@ -176,7 +178,7 @@ object ScreamExporter {
         out.word(44, 1)
         out.put(48, 128)
         out.put(49, 64)
-        out.put(50, 6)
+        out.put(50, project.initialSpeed)
         out.put(51, project.bpm)
         out.put(52, 128)
         repeat(64) { ch ->

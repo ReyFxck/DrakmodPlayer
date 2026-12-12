@@ -104,6 +104,56 @@ class ModuleFormatsTest {
     }
 
     @Test
+    fun editablePcmModulesRoundTripInTheirNativeFormats() {
+        val source = TrackerProject(bpm = 142, sustainEmptyRows = true)
+            .withNote(0, 0, 0, 12, 1)
+            .withNote(0, 1, 2, 23, 3)
+            .editPattern(0) { it.withEffect(1, 2, 0xc20) }
+            .editPattern(0) { it.withEffect(2, 0, 0x448) }
+        for (format in listOf(TrackerFormat.XM, TrackerFormat.S3M, TrackerFormat.IT)) {
+            val original = format.encode(source)
+            val decoded = ModuleImporter.decode(original)
+            assertEquals(format, decoded.format)
+            assertEquals(source.bpm, decoded.bpm)
+            assertEquals(12, decoded.patterns[0].note(0, 0))
+            assertEquals(23, decoded.patterns[0].note(1, 2))
+            assertEquals(0xc20, decoded.patterns[0].effect(1, 2))
+            assertArrayEquals(ModExporter.instruments[2].data, decoded.customSamples[2].pcm)
+            assertArrayEquals(original, format.encode(decoded))
+        }
+    }
+
+    @Test
+    fun livePatchOnlyTouchesCompatibleCells() {
+        val source = TrackerProject(sustainEmptyRows = true)
+        val changed = source.withNote(0, 1, 2, 12, 3)
+        val patch = requireNotNull(ModLivePatch.build(source, changed))
+        assertEquals(2, patch.cells.size)
+        assertEquals(6, patch.cells[0])
+        assertArrayEquals(ModExporter.encode(changed), patch.bytes)
+        assertEquals(null, ModLivePatch.build(source, changed.copy(bpm = 150)))
+        assertEquals(null, ModLivePatch.build(source, changed.resizeChannels(8)))
+        assertEquals(
+            null,
+            ModLivePatch.build(source, changed.editPattern(0) { it.withEffect(1, 2, 0xf06) }),
+        )
+    }
+
+    @Test
+    fun importerRejectsUnrepresentableDataAndTruncation() {
+        val xm = XmExporter.encode(TrackerProject())
+        xm[74] = 2 // unsupported frequency flags
+        assertThrows(IllegalArgumentException::class.java) { ModuleImporter.decode(xm) }
+        val it = ScreamExporter.it(TrackerProject())
+        it[44] = 5 // instrument mode
+        assertThrows(IllegalArgumentException::class.java) { ModuleImporter.decode(it) }
+        val s3m = ScreamExporter.s3m(TrackerProject())
+        assertThrows(IllegalArgumentException::class.java) {
+            ModuleImporter.decode(s3m.copyOf(100))
+        }
+    }
+
+    @Test
     fun sampleLibraryAndMidiRunningStatus() {
         SampleLibrary.names.indices.forEach { index ->
             assertTrue(SampleLibrary.create(index).pcm.any { it.toInt() != 0 })
