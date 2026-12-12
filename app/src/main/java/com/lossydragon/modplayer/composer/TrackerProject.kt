@@ -19,7 +19,7 @@ data class TrackerPattern(
     init {
         require(notes.size == TRACK_ROWS * TRACK_CHANNELS)
         require(notes.all { it in HOLD_NOTE until NOTE_COUNT })
-        require(samples.size == notes.size && samples.all { it in 0..TRACK_CHANNELS })
+        require(samples.size == notes.size && samples.all { it in 0..MAX_INSTRUMENTS })
         require(effects.size == notes.size && effects.all { it in NO_EFFECT..0xfff })
         require(effects[0] == NO_EFFECT) // Fxx on the first channel owns the song tempo.
     }
@@ -33,7 +33,7 @@ data class TrackerPattern(
 
     fun withNote(row: Int, channel: Int, note: Int, sample: Int = 0): TrackerPattern {
         require(row in 0 until TRACK_ROWS && channel in 0 until TRACK_CHANNELS)
-        require(note in HOLD_NOTE until NOTE_COUNT && sample in 0..TRACK_CHANNELS)
+        require(note in HOLD_NOTE until NOTE_COUNT && sample in 0..MAX_INSTRUMENTS)
         val index = row * TRACK_CHANNELS + channel
         return copy(
             notes = notes.toMutableList().apply { set(index, note) },
@@ -62,7 +62,8 @@ data class TrackerProject(
     val volumes: List<Int> = listOf(48, 40, 44, 36),
     val muted: List<Boolean> = List(TRACK_CHANNELS) { false },
     val loop: Boolean = true,
-    val sustainEmptyRows: Boolean = false
+    val sustainEmptyRows: Boolean = false,
+    val customSamples: List<SampleAsset> = emptyList()
 ) {
     init {
         require(name.length <= 80)
@@ -71,6 +72,44 @@ data class TrackerProject(
         require(order.size in 1..128 && order.all { it in patterns.indices })
         require(volumes.size == TRACK_CHANNELS && volumes.all { it in 0..64 })
         require(muted.size == TRACK_CHANNELS)
+        require(customSamples.size <= MAX_INSTRUMENTS - TRACK_CHANNELS)
+        require(patterns.all { pattern -> pattern.samples.all { it <= instrumentCount } })
+    }
+
+    val instrumentCount: Int get() = TRACK_CHANNELS + customSamples.size
+
+    fun instrumentVolume(index: Int): Int =
+        if (index < TRACK_CHANNELS) volumes[index] else customSamples[index - TRACK_CHANNELS].volume
+
+    fun instrumentMuted(index: Int): Boolean =
+        if (index < TRACK_CHANNELS) muted[index] else customSamples[index - TRACK_CHANNELS].muted
+
+    fun addSample(sample: SampleAsset): TrackerProject {
+        require(instrumentCount < MAX_INSTRUMENTS) { "All 31 instrument slots are in use" }
+        return copy(customSamples = customSamples + sample)
+    }
+
+    fun editSample(index: Int, transform: (SampleAsset) -> SampleAsset): TrackerProject {
+        require(index in TRACK_CHANNELS until instrumentCount)
+        return copy(
+            customSamples = customSamples.toMutableList().apply {
+                set(index - TRACK_CHANNELS, transform(get(index - TRACK_CHANNELS)))
+            }
+        )
+    }
+
+    fun canRemoveSample(index: Int): Boolean =
+        index in TRACK_CHANNELS until instrumentCount &&
+            patterns.none { pattern -> pattern.samples.any { it == index + 1 } }
+
+    fun removeSample(index: Int): TrackerProject {
+        if (!canRemoveSample(index)) return this
+        return copy(
+            customSamples = customSamples.filterIndexed { i, _ -> i != index - TRACK_CHANNELS },
+            patterns = patterns.map { pattern ->
+                pattern.copy(samples = pattern.samples.map { if (it > index + 1) it - 1 else it })
+            },
+        )
     }
 
     fun withNote(
@@ -121,10 +160,18 @@ data class TrackerProject(
     }
 
     fun withVolume(channel: Int, volume: Int): TrackerProject =
-        copy(volumes = volumes.toMutableList().apply { set(channel, volume) })
+        if (channel < TRACK_CHANNELS) {
+            copy(volumes = volumes.toMutableList().apply { set(channel, volume) })
+        } else {
+            editSample(channel) { it.copy(volume = volume) }
+        }
 
     fun toggleMute(channel: Int): TrackerProject =
-        copy(muted = muted.toMutableList().apply { set(channel, !get(channel)) })
+        if (channel < TRACK_CHANNELS) {
+            copy(muted = muted.toMutableList().apply { set(channel, !get(channel)) })
+        } else {
+            editSample(channel) { it.copy(muted = !it.muted) }
+        }
 
     companion object {
         fun starter(): TrackerProject {

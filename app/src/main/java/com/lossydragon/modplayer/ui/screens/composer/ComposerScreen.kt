@@ -51,6 +51,16 @@ private val channelLabels = listOf(
 )
 
 @Composable
+internal fun instrumentLabel(project: TrackerProject, index: Int): String =
+    if (index < TRACK_CHANNELS) {
+        stringResource(channelLabels[index])
+    } else {
+        project.customSamples[index - TRACK_CHANNELS].name.ifBlank {
+            stringResource(R.string.composer_sample)
+        }
+    }
+
+@Composable
 fun ComposerScreen(
     onNavigateToPlayer: () -> Unit,
     onBack: () -> Unit,
@@ -66,7 +76,11 @@ fun ComposerScreen(
     var row by rememberSaveable { mutableIntStateOf(0) }
     var channel by rememberSaveable { mutableIntStateOf(2) }
     var octave by rememberSaveable { mutableIntStateOf(0) }
-    var sample by rememberSaveable { mutableIntStateOf(3) }
+    var selectedSample by rememberSaveable { mutableIntStateOf(3) }
+    val sample = selectedSample.coerceIn(1, project.instrumentCount)
+    var instrumentEditorIndex by rememberSaveable { mutableIntStateOf(2) }
+    var showInstruments by rememberSaveable { mutableStateOf(false) }
+    var replaceSampleIndex by rememberSaveable { mutableIntStateOf(-1) }
     var step by rememberSaveable { mutableIntStateOf(1) }
     var record by rememberSaveable { mutableStateOf(true) }
     var pianoVisible by rememberSaveable { mutableStateOf(true) }
@@ -99,6 +113,16 @@ fun ComposerScreen(
     val exportMod = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("audio/x-mod")
     ) { uri -> uri?.let { viewModel.export(it, true, modMessage) } }
+    val importWav = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let {
+            viewModel.importSample(it, replaceSampleIndex.takeIf { index -> index >= 0 }) { index ->
+                instrumentEditorIndex = index
+                selectedSample = index + 1
+            }
+        }
+    }
     val filename = project.name.ifBlank { "Untitled" }.replace(Regex("[\\\\/:*?\"<>|]"), "_")
     val previewActive = playerState.currentModule?.filePath
         ?.endsWith("/composer-preview.mod") == true
@@ -107,7 +131,9 @@ fun ComposerScreen(
 
     fun selectCell(r: Int, c: Int) {
         row = r
-        if (channel != c || pattern.note(r, c) >= 0) sample = pattern.sample(r, c)
+        if (channel != c || pattern.note(r, c) >= 0) {
+            selectedSample = pattern.sample(r, c)
+        }
         channel = c
     }
 
@@ -158,6 +184,36 @@ fun ComposerScreen(
                         newProject = false
                     }) { Text(stringResource(R.string.composer_empty)) }
                 }
+            },
+        )
+    }
+
+    if (showInstruments) {
+        InstrumentEditor(
+            project = project,
+            index = instrumentEditorIndex.coerceIn(0, project.instrumentCount - 1),
+            busy = state.busy,
+            message = state.message,
+            onClearMessage = { viewModel.message(null) },
+            onSelect = { instrumentEditorIndex = it },
+            onEdit = viewModel::edit,
+            onAudition = { index, duration -> viewModel.audition(index, 12, duration) },
+            onStop = viewModel::stopAudition,
+            onImport = { replace ->
+                replaceSampleIndex = replace ?: -1
+                importWav.launch(arrayOf("audio/*", "application/octet-stream"))
+            },
+            onUse = { index ->
+                selectedSample = index + 1
+                val pitch = pattern.note(row, channel)
+                if (pitch >= 0) {
+                    viewModel.edit { it.withNote(patternIndex, row, channel, pitch, index + 1) }
+                }
+                showInstruments = false
+            },
+            onDismiss = {
+                viewModel.stopAudition()
+                showInstruments = false
             },
         )
     }
@@ -291,6 +347,13 @@ fun ComposerScreen(
                         onClick = close { showSettings = true },
                     )
                     DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_instruments)) },
+                        onClick = close {
+                            instrumentEditorIndex = sample - 1
+                            showInstruments = true
+                        },
+                    )
+                    DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_mixer)) },
                         onClick = close { showMixer = true },
                     )
@@ -357,19 +420,35 @@ fun ComposerScreen(
             }
             Box {
                 TextButton(onClick = { sampleMenu = true }) {
-                    Text("${hex(sample, 2)} ${stringResource(channelLabels[sample - 1])} ▾")
+                    Text(
+                        "${hex(sample, 2)} ${instrumentLabel(project, sample - 1)} ▾",
+                        modifier = Modifier.widthIn(max = 155.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 DropdownMenu(expanded = sampleMenu, onDismissRequest = { sampleMenu = false }) {
-                    channelLabels.forEachIndexed { index, label ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_instruments)) },
+                        onClick = {
+                            sampleMenu = false
+                            instrumentEditorIndex = sample - 1
+                            showInstruments = true
+                        },
+                    )
+                    HorizontalDivider()
+                    repeat(project.instrumentCount) { index ->
                         DropdownMenuItem(
-                            text = { Text("${hex(index + 1, 2)} ${stringResource(label)}") },
+                            text = {
+                                Text("${hex(index + 1, 2)} ${instrumentLabel(project, index)}")
+                            },
                             onClick = {
-                                sample = index + 1
+                                selectedSample = index + 1
                                 sampleMenu = false
                                 val pitch = pattern.note(row, channel)
                                 if (pitch >= 0) {
                                     viewModel.edit {
-                                        it.withNote(patternIndex, row, channel, pitch, sample)
+                                        it.withNote(patternIndex, row, channel, pitch, index + 1)
                                     }
                                 }
                             },
@@ -744,14 +823,14 @@ private fun MixerDialog(
         title = { Text(stringResource(R.string.composer_mixer)) },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                channelLabels.forEachIndexed { index, label ->
+                repeat(project.instrumentCount) { index ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(label), modifier = Modifier.weight(1f))
-                        Text(project.volumes[index].toString())
+                        Text(instrumentLabel(project, index), modifier = Modifier.weight(1f))
+                        Text(project.instrumentVolume(index).toString())
                         TextButton(onClick = { onMute(index) }) {
                             Text(
                                 stringResource(
-                                    if (project.muted[index]) {
+                                    if (project.instrumentMuted(index)) {
                                         R.string.composer_unmute
                                     } else {
                                         R.string.composer_mute
@@ -761,7 +840,7 @@ private fun MixerDialog(
                         }
                     }
                     Slider(
-                        value = project.volumes[index].toFloat(),
+                        value = project.instrumentVolume(index).toFloat(),
                         onValueChange = { onVolume(index, it.toInt()) },
                         valueRange = 0f..64f,
                     )

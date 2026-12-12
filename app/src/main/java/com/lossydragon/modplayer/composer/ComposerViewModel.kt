@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.AtomicFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -113,13 +114,18 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
         mutableState.value = state.value.copy(message = value)
     }
 
-    fun audition(channel: Int, note: Int) {
-        val project = state.value.project
-        if (project.muted[channel]) return
+    fun stopAudition() {
         auditionJob?.cancel()
+    }
+
+    fun audition(channel: Int, note: Int, durationMillis: Int = 250) {
+        val project = state.value.project
+        if (channel !in 0 until project.instrumentCount) return
+        stopAudition()
+        if (project.instrumentMuted(channel)) return
         auditionJob = viewModelScope.launch(Dispatchers.IO) {
             try {
-                val pcm = ModExporter.audition(channel, note, project.volumes[channel])
+                val pcm = ModExporter.audition(project, channel, note, durationMillis)
                 val track = AudioTrack.Builder()
                     .setAudioAttributes(
                         AudioAttributes.Builder()
@@ -140,7 +146,7 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
                 try {
                     track.write(pcm, 0, pcm.size)
                     track.play()
-                    delay(260)
+                    delay(pcm.size * 1000L / 22_050 + 10)
                 } finally {
                     track.release()
                 }
@@ -150,6 +156,41 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
                 withContext(Dispatchers.Main) { message(e.message ?: "Note preview failed") }
             }
         }
+    }
+
+    fun importSample(uri: Uri, replaceIndex: Int?, onReady: (Int) -> Unit) = operation {
+        val old = state.value.project
+        val imported = withContext(Dispatchers.IO) {
+            val resolver = context.contentResolver
+            val filename = resolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            } ?: "Sample.wav"
+            val stream = resolver.openInputStream(uri) ?: error("Could not open WAV")
+            val data = stream.use { readBounded(it, MAX_WAV_BYTES) }
+            WavImporter.decode(data, filename.substringBeforeLast('.'))
+        }
+        val next = if (replaceIndex == null) {
+            old.addSample(imported)
+        } else {
+            old.editSample(replaceIndex) { previous ->
+                imported.copy(
+                    volume = previous.volume,
+                    muted = previous.muted,
+                    finetune = previous.finetune,
+                )
+            }
+        }
+        undo.addLast(old)
+        if (undo.size > 40) undo.removeFirst()
+        redo.clear()
+        publish(next)
+        onReady(replaceIndex ?: next.instrumentCount - 1)
     }
 
     fun playPreview(onReady: (ModuleEntity, Boolean) -> Unit) = operation {
@@ -215,17 +256,17 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
     }
 
     private fun decode(bytes: ByteArray): TrackerProject {
-        require(bytes.size <= 512 * 1024) { "Project file is too large" }
+        require(bytes.size <= MAX_PROJECT_BYTES) { "Project file is too large" }
         return Json.decodeFromString(bytes.decodeToString())
     }
 
-    private fun readBounded(input: InputStream): ByteArray {
+    private fun readBounded(input: InputStream, limit: Int = MAX_PROJECT_BYTES): ByteArray {
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(8192)
         while (true) {
             val count = input.read(buffer)
             if (count < 0) break
-            require(output.size() + count <= 512 * 1024) { "Project file is too large" }
+            require(output.size() + count <= limit) { "File is too large" }
             output.write(buffer, 0, count)
         }
         return output.toByteArray()

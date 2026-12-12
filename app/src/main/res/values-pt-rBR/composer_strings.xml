@@ -61,4 +61,17 @@
     <string name="composer_fx_arpeggio">Arpejo</string>
     <string name="composer_fx_fade">Deslizar volume</string>
     <string name="composer_fx_cut">Cortar nota</string>
+    <string name="composer_sample">Sample</string>
+    <string name="composer_instruments">Instrumentos e samples</string>
+    <string name="composer_import_wav">Importar WAV</string>
+    <string name="composer_replace_wav">Trocar WAV</string>
+    <string name="composer_sample_detail">%1$d bytes · %2$d ms · 8287 Hz · 8 bits</string>
+    <string name="composer_listen_sample">Ouvir</string>
+    <string name="composer_clone_sample">Duplicar para editar</string>
+    <string name="composer_finetune">Afinação fina</string>
+    <string name="composer_loop_start">Início do trecho</string>
+    <string name="composer_loop_end">Fim do trecho</string>
+    <string name="composer_crop_sample">Recortar seleção</string>
+    <string name="composer_normalize_sample">Normalizar</string>
+    <string name="composer_use_sample">Usar instrumento</string>
 </resources>

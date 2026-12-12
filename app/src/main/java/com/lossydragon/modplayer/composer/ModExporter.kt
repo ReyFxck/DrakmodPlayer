@@ -3,10 +3,11 @@ package com.lossydragon.modplayer.composer
 import java.io.ByteArrayOutputStream
 import kotlin.math.PI
 import kotlin.math.exp
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** Classic 31-sample, four-channel ProTracker MOD; all samples are generated here. */
+/** Classic 31-sample, four-channel ProTracker MOD; generated or user-imported samples. */
 object ModExporter {
     private const val PATTERN_BYTES = 1024
 
@@ -17,7 +18,14 @@ object ModExporter {
         214, 202, 190, 180, 170, 160, 151, 143, 135, 127, 120, 113,
     )
 
-    internal data class Instrument(val name: String, val data: ByteArray, val loop: Boolean)
+    internal data class Instrument(
+        val name: String,
+        val data: ByteArray,
+        val loop: Boolean,
+        val loopStart: Int = 0,
+        val loopEnd: Int = data.size,
+        val finetune: Int = 0
+    )
 
     internal val instruments: List<Instrument> by lazy {
         val kick = ByteArray(4096) { i ->
@@ -48,7 +56,23 @@ object ModExporter {
         )
     }
 
+    internal fun allInstruments(project: TrackerProject): List<Instrument> =
+        instruments + project.customSamples.map { sample ->
+            Instrument(
+                name = sample.name,
+                data = sample.pcm,
+                loop = sample.loopEnabled,
+                loopStart = sample.loopStart,
+                loopEnd = sample.loopEnd,
+                finetune = sample.finetune,
+            )
+        }
+
+    internal fun instrument(project: TrackerProject, index: Int): Instrument =
+        allInstruments(project)[index]
+
     fun encode(project: TrackerProject): ByteArray {
+        val instruments = allInstruments(project)
         val out = ByteArrayOutputStream(
             1084 + project.patterns.size * PATTERN_BYTES + instruments.sumOf { it.data.size }
         )
@@ -57,10 +81,16 @@ object ModExporter {
             val sample = instruments.getOrNull(index)
             out.fixedText(sample?.name.orEmpty(), 22)
             out.word((sample?.data?.size ?: 0) / 2)
-            out.write(0) // finetune
-            out.write(if (sample == null || project.muted[index]) 0 else project.volumes[index])
-            out.word(0)
-            out.word(if (sample?.loop == true) sample.data.size / 2 else 1)
+            out.write((sample?.finetune ?: 0) and 0x0f)
+            out.write(
+                if (sample == null || project.instrumentMuted(index)) {
+                    0
+                } else {
+                    project.instrumentVolume(index)
+                }
+            )
+            out.word(if (sample?.loop == true) sample.loopStart / 2 else 0)
+            out.word(if (sample?.loop == true) (sample.loopEnd - sample.loopStart) / 2 else 1)
         }
         out.write(project.order.size)
         out.write(0x7f)
@@ -92,7 +122,7 @@ object ModExporter {
                     }
                     val parameter = when {
                         tempo -> project.bpm
-                        effect == 0x0c && project.muted[activeSamples[channel] - 1] -> 0
+                        effect == 0x0c && project.instrumentMuted(activeSamples[channel] - 1) -> 0
                         command != NO_EFFECT -> command and 0xff
                         else -> 0
                     }
@@ -105,19 +135,39 @@ object ModExporter {
         return out.toByteArray()
     }
 
-    /** Short PCM audition using the same generated waveforms and Amiga pitch as export. */
-    internal fun audition(channel: Int, note: Int, volume: Int): ShortArray {
-        require(channel in instruments.indices && note in periods.indices)
-        val sample = instruments[channel]
-        val rate = 3_546_895.0 / periods[note] / 22_050
-        return ShortArray(5_512) { i ->
+    /** Short PCM audition with the same sample, tuning, volume and loop as export. */
+    internal fun audition(channel: Int, note: Int, volume: Int): ShortArray =
+        audition(instruments[channel], note, volume, 5512)
+
+    internal fun audition(
+        project: TrackerProject,
+        index: Int,
+        note: Int,
+        durationMillis: Int = 250
+    ): ShortArray {
+        val volume = if (project.instrumentMuted(index)) 0 else project.instrumentVolume(index)
+        val frames = 22_050 * durationMillis.coerceIn(250, 16_000) / 1000
+        return audition(instrument(project, index), note, volume, frames)
+    }
+
+    private fun audition(
+        sample: Instrument,
+        note: Int,
+        volume: Int,
+        frames: Int
+    ): ShortArray {
+        require(note in periods.indices)
+        val tuning = 2.0.pow(sample.finetune / 96.0)
+        val rate = 3_546_895.0 / periods[note] / 22_050 * tuning
+        return ShortArray(frames) { i ->
             val index = (i * rate).toInt()
-            val value = if (sample.loop) {
-                sample.data[index % sample.data.size].toInt()
+            val sampleIndex = if (sample.loop && index >= sample.loopEnd) {
+                sample.loopStart + (index - sample.loopStart) % (sample.loopEnd - sample.loopStart)
             } else {
-                sample.data.getOrNull(index)?.toInt() ?: 0
+                index
             }
-            val fade = minOf(1.0, (5_512 - i) / 220.0)
+            val value = sample.data.getOrNull(sampleIndex)?.toInt() ?: 0
+            val fade = minOf(1.0, (frames - i) / 220.0)
             (value * 256 * (volume / 64.0) * fade).toInt().toShort()
         }
     }

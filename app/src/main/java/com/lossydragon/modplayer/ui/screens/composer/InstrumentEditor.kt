@@ -1,0 +1,370 @@
+package com.lossydragon.modplayer.ui.screens.composer
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.*
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.res.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.*
+import com.lossydragon.modplayer.R
+import com.lossydragon.modplayer.composer.MAX_INSTRUMENTS
+import com.lossydragon.modplayer.composer.MOD_SAMPLE_RATE
+import com.lossydragon.modplayer.composer.ModExporter
+import com.lossydragon.modplayer.composer.SampleAsset
+import com.lossydragon.modplayer.composer.TRACK_CHANNELS
+import com.lossydragon.modplayer.composer.TrackerProject
+
+@Composable
+internal fun InstrumentEditor(
+    project: TrackerProject,
+    index: Int,
+    busy: Boolean,
+    message: String?,
+    onClearMessage: () -> Unit,
+    onSelect: (Int) -> Unit,
+    onEdit: ((TrackerProject) -> TrackerProject) -> Unit,
+    onAudition: (Int, Int) -> Unit,
+    onStop: () -> Unit,
+    onImport: (Int?) -> Unit,
+    onUse: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val instrument = ModExporter.instrument(project, index)
+    val sample = project.customSamples.getOrNull(index - TRACK_CHANNELS)
+    val canAdd = project.instrumentCount < MAX_INSTRUMENTS && !busy
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.94f),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            Column(Modifier.padding(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.composer_instruments) +
+                            " ${project.instrumentCount}/$MAX_INSTRUMENTS",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    TextButton(enabled = canAdd, onClick = { onImport(null) }) {
+                        Text(stringResource(R.string.composer_import_wav))
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, stringResource(R.string.cancel))
+                    }
+                }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (message != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(message, modifier = Modifier.weight(1f), maxLines = 2)
+                        TextButton(onClick = onClearMessage) { Text("OK") }
+                    }
+                }
+                Row(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    LazyColumn(
+                        modifier = Modifier.width(142.dp).fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        items(project.instrumentCount) { slot ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    onStop()
+                                    onSelect(slot)
+                                },
+                                shape = RoundedCornerShape(6.dp),
+                                color = if (slot == index) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                            ) {
+                                Text(
+                                    "${(slot + 1).toString(16).uppercase().padStart(2, '0')} " +
+                                        instrumentLabel(project, slot),
+                                    modifier = Modifier.padding(8.dp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (sample != null) {
+                            OutlinedTextField(
+                                value = sample.name,
+                                onValueChange = { name ->
+                                    onEdit { p ->
+                                        p.editSample(index) { it.copy(name = name.take(80)) }
+                                    }
+                                },
+                                enabled = !busy,
+                                label = { Text(stringResource(R.string.composer_name)) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            Text(
+                                instrumentLabel(project, index),
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                        }
+                        SampleWaveform(
+                            data = instrument.data,
+                            loopStart = sample?.loopStart ?: instrument.loopStart,
+                            loopEnd = sample?.loopEnd ?: instrument.loopEnd,
+                            modifier = Modifier.fillMaxWidth().height(68.dp),
+                        )
+                        Text(
+                            stringResource(
+                                R.string.composer_sample_detail,
+                                instrument.data.size,
+                                instrument.data.size * 1000 / MOD_SAMPLE_RATE,
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            FilledTonalButton(
+                                enabled = !busy,
+                                onClick = {
+                                    val duration = if (instrument.loop) {
+                                        2000
+                                    } else {
+                                        instrument.data.size * 1000 / MOD_SAMPLE_RATE
+                                    }
+                                    onAudition(index, duration.coerceIn(250, 16_000))
+                                },
+                            ) { Text(stringResource(R.string.composer_listen_sample)) }
+                            TextButton(onClick = onStop) {
+                                Text(stringResource(R.string.composer_stop))
+                            }
+                            if (sample == null) {
+                                TextButton(
+                                    enabled = canAdd,
+                                    onClick = {
+                                        val copy = SampleAsset.fromPcm(
+                                            instrument.name,
+                                            instrument.data,
+                                        ).copy(
+                                            volume = project.instrumentVolume(index),
+                                            loopEnabled = instrument.loop,
+                                        )
+                                        onEdit { it.addSample(copy) }
+                                        onSelect(project.instrumentCount)
+                                    },
+                                ) { Text(stringResource(R.string.composer_clone_sample)) }
+                            } else {
+                                TextButton(
+                                    enabled = !busy,
+                                    onClick = { onImport(index) },
+                                ) { Text(stringResource(R.string.composer_replace_wav)) }
+                                TextButton(
+                                    enabled = !busy && project.canRemoveSample(index),
+                                    onClick = {
+                                        onStop()
+                                        onEdit { it.removeSample(index) }
+                                        onSelect((index - 1).coerceAtLeast(0))
+                                    },
+                                ) { Text(stringResource(R.string.delete)) }
+                            }
+                        }
+                        CommitSlider(
+                            label = stringResource(R.string.composer_fx_volume),
+                            value = project.instrumentVolume(index),
+                            range = 0..64,
+                            enabled = !busy,
+                            onCommit = { volume -> onEdit { it.withVolume(index, volume) } },
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                stringResource(R.string.composer_mute),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Switch(
+                                checked = project.instrumentMuted(index),
+                                enabled = !busy,
+                                onCheckedChange = { onEdit { it.toggleMute(index) } },
+                            )
+                        }
+                        if (sample != null) {
+                            CommitSlider(
+                                label = stringResource(R.string.composer_finetune),
+                                value = sample.finetune,
+                                range = -8..7,
+                                enabled = !busy,
+                                onCommit = { tune ->
+                                    onEdit { p -> p.editSample(index) { it.copy(finetune = tune) } }
+                                },
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    stringResource(R.string.composer_loop),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Switch(
+                                    checked = sample.loopEnabled,
+                                    enabled = !busy && sample.loopEnd - sample.loopStart >= 4,
+                                    onCheckedChange = { enabled ->
+                                        onEdit { p ->
+                                            p.editSample(index) { it.copy(loopEnabled = enabled) }
+                                        }
+                                    },
+                                )
+                            }
+                            CommitSlider(
+                                label = stringResource(R.string.composer_loop_start),
+                                value = sample.loopStart,
+                                range = 0..(sample.loopEnd - sample.minimumRange),
+                                quantum = 2,
+                                enabled = !busy,
+                                onCommit = { value ->
+                                    onEdit { p -> p.editSample(index) { it.withLoopStart(value) } }
+                                },
+                            )
+                            CommitSlider(
+                                label = stringResource(R.string.composer_loop_end),
+                                value = sample.loopEnd,
+                                range = (sample.loopStart + sample.minimumRange)..sample.size,
+                                quantum = 2,
+                                enabled = !busy,
+                                onCommit = { value ->
+                                    onEdit { p -> p.editSample(index) { it.withLoopEnd(value) } }
+                                },
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(
+                                    enabled = !busy,
+                                    onClick = {
+                                        onEdit { p -> p.editSample(index) { it.cropToLoop() } }
+                                    },
+                                ) { Text(stringResource(R.string.composer_crop_sample)) }
+                                TextButton(
+                                    enabled = !busy,
+                                    onClick = {
+                                        onEdit { p -> p.editSample(index) { it.normalize() } }
+                                    },
+                                ) { Text(stringResource(R.string.composer_normalize_sample)) }
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+                    Button(
+                        enabled = !busy,
+                        onClick = {
+                            onStop()
+                            onUse(index)
+                        },
+                    ) {
+                        Text(stringResource(R.string.composer_use_sample))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Commit slider changes once per gesture so undo can restore the preceding value. */
+@Composable
+private fun CommitSlider(
+    label: String,
+    value: Int,
+    range: IntRange,
+    enabled: Boolean,
+    onCommit: (Int) -> Unit,
+    quantum: Int = 1
+) {
+    var position by remember(value, range) { mutableFloatStateOf(value.toFloat()) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "$label: ${position.toInt()}",
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelMedium,
+        )
+        TextButton(
+            onClick = { onCommit((value - quantum).coerceAtLeast(range.first)) },
+            enabled = enabled && value > range.first,
+        ) { Text("−") }
+        TextButton(
+            onClick = { onCommit((value + quantum).coerceAtMost(range.last)) },
+            enabled = enabled && value < range.last,
+        ) { Text("+") }
+    }
+    Slider(
+        value = position,
+        onValueChange = { position = (it.toInt() / quantum * quantum).toFloat() },
+        onValueChangeFinished = { onCommit(position.toInt()) },
+        valueRange = range.first.toFloat()..maxOf(range.first + 1, range.last).toFloat(),
+        enabled = enabled && range.first < range.last,
+    )
+}
+
+@Composable
+private fun SampleWaveform(
+    data: ByteArray,
+    loopStart: Int,
+    loopEnd: Int,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val peaks = remember(data) {
+        List(minOf(256, data.size)) { index ->
+            val count = minOf(256, data.size)
+            val start = index * data.size / count
+            val end = (index + 1) * data.size / count
+            var low = 127
+            var high = -128
+            for (i in start until end) {
+                low = minOf(low, data[i].toInt())
+                high = maxOf(high, data[i].toInt())
+            }
+            low to high
+        }
+    }
+    Canvas(modifier.background(colors.surface, RoundedCornerShape(6.dp))) {
+        val startX = size.width * loopStart / data.size
+        val endX = size.width * loopEnd / data.size
+        drawRect(
+            color = colors.primaryContainer.copy(alpha = 0.4f),
+            topLeft = Offset(startX, 0f),
+            size = Size(endX - startX, size.height),
+        )
+        val center = size.height / 2
+        drawLine(colors.outlineVariant, Offset(0f, center), Offset(size.width, center))
+        peaks.forEachIndexed { i, (low, high) ->
+            val x = size.width * (i + 0.5f) / peaks.size
+            drawLine(
+                color = colors.primary,
+                start = Offset(x, center - high / 128f * center),
+                end = Offset(x, center - low / 128f * center),
+                strokeWidth = maxOf(1f, size.width / peaks.size),
+            )
+        }
+        drawLine(colors.tertiary, Offset(startX, 0f), Offset(startX, size.height), 2f)
+        drawLine(colors.tertiary, Offset(endX, 0f), Offset(endX, size.height), 2f)
+    }
+}

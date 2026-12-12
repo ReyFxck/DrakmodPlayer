@@ -184,6 +184,24 @@ Os limites de cada formato devem ser aplicados conforme suas especificações; n
   é realçada durante a prévia. Editar não altera a prévia até apertar Play novamente.
 - Testes de serialização e comandos MOD adicionados; aguardando CI e teste no Android.
 
+### Instrumentos e samples editáveis
+
+- Até 31 slots MOD, com quatro instrumentos de fábrica e até 27 samples próprios.
+- Importação RIFF/WAV PCM de 8/16/24/32 bits e float de 32 bits, mono/estéreo,
+  conversão para PCM assinado de 8 bits mono e taxa Amiga C3 (8287 Hz).
+  Cada sample tem limite de 131.070 bytes; WAV original não é alterado.
+- Editor com visualização de onda, seleção de início/fim alinhada a palavras MOD,
+  normalização, recorte, loop, nome, volume, mute e afinação fina.
+- Audição do sample, duplicação dos sons de fábrica para edição, substituição de WAV,
+  exclusão de samples não utilizados e atualização das referências dos slots seguintes.
+- Samples são incorporados aos arquivos de projeto e à exportação MOD; piano e mixer
+  selecionam os instrumentos importados. Undo/redo preserva referências e dados.
+- Testes de importação PCM, serialização, edição de samples e bytes do MOD adicionados.
+  A validação em Android/players independentes ainda é necessária.
+- CI anterior (#7): APK, kotlinter e testes passaram; Android Lint encontrou 344
+  traduções faltantes do player original. Os recursos localizados do editor foram
+  separados; o restante mantém fallback inglês, sem desabilitar a checagem global.
+
 ## 7. Critérios de aceitação
 
 - O player original continua abrindo e reproduzindo seus módulos.
