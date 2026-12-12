@@ -170,12 +170,14 @@ data class TrackerPattern(
 
     fun canResizeChannels(count: Int): Boolean =
         count in TRACK_CHANNELS..MAX_TRACK_CHANNELS &&
-            (count >= channelCount || (0 until TRACK_ROWS).all { row ->
-                (count until channelCount).all { channel ->
-                    note(row, channel) == EMPTY_NOTE && sample(row, channel) == 0 &&
-                        effect(row, channel) == NO_EFFECT
+            (
+                count >= channelCount || (0 until TRACK_ROWS).all { row ->
+                    (count until channelCount).all { channel ->
+                        note(row, channel) == EMPTY_NOTE && sample(row, channel) == 0 &&
+                            effect(row, channel) == NO_EFFECT
+                    }
                 }
-            })
+            )
 
     fun resizeChannels(count: Int): TrackerPattern {
         require(canResizeChannels(count)) { "Removing channels would lose notes or effects" }

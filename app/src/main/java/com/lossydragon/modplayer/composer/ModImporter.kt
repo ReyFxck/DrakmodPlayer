@@ -7,6 +7,7 @@ object ModImporter {
         val signature = bytes.copyOfRange(1080, 1084).decodeToString()
         val channels = when (signature) {
             "M.K.", "M!K!", "4CHN", "FLT4" -> 4
+
             else -> when {
                 signature.endsWith("CHN") -> signature.take(1).toIntOrNull()
                 signature.endsWith("CH") -> signature.take(2).toIntOrNull()

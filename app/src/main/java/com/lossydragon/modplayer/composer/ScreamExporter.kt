@@ -37,19 +37,33 @@ object ScreamExporter {
         val low = p and 15
         return when (effect) {
             0 -> if (p == 0) 0 to 0 else 10 to p
+
             1 -> 6 to p
+
             2 -> 5 to p
+
             3 -> 7 to p
+
             4 -> 8 to p
+
             5 -> 12 to p
+
             6 -> 11 to p
+
             7 -> 18 to p
+
             8 -> 24 to p
+
             9 -> 15 to p
+
             10 -> 4 to p
+
             11 -> 2 to p
+
             12 -> 0 to 0
+
             13 -> 3 to ((p shr 4) * 10 + low)
+
             14 -> when (p shr 4) {
                 1 -> 6 to (0xf0 or low)
                 2 -> 5 to (0xf0 or low)
@@ -62,11 +76,13 @@ object ScreamExporter {
                 14 -> 19 to (0xe0 or low)
                 else -> error("Unsupported MOD extended effect: E${p.toString(16)}")
             }
+
             15 -> when (p) {
                 0 -> error("F00 cannot be exported faithfully")
                 in 1..31 -> 1 to p
                 else -> 20 to p
             }
+
             else -> error("Unsupported effect")
         }
     }
@@ -187,7 +203,12 @@ object ScreamExporter {
             val h = sampleHeaders[index]
             out.text(h, "IMPS", 4)
             out.put(h + 17, 64)
-            out.put(h + 18, if (sample.data.isEmpty()) 0 else if (sample.loop) 17 else 1)
+            val flags = when {
+                sample.data.isEmpty() -> 0
+                sample.loop -> 17
+                else -> 1
+            }
+            out.put(h + 18, flags)
             out.put(h + 19, volume(project, index))
             out.text(h + 20, sample.name, 26)
             out.put(h + 46, 1) // signed PCM

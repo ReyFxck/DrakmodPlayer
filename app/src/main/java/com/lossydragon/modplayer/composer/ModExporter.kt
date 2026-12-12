@@ -143,9 +143,12 @@ object ModExporter {
                     }
                     val parameter = when {
                         tempo -> project.bpm
+
                         effect == 0x0c && activeSamples[channel] <= project.instrumentCount &&
                             project.instrumentMuted(activeSamples[channel] - 1) -> 0
+
                         command != NO_EFFECT -> command and 0xff
+
                         else -> 0
                     }
                     out.write(((sample and 0x0f) shl 4) or effect)

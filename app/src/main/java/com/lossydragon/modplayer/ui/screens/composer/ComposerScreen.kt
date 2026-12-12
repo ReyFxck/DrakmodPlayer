@@ -882,7 +882,6 @@ fun ComposerScreen(
                 onSelect = ::selectCell,
                 onEffect = ::openEffect,
             )
-
         } else {
             ComposerVisualGrid(
                 pattern = pattern,
