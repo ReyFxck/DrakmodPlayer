@@ -1,0 +1,166 @@
+# DrakTracker — Objetivos e roteiro
+
+> Nome provisório. Projeto de composição musical para Android, baseado no DrakmodPlayer.
+>
+> Upstream: https://github.com/LossyDragon/DrakmodPlayer
+
+## 1. Objetivo principal
+
+Transformar a base do DrakmodPlayer em um aplicativo que permita **criar músicas de tracker do zero em um celular**, mesmo sem conhecimento prévio de teoria musical ou comandos hexadecimais.
+
+Preservar o player original e seus recursos de reprodução. O editor deve ser uma área independente, integrada ao aplicativo, e não uma substituição do player.
+
+## 2. Princípios
+
+- Interface nativa para touchscreen, confortável em telas pequenas.
+- Gratuito e de código aberto, preservando as licenças e os créditos do upstream e das dependências.
+- Composição simples por padrão; recursos avançados opcionais.
+- Reprodução e exportação de módulos reais, não apenas de áudio renderizado.
+- Fidelidade aos formatos originais: evitar conversões automáticas com perdas.
+- Funcionamento offline, sem exigir conta ou servidor.
+- Estabilidade, baixa latência e desempenho adequado a celulares intermediários.
+- Alterações pequenas, testáveis e reversíveis; manter a reprodução existente funcionando.
+
+## 3. Experiência de uso
+
+### Modo simples (prioridade)
+
+- [ ] Criar projeto vazio ou a partir de um modelo de bateria, baixo e melodia.
+- [ ] Teclado musical virtual com audição instantânea das notas.
+- [ ] Piano roll com adição, remoção, movimentação e ajuste de duração por toque.
+- [ ] Escalas opcionais destacadas e sugestões de acordes para iniciantes.
+- [ ] Sequenciador de bateria por passos.
+- [ ] Instrumentos prontos, com samples originais ou de licença compatível.
+- [ ] Mixer gráfico com volume, panorama, mute, solo e osciloscópios.
+- [ ] Controle de andamento, reprodução em loop e posição no pattern.
+- [ ] Desfazer/refazer e salvamento automático de projetos.
+- [ ] Tutorial curto e interativo para criar a primeira música.
+
+### Modo clássico (progressivo)
+
+- [ ] Grade de patterns com notas, instrumentos, volume e efeitos.
+- [ ] Lista de ordens e organização de patterns reutilizáveis.
+- [ ] Inserção de comandos por nome e descrição, além da notação hexadecimal.
+- [ ] Editor de samples: corte, loop, volume, normalização e afinação.
+- [ ] Envelopes e controles de instrumentos conforme o formato.
+- [ ] Portamento, vibrato, arpejo e demais efeitos, implementados e testados por formato.
+
+Ambos os modos precisam representar o mesmo projeto. Ao abrir no modo clássico, as notas do piano roll não devem ser alteradas silenciosamente; se um recurso não puder ser representado no formato escolhido, o aplicativo deve avisar.
+
+## 4. Arquitetura proposta
+
+| Camada | Responsabilidade |
+|---|---|
+| Player existente | Conservar reprodução, biblioteca, osciloscópios e configurações de áudio |
+| Modelo de composição | Música, canais, ordens, patterns, linhas, notas, instrumentos e samples |
+| Editor Compose | Piano roll, teclado, sequenciador, mixer e editor clássico |
+| Transporte de áudio | Play, pause, seek, loop, sincronização e prévia de notas |
+| Serialização | Leitura e escrita dos formatos de módulo, com validação |
+| Projetos | Salvamento local, recuperação, desfazer/refazer e importação/exportação |
+| Testes | Compatibilidade, fidelidade, robustez e desempenho |
+
+### Estratégia técnica inicial
+
+- [ ] Auditar a árvore do fork, dependências, JNI, configuração Gradle e pipelines existentes.
+- [ ] Manter o fluxo de reprodução atual isolado do estado editável.
+- [ ] Reutilizar Kotlin, Jetpack Compose e a infraestrutura de áudio existente quando apropriado.
+- [ ] Usar libopenmpt/libxmp para reprodução e validação; não pressupor que a API de reprodução ofereça edição ou exportação.
+- [ ] Implementar um modelo editável independente e serializadores por formato.
+- [ ] Começar pela prévia de um módulo serializado; evoluir para edição durante a reprodução sem reiniciar o áudio, após validar a abordagem.
+- [ ] Executar processamento de arquivos e preparação de áudio fora da thread de interface; não bloquear callbacks de áudio.
+- [ ] Utilizar o Storage Access Framework para importar e exportar arquivos.
+- [ ] Registrar a origem das dependências e dos samples incluídos.
+
+## 5. Formatos e prioridades
+
+| Formato | Prioridade de criação/exportação | Direção |
+|---|---|---|
+| MOD | Inicial | Primeiro exportador, escopo clássico de 4 canais |
+| XM | Alta | Formato principal para composições com instrumentos, envelopes e mais canais |
+| S3M | Posterior | Suporte aos recursos de PCM; FM/AdLib em etapa própria |
+| IT | Posterior | Instrumentos, envelopes e comportamentos específicos do Impulse Tracker |
+| WAV | Complementar | Renderização da composição para compartilhar e ouvir |
+| Projeto interno | Inicial | Estado editável, recuperação e recursos ainda não exportáveis |
+
+O suporte de reprodução existente deve permanecer disponível. Importar um módulo não implica que todo efeito possa ser editado ou salvo com fidelidade. Conversões entre formatos devem ser explícitas, com avisos e cópia separada.
+
+Os limites de cada formato devem ser aplicados conforme suas especificações; não truncar canais, samples ou notas sem informar o usuário. Não prometer melhoria de qualidade sonora apenas pela conversão de formato ou aumento de profundidade de bits.
+
+## 6. Roadmap
+
+### v0.1 — Fundação
+- [ ] Preparar o fork, nome provisório e identidade visual própria.
+- [ ] Compilar uma versão limpa do player e criar baseline de testes.
+- [ ] Adicionar navegação para a área de composição.
+- [ ] Criar modelo de projeto e persistência local.
+- [ ] Preparar testes unitários e integração contínua sem alterar o comportamento do player.
+
+### Melhorias extras no player (paralelas ao roadmap)
+- [ ] Atualizar Material 3 / Material 3 Expressive para a versão mais recente **estável e compatível** com o BOM, Gradle e Kotlin do fork; verificar changelog e dependências antes de mudar.
+- [ ] Aplicar os componentes Expressive onde fizer sentido, preservando tema dinâmico, AMOLED e acessibilidade.
+- [ ] Tornar a área de controles do player recolhível por gesto vertical e botão explícito, para ampliar a visualização de patterns/notas e osciloscópios.
+- [ ] Manter controles essenciais acessíveis no estado compacto; permitir expandir novamente sem pausar a música, perder a posição ou sair da visualização.
+- [ ] Validar em retrato e paisagem, com navegação por gestos, teclado e diferentes tamanhos de tela; testar conflito com a rolagem dos patterns.
+
+### v0.2 — Primeira música
+- [ ] Criar instrumento básico, teclado virtual e prévia de áudio.
+- [ ] Criar sequenciador de 4 canais e patterns editáveis.
+- [ ] Adicionar play/pause, tempo, loop e mixer.
+- [ ] Salvar e reabrir um projeto.
+- [ ] Exportar MOD válido, com samples e notas tocáveis.
+
+**Entrega mínima:** criar uma música original com bateria, baixo e melodia pelo celular, salvá-la e reproduzi-la em outro player.
+
+### v0.3 — Composição intuitiva
+- [ ] Piano roll sincronizado com os patterns.
+- [ ] Sequenciador de bateria e organização da música.
+- [ ] Desfazer/refazer, instrumentos prontos e tutorial.
+- [ ] Adaptar a interface ao uso em retrato e paisagem.
+- [ ] Testar em aparelho real (incluindo Moto G34, quando disponível).
+
+### v0.4 — XM
+- [ ] Leitura e exportação XM.
+- [ ] Samples de 8/16 bits, loops, mapeamento de notas e envelopes.
+- [ ] Efeitos essenciais e aumento gradual da quantidade de canais.
+- [ ] Testar arquivos exportados no DrakMOD, OpenMPT e MilkyTracker.
+
+### v0.5 — S3M e IT
+- [ ] Implementar serializadores e semântica própria de cada formato.
+- [ ] Validar afinação, panning, slides, vibrato e note-off.
+- [ ] Adicionar recursos avançados de instrumentos do IT.
+- [ ] Testar compatibilidade com players independentes.
+- [ ] Documentar recursos implementados, parciais e não suportados.
+
+### v1.0 — Estabilidade
+- [ ] Refinar interface e acessibilidade.
+- [ ] Corrigir perdas de áudio, clipping, travamentos e erros de persistência.
+- [ ] Otimizar uso de CPU, memória e bateria com medições.
+- [ ] Consolidar documentação, testes e distribuição de APK.
+- [ ] Publicar matriz de compatibilidade real dos formatos suportados.
+
+## 7. Critérios de aceitação
+
+- O player original continua abrindo e reproduzindo seus módulos.
+- Um iniciante consegue criar, ouvir, salvar e reabrir sua primeira música sem inserir nem um comando hexadecimal.
+- Os formatos anunciados para exportação abrem corretamente em pelo menos dois players independentes, quando disponíveis.
+- Ordem, patterns, notas, samples, loops e andamento são verificados em testes de exportação e reimportação.
+- Exportações inválidas ou com recursos incompatíveis geram mensagens claras.
+- O original importado nunca é sobrescrito sem ação explícita do usuário.
+- Os testes de áudio incluem silêncio, notas isoladas, polifonia, loops, clipping e mudanças de volume.
+- A CI verifica ao menos compilação, testes do modelo e serializadores; APKs são testados também no aparelho real.
+- Recursos só são marcados como concluídos após implementação e teste.
+
+## 8. Fora do escopo inicial
+
+- Substituir integralmente o motor de áudio original.
+- Implementar todos os formatos aceitos na reprodução como formatos editáveis.
+- Clonar interfaces proprietárias ou incluir músicas/samples sem autorização.
+- Adicionar plugins VST, serviços online ou uma DAW profissional completa antes do editor básico.
+
+## 9. Primeira tarefa ao receber o fork
+
+Inspecionar o código e a licença do upstream; registrar a revisão base; construir e testar o player; definir o modelo editável; implementar uma tela de composição mínima sem interferir no player. Atualizar este documento conforme os recursos forem realmente concluídos.
+
+---
+
+**Prioridade absoluta:** criar música de forma simples no Android, com exportação de módulos reais e liberdade para aprender os recursos avançados aos poucos.
