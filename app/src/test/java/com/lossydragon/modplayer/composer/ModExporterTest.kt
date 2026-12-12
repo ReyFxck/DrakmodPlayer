@@ -38,6 +38,53 @@ class ModExporterTest {
     }
 
     @Test
+    fun firstCellIsEditableAndTempoUsesFreeSlot() {
+        val project = TrackerProject(bpm = 144)
+            .editPattern(0) { it.withEffect(0, 0, 0xc20) }
+        val bytes = ModExporter.encode(project)
+        assertEquals(0xc, bytes.u8(1086))
+        assertEquals(0x20, bytes.u8(1087))
+        assertEquals(0xf, bytes.u8(1090))
+        assertEquals(144, bytes.u8(1091))
+        assertEquals(NO_EFFECT, project.patterns[0].clearCell(0, 0).effect(0, 0))
+        assertEquals(
+            project,
+            Json.decodeFromString<TrackerProject>(Json.encodeToString(project)),
+        )
+    }
+
+    @Test
+    fun fullFirstRowPreservesAllAuthoredEffects() {
+        val project = TrackerProject().editPattern(0) { initial ->
+            (0 until TRACK_CHANNELS).fold(initial) { pattern, channel ->
+                pattern.withEffect(0, channel, 0x101 + channel)
+            }
+        }
+        val bytes = ModExporter.encode(project)
+        repeat(TRACK_CHANNELS) { channel ->
+            assertEquals(0x1, bytes.u8(1086 + channel * 4))
+            assertEquals(1 + channel, bytes.u8(1087 + channel * 4))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ModExporter.encode(project.copy(bpm = 144))
+        }
+        val explicit = project.copy(bpm = 144).editPattern(0) { it.withEffect(0, 3, 0xf90) }
+        val explicitBytes = ModExporter.encode(explicit)
+        assertEquals(0xf, explicitBytes.u8(1098))
+        assertEquals(144, explicitBytes.u8(1099))
+    }
+
+    @Test
+    fun pianoAuditionUsesSelectedInstrumentInsteadOfChannelDefault() {
+        val project = TrackerProject().withNote(0, 0, 2, 12, sample = 1)
+        val kick = ModExporter.audition(project, 0, 12)
+        val bass = ModExporter.audition(project, 2, 12)
+        assertTrue(!kick.contentEquals(bass))
+        assertEquals(1, project.patterns[0].sample(0, 2))
+        assertEquals(0x10, ModExporter.encode(project).u8(1094) and 0xf0)
+    }
+
+    @Test
     fun muteAndOrderAreExported() {
         val project = TrackerProject().addPattern().copy(order = listOf(1, 0, 1))
             .withVolume(2, 25).toggleMute(2)

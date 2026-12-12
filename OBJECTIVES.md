@@ -228,3 +228,29 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
 ---
 
 **Prioridade absoluta:** criar música de forma simples no Android, com exportação de módulos reais e liberdade para aprender os recursos avançados aos poucos.
+
+### Revisão do editor após o primeiro teste em paisagem
+
+- A primeira célula é editável como qualquer outra; o BPM padrão não aparece
+  como efeito F7D no projeto. O exportador preserva os efeitos escritos pelo usuário
+  e insere o comando de tempo em um slot livre, ou usa o Fxx explícito.
+- Toque e toque longo são resolvidos pela posição real na grade, incluindo células
+  ainda não selecionadas. A janela de FX edita a célula pressionada.
+- A seleção do instrumento do piano é independente do cursor. Trocar instrumento
+  permite ouvi-lo e gravar novas notas sem modificar notas existentes; Aplicar INS
+  altera explicitamente o instrumento da nota selecionada.
+- Colunas alinhadas e ícone separado para reiniciar a prévia.
+- A CI #9 passou compilação debug, estilo Kotlin, testes e Android Lint; a revisão
+  acima precisa de nova CI e teste de gesto/áudio em aparelho real.
+
+| Recurso de composição | Situação |
+|---|---|
+| Grade MOD de 4 canais, piano, REC, cursor, efeitos hex e ordem | Implementado; ajustes de uso em validação |
+| Projetos locais, recuperação automática, undo/redo e exportação MOD | Implementado; teste de interoperabilidade pendente |
+| Samples WAV, editor de onda, loop/afinação e mixer de volume/mute | Implementado; teste no Android pendente |
+| Prévia de música e piano | Parcial: renderiza MOD para player, sem edição ao vivo ou piano polifônico |
+| Edição em bloco, copiar/colar, transposição e navegação refinada | Pendente |
+| Piano roll sincronizado, sequenciador de bateria e ajuda para iniciantes | Pendente |
+| Abrir e editar módulos existentes, importar samples de módulos | Pendente |
+| Mais canais, XM, S3M e IT editáveis, envelopes e efeitos específicos | Pendente |
+| Exportar WAV, mixagem avançada, testes de fidelidade e desempenho | Pendente |

@@ -101,6 +101,19 @@ object ModExporter {
         val lastPattern = project.order.max()
         for (patternIndex in 0..lastPattern) {
             val pattern = project.patterns[patternIndex]
+            // Preserve authored effects. Insert the initial tempo only in a free FX slot.
+            val explicitTempo = (0 until TRACK_CHANNELS).any {
+                pattern.effect(0, it) in 0xf20..0xfff
+            }
+            val tempoChannel = if (!explicitTempo) {
+                (0 until TRACK_CHANNELS).firstOrNull { pattern.effect(0, it) == NO_EFFECT }
+            } else {
+                null
+            }
+            require(
+                tempoChannel != null || explicitTempo ||
+                    project.bpm == 125 || patternIndex != project.order.first()
+            ) { "Initial BPM needs a free FX slot on the first row or an explicit Fxx tempo" }
             val activeSamples = IntArray(TRACK_CHANNELS) { it + 1 }
             for (row in 0 until TRACK_ROWS) {
                 for (channel in 0 until TRACK_CHANNELS) {
@@ -108,7 +121,7 @@ object ModExporter {
                     val sample = if (note >= 0) pattern.sample(row, channel) else 0
                     if (sample > 0) activeSamples[channel] = sample
                     val period = if (note >= 0) periods[note] else 0
-                    val tempo = row == 0 && channel == 0
+                    val tempo = row == 0 && channel == tempoChannel
                     out.write((sample and 0xf0) or (period shr 8))
                     out.write(period and 0xff)
                     val cut = !project.sustainEmptyRows && note == EMPTY_NOTE &&

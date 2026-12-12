@@ -88,6 +88,8 @@ fun ComposerScreen(
     var showArrangement by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showEffect by rememberSaveable { mutableStateOf(false) }
+    var effectRow by rememberSaveable { mutableIntStateOf(0) }
+    var effectChannel by rememberSaveable { mutableIntStateOf(0) }
     var newProject by rememberSaveable { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var sampleMenu by remember { mutableStateOf(false) }
@@ -131,17 +133,22 @@ fun ComposerScreen(
 
     fun selectCell(r: Int, c: Int) {
         row = r
-        if (channel != c || pattern.note(r, c) >= 0) {
-            selectedSample = pattern.sample(r, c)
-        }
         channel = c
+    }
+
+    fun openEffect(r: Int, c: Int) {
+        selectCell(r, c)
+        effectRow = r
+        effectChannel = c
+        showEffect = true
     }
 
     fun enterNote(pitch: Int) {
         if (state.busy || !state.ready) return
-        viewModel.audition(sample - 1, pitch)
+        val instrument = selectedSample.coerceIn(1, project.instrumentCount)
+        viewModel.audition(instrument - 1, pitch)
         if (record) {
-            viewModel.edit { it.withNote(patternIndex, row, channel, pitch, sample) }
+            viewModel.edit { it.withNote(patternIndex, row, channel, pitch, instrument) }
             row = (row + step).coerceAtMost(TRACK_ROWS - 1)
         }
     }
@@ -205,10 +212,7 @@ fun ComposerScreen(
             },
             onUse = { index ->
                 selectedSample = index + 1
-                val pitch = pattern.note(row, channel)
-                if (pitch >= 0) {
-                    viewModel.edit { it.withNote(patternIndex, row, channel, pitch, index + 1) }
-                }
+                viewModel.audition(index, 12)
                 showInstruments = false
             },
             onDismiss = {
@@ -246,10 +250,10 @@ fun ComposerScreen(
 
     if (showEffect) {
         EffectDialog(
-            initial = pattern.effect(row, channel),
+            initial = pattern.effect(effectRow, effectChannel),
             onApply = { command ->
                 viewModel.edit { p ->
-                    p.editPattern(patternIndex) { it.withEffect(row, channel, command) }
+                    p.editPattern(patternIndex) { it.withEffect(effectRow, effectChannel, command) }
                 }
                 showEffect = false
             },
@@ -298,11 +302,20 @@ fun ComposerScreen(
                     }
                 },
             ) {
-                Icon(Icons.Default.PlayArrow, stringResource(R.string.composer_play))
+                Icon(
+                    if (previewActive) Icons.Default.Replay else Icons.Default.PlayArrow,
+                    stringResource(
+                        if (previewActive) {
+                            R.string.composer_restart_preview
+                        } else {
+                            R.string.composer_play
+                        }
+                    ),
+                )
             }
             IconButton(enabled = previewActive, onClick = player::togglePlayPause) {
                 Icon(
-                    if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    if (playing || !previewActive) Icons.Default.Pause else Icons.Default.PlayArrow,
                     stringResource(
                         if (playing) R.string.composer_pause else R.string.composer_resume
                     ),
@@ -445,12 +458,7 @@ fun ComposerScreen(
                             onClick = {
                                 selectedSample = index + 1
                                 sampleMenu = false
-                                val pitch = pattern.note(row, channel)
-                                if (pitch >= 0) {
-                                    viewModel.edit {
-                                        it.withNote(patternIndex, row, channel, pitch, index + 1)
-                                    }
-                                }
+                                viewModel.audition(index, 12)
                             },
                         )
                     }
@@ -465,9 +473,13 @@ fun ComposerScreen(
                 Text(stringResource(R.string.composer_step_size, step))
             }
             TextButton(
-                enabled = row != 0 || channel != 0,
-                onClick = { showEffect = true },
-            ) { Text("FX") }
+                enabled = pattern.note(row, channel) >= 0,
+                onClick = {
+                    val pitch = pattern.note(row, channel)
+                    viewModel.edit { it.withNote(patternIndex, row, channel, pitch, sample) }
+                },
+            ) { Text(stringResource(R.string.composer_apply_instrument)) }
+            TextButton(onClick = { openEffect(row, channel) }) { Text("FX") }
             TextButton(onClick = {
                 viewModel.edit { it.withNote(patternIndex, row, channel, HOLD_NOTE) }
                 row = (row + step).coerceAtMost(TRACK_ROWS - 1)
@@ -481,26 +493,24 @@ fun ComposerScreen(
 
         TrackerGrid(
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            project = project,
             pattern = pattern,
             selectedRow = row,
             selectedChannel = channel,
             playRow = playRow,
             listState = listState,
             onSelect = ::selectCell,
-            onEffect = { r, c ->
-                selectCell(r, c)
-                if (r != 0 || c != 0) showEffect = true
-            },
+            onEffect = ::openEffect,
         )
 
         Row(
             modifier = Modifier.height(30.dp).fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val selectedNote = trackerNoteName(pattern.note(row, channel))
+            val pitch = pattern.note(row, channel)
+            val selectedNote = trackerNoteName(pitch)
+            val cellInstrument = if (pitch >= 0) hex(pattern.sample(row, channel), 2) else ".."
             Text(
-                "CH ${channel + 1} · ${hex(row, 2)} · $selectedNote",
+                "CH ${channel + 1} · ${hex(row, 2)} · $selectedNote $cellInstrument",
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.labelMedium,
             )
@@ -526,7 +536,6 @@ private fun hex(value: Int, length: Int): String =
 
 @Composable
 private fun TrackerGrid(
-    project: TrackerProject,
     pattern: TrackerPattern,
     selectedRow: Int,
     selectedChannel: Int,
@@ -537,6 +546,8 @@ private fun TrackerGrid(
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
+    val latestSelect by rememberUpdatedState(onSelect)
+    val latestEffect by rememberUpdatedState(onEffect)
     Column(modifier = modifier.clip(RoundedCornerShape(6.dp)).background(colors.surface)) {
         Row(
             modifier = Modifier.fillMaxWidth().background(colors.surfaceContainerHigh),
@@ -544,18 +555,38 @@ private fun TrackerGrid(
         ) {
             Text("#", Modifier.width(30.dp), textAlign = TextAlign.Center, fontSize = 10.sp)
             repeat(TRACK_CHANNELS) { channel ->
-                Text(
-                    text = "CH ${channel + 1}   NOTE  INS  FX",
-                    modifier = Modifier.weight(1f),
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    maxLines = 1,
-                    textAlign = TextAlign.Center,
-                    color = if (channel == selectedChannel) colors.primary else colors.onSurface,
-                )
+                val color = if (channel == selectedChannel) colors.primary else colors.onSurface
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    TrackerText("${channel + 1} NOTE", color, Modifier.weight(1f), 10.sp)
+                    TrackerText("INS", color, Modifier.weight(1f), 10.sp)
+                    TrackerText("FX", color, Modifier.weight(1f), 10.sp)
+                }
             }
         }
-        LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f).pointerInput(listState) {
+                // Hit-test the actual visible row, not enlarged overlapping touch targets.
+                fun target(x: Float, y: Float): Pair<Int, Int>? {
+                    val start = 30.dp.toPx()
+                    if (x < start || x >= size.width || y < 0 || y >= size.height) return null
+                    val item = listState.layoutInfo.visibleItemsInfo.firstOrNull {
+                        y >= it.offset && y < it.offset + it.size
+                    } ?: return null
+                    val channel = ((x - start) * TRACK_CHANNELS / (size.width - start))
+                        .toInt().coerceIn(0, TRACK_CHANNELS - 1)
+                    return item.index to channel
+                }
+                detectTapGestures(
+                    onTap = { point ->
+                        target(point.x, point.y)?.let { (r, c) -> latestSelect(r, c) }
+                    },
+                    onLongPress = { point ->
+                        target(point.x, point.y)?.let { (r, c) -> latestEffect(r, c) }
+                    },
+                )
+            },
+        ) {
             items(TRACK_ROWS) { row ->
                 val background = when {
                     row == playRow -> colors.primaryContainer.copy(alpha = 0.7f)
@@ -583,11 +614,7 @@ private fun TrackerGrid(
                             ".."
                         }
                         val command = pattern.effect(row, channel)
-                        val effect = when {
-                            row == 0 && channel == 0 -> "F${hex(project.bpm, 2)}"
-                            command == NO_EFFECT -> "..."
-                            else -> hex(command, 3)
-                        }
+                        val effect = if (command == NO_EFFECT) "..." else hex(command, 3)
                         val selected = row == selectedRow && channel == selectedChannel
                         Row(
                             modifier = Modifier.weight(1f).fillMaxHeight()
@@ -598,16 +625,27 @@ private fun TrackerGrid(
                                     width = 1.dp,
                                     color = if (selected) colors.primary else Color.Transparent,
                                 )
-                                .combinedClickable(
-                                    onClick = { onSelect(row, channel) },
-                                    onLongClick = { onEffect(row, channel) },
-                                ),
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    onClick {
+                                        latestSelect(row, channel)
+                                        true
+                                    }
+                                    onLongClick {
+                                        latestEffect(row, channel)
+                                        true
+                                    }
+                                },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
                         ) {
-                            TrackerText(trackerNoteName(note), colors.onSurface)
-                            TrackerText(" $instrument ", colors.secondary)
-                            TrackerText(effect, colors.tertiary)
+                            TrackerText(
+                                trackerNoteName(note),
+                                colors.onSurface,
+                                Modifier.weight(1f),
+                            )
+                            TrackerText(instrument, colors.secondary, Modifier.weight(1f))
+                            TrackerText(effect, colors.tertiary, Modifier.weight(1f))
                         }
                     }
                 }
@@ -617,8 +655,21 @@ private fun TrackerGrid(
 }
 
 @Composable
-private fun TrackerText(text: String, color: Color) {
-    Text(text, color = color, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
+private fun TrackerText(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    fontSize: TextUnit = 12.sp
+) {
+    Text(
+        text,
+        modifier = modifier,
+        color = color,
+        fontSize = fontSize,
+        fontFamily = FontFamily.Monospace,
+        maxLines = 1,
+        textAlign = TextAlign.Center,
+    )
 }
 
 @Composable

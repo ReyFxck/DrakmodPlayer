@@ -21,7 +21,6 @@ data class TrackerPattern(
         require(notes.all { it in HOLD_NOTE until NOTE_COUNT })
         require(samples.size == notes.size && samples.all { it in 0..MAX_INSTRUMENTS })
         require(effects.size == notes.size && effects.all { it in NO_EFFECT..0xfff })
-        require(effects[0] == NO_EFFECT) // Fxx on the first channel owns the song tempo.
     }
 
     fun note(row: Int, channel: Int): Int = notes[row * TRACK_CHANNELS + channel]
@@ -44,7 +43,6 @@ data class TrackerPattern(
     fun withEffect(row: Int, channel: Int, effect: Int): TrackerPattern {
         require(row in 0 until TRACK_ROWS && channel in 0 until TRACK_CHANNELS)
         val index = row * TRACK_CHANNELS + channel
-        if (index == 0) return this
         require(effect in NO_EFFECT..0xfff)
         return copy(effects = effects.toMutableList().apply { set(index, effect) })
     }

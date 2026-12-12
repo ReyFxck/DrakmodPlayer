@@ -74,4 +74,6 @@
     <string name="composer_crop_sample">Recortar seleção</string>
     <string name="composer_normalize_sample">Normalizar</string>
     <string name="composer_use_sample">Usar instrumento</string>
+    <string name="composer_restart_preview">Reiniciar prévia</string>
+    <string name="composer_apply_instrument">Aplicar INS</string>
 </resources>
