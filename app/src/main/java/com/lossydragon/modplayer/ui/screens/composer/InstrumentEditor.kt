@@ -19,7 +19,7 @@ import com.lossydragon.modplayer.composer.MAX_INSTRUMENTS
 import com.lossydragon.modplayer.composer.MOD_SAMPLE_RATE
 import com.lossydragon.modplayer.composer.ModExporter
 import com.lossydragon.modplayer.composer.SampleAsset
-import com.lossydragon.modplayer.composer.TRACK_CHANNELS
+import com.lossydragon.modplayer.composer.SampleLibrary
 import com.lossydragon.modplayer.composer.TrackerProject
 
 @Composable
@@ -34,12 +34,14 @@ internal fun InstrumentEditor(
     onAudition: (Int, Int) -> Unit,
     onStop: () -> Unit,
     onImport: (Int?) -> Unit,
+    onRecord: () -> Unit,
     onUse: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
     val instrument = ModExporter.instrument(project, index)
-    val sample = project.customSamples.getOrNull(index - TRACK_CHANNELS)
+    val sample = project.customSamples.getOrNull(index - project.factoryCount)
     val canAdd = project.instrumentCount < MAX_INSTRUMENTS && !busy
+    var libraryOpen by remember { mutableStateOf(false) }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -60,6 +62,29 @@ internal fun InstrumentEditor(
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.titleMedium,
                     )
+                    Box {
+                        TextButton(enabled = canAdd, onClick = { libraryOpen = true }) {
+                            Text(stringResource(R.string.composer_sound_library))
+                        }
+                        DropdownMenu(
+                            expanded = libraryOpen,
+                            onDismissRequest = { libraryOpen = false },
+                        ) {
+                            SampleLibrary.names.forEachIndexed { slot, name ->
+                                DropdownMenuItem(
+                                    text = { Text(name) },
+                                    onClick = {
+                                        onEdit { it.addSample(SampleLibrary.create(slot)) }
+                                        onSelect(project.instrumentCount)
+                                        libraryOpen = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    TextButton(enabled = canAdd, onClick = onRecord) {
+                        Text(stringResource(R.string.composer_record_sample))
+                    }
                     TextButton(enabled = canAdd, onClick = { onImport(null) }) {
                         Text(stringResource(R.string.composer_import_wav))
                     }
@@ -130,7 +155,7 @@ internal fun InstrumentEditor(
                             )
                         }
                         SampleWaveform(
-                            data = instrument.data,
+                            data = sample?.pcm ?: instrument.data,
                             loopStart = sample?.loopStart ?: instrument.loopStart,
                             loopEnd = sample?.loopEnd ?: instrument.loopEnd,
                             modifier = Modifier.fillMaxWidth().height(68.dp),
@@ -264,6 +289,12 @@ internal fun InstrumentEditor(
                                         onEdit { p -> p.editSample(index) { it.normalize() } }
                                     },
                                 ) { Text(stringResource(R.string.composer_normalize_sample)) }
+                                TextButton(
+                                    enabled = !busy,
+                                    onClick = {
+                                        onEdit { p -> p.editSample(index) { it.reverse() } }
+                                    },
+                                ) { Text(stringResource(R.string.composer_reverse_sample)) }
                             }
                         }
                     }

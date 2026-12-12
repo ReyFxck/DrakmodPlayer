@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <cerrno>
 #include <memory>
 #include <mutex>
 
@@ -295,6 +297,64 @@ jboolean openmpt_setSequence(JNIEnv* env, jint seq) {
   setRestartPoint(state, state.mod);
   resetSnapshots();
   clear_module_ended();
+  return JNI_TRUE;
+}
+
+// Independent offline render: never accesses the active audio context or its globals.
+jboolean openmpt_renderWavFd(jint inputFd, jint outputFd) {
+  UniqueFd input(inputFd), output(outputFd);
+  constexpr int rate = 44100;
+  constexpr uint32_t maxFrames = rate * 60 * 10;
+  auto data = readFd(inputFd);
+  if (data.empty()) return JNI_FALSE;
+  int error = OPENMPT_ERROR_OK;
+  const char* message = nullptr;
+  ModulePtr mod(openmpt_module_create_from_memory2(
+      data.data(), data.size(), nullptr, nullptr, nullptr, nullptr, &error, &message, nullptr));
+  openmpt_free_string(message);
+  if (!mod) return JNI_FALSE;
+  openmpt_module_set_repeat_count(mod.get(), 0);
+  const double duration = openmpt_module_get_duration_seconds(mod.get());
+  if (!std::isfinite(duration) || duration < 0 || duration > 600) return JNI_FALSE;
+  auto writeAll = [&](const void* src, size_t bytes) {
+    const auto* ptr = static_cast<const unsigned char*>(src);
+    while (bytes > 0) {
+      ssize_t done = write(outputFd, ptr, bytes);
+      if (done < 0 && errno == EINTR) continue;
+      if (done <= 0) return false;
+      ptr += done;
+      bytes -= static_cast<size_t>(done);
+    }
+    return true;
+  };
+  unsigned char header[44]{};
+  auto put = [&](int offset, uint32_t value, int size) {
+    for (int i = 0; i < size; ++i) header[offset + i] = (value >> (i * 8)) & 255;
+  };
+  memcpy(header, "RIFF", 4);
+  memcpy(header + 8, "WAVEfmt ", 8);
+  put(16, 16, 4);
+  put(20, 1, 2);
+  put(22, 2, 2);
+  put(24, rate, 4);
+  put(28, rate * 4, 4);
+  put(32, 4, 2);
+  put(34, 16, 2);
+  memcpy(header + 36, "data", 4);
+  if (!writeAll(header, sizeof(header))) return JNI_FALSE;
+  std::array<int16_t, 4096 * 2> buffer{};
+  uint32_t frames = 0;
+  for (;;) {
+    const size_t count = openmpt_module_read_interleaved_stereo(
+        mod.get(), rate, buffer.size() / 2, buffer.data());
+    if (count == 0) break;
+    if (count > maxFrames - frames) return JNI_FALSE;
+    if (!writeAll(buffer.data(), count * 4)) return JNI_FALSE;
+    frames += static_cast<uint32_t>(count);
+  }
+  put(4, 36 + frames * 4, 4);
+  put(40, frames * 4, 4);
+  if (lseek(outputFd, 0, SEEK_SET) < 0 || !writeAll(header, sizeof(header))) return JNI_FALSE;
   return JNI_TRUE;
 }
 

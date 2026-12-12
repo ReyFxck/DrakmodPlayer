@@ -7,7 +7,7 @@ import kotlinx.serialization.Transient
 const val MAX_INSTRUMENTS = 31
 const val MAX_SAMPLE_BYTES = 131_070
 const val MOD_SAMPLE_RATE = 8287
-const val MAX_PROJECT_BYTES = 6 * 1024 * 1024
+const val MAX_PROJECT_BYTES = 12 * 1024 * 1024
 const val MAX_WAV_BYTES = 32 * 1024 * 1024
 
 private fun decodeSample(encoded: String): ByteArray {
@@ -25,7 +25,8 @@ data class SampleAsset(
     val finetune: Int = 0,
     val loopEnabled: Boolean = false,
     val loopStart: Int = 0,
-    val loopEnd: Int
+    val loopEnd: Int,
+    val emptySlot: Boolean = false
 ) {
     @Transient
     internal val pcm: ByteArray = decodeSample(pcmBase64)
@@ -55,6 +56,14 @@ data class SampleAsset(
             pcmBase64 = Base64.getEncoder().encodeToString(cropped),
             loopStart = 0,
             loopEnd = cropped.size,
+        )
+    }
+
+    fun reverse(): SampleAsset {
+        return copy(
+            pcmBase64 = Base64.getEncoder().encodeToString(pcm.reversedArray()),
+            loopStart = size - loopEnd,
+            loopEnd = size - loopStart,
         )
     }
 

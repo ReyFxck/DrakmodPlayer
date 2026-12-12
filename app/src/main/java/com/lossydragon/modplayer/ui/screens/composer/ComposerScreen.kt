@@ -1,5 +1,6 @@
 package com.lossydragon.modplayer.ui.screens.composer
 
+import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
@@ -18,6 +19,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.*
@@ -31,6 +33,8 @@ import com.lossydragon.modplayer.composer.ComposerViewModel
 import com.lossydragon.modplayer.composer.EMPTY_NOTE
 import com.lossydragon.modplayer.composer.HOLD_NOTE
 import com.lossydragon.modplayer.composer.MAX_PATTERNS
+import com.lossydragon.modplayer.composer.MAX_TRACK_CHANNELS
+import com.lossydragon.modplayer.composer.MidiKeyboard
 import com.lossydragon.modplayer.composer.NO_EFFECT
 import com.lossydragon.modplayer.composer.TRACK_CHANNELS
 import com.lossydragon.modplayer.composer.TRACK_ROWS
@@ -43,7 +47,10 @@ import com.lossydragon.modplayer.composer.trackerNoteName
 import com.lossydragon.modplayer.player.PlaybackStatus
 import com.lossydragon.modplayer.player.PlayerViewModel
 import com.lossydragon.modplayer.ui.activityViewModel
+import com.lossydragon.modplayer.ui.screens.player.components.views.ChannelView
+import kotlin.math.abs
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.launch
 
 private val channelLabels = listOf(
     R.string.composer_kick,
@@ -54,10 +61,10 @@ private val channelLabels = listOf(
 
 @Composable
 internal fun instrumentLabel(project: TrackerProject, index: Int): String =
-    if (index < TRACK_CHANNELS) {
+    if (index < project.factoryCount) {
         stringResource(channelLabels[index])
     } else {
-        project.customSamples[index - TRACK_CHANNELS].name.ifBlank {
+        project.customSamples[index - project.factoryCount].name.ifBlank {
             stringResource(R.string.composer_sample)
         }
     }
@@ -76,7 +83,17 @@ fun ComposerScreen(
     val project = state.project
     var chosenPattern by rememberSaveable { mutableIntStateOf(0) }
     var row by rememberSaveable { mutableIntStateOf(0) }
-    var channel by rememberSaveable { mutableIntStateOf(2) }
+    var chosenChannel by rememberSaveable { mutableIntStateOf(2) }
+    val channel = chosenChannel.coerceIn(0, project.channelCount - 1)
+    val heldKeys = remember { mutableStateListOf<Int>() }
+    var chordRow by remember { mutableIntStateOf(0) }
+    var chordChannel by remember { mutableIntStateOf(0) }
+    var chordNotes by remember { mutableIntStateOf(0) }
+    var scale by rememberSaveable { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    val midi = remember(context) { MidiKeyboard(context) }
+    var midiConnected by remember { mutableStateOf(false) }
+    val midiUnavailable = stringResource(R.string.composer_midi_unavailable)
     var octave by rememberSaveable { mutableIntStateOf(0) }
     var selectedSample by rememberSaveable { mutableIntStateOf(3) }
     val sample = selectedSample.coerceIn(1, project.instrumentCount)
@@ -86,10 +103,17 @@ fun ComposerScreen(
     var step by rememberSaveable { mutableIntStateOf(1) }
     var record by rememberSaveable { mutableStateOf(true) }
     var pianoVisible by rememberSaveable { mutableStateOf(true) }
+    var autoRefresh by rememberSaveable { mutableStateOf(false) }
+    var simpleMode by rememberSaveable { mutableIntStateOf(0) }
+    var showTutorial by remember { mutableStateOf(false) }
+    var chordMenu by remember { mutableStateOf(false) }
+    val composerScope = rememberCoroutineScope()
     var showMixer by rememberSaveable { mutableStateOf(false) }
+    var showLiveMixer by rememberSaveable { mutableStateOf(false) }
     var showArrangement by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showEffect by rememberSaveable { mutableStateOf(false) }
+    var showNoteVolume by rememberSaveable { mutableStateOf(false) }
     var effectRow by rememberSaveable { mutableIntStateOf(0) }
     var effectChannel by rememberSaveable { mutableIntStateOf(0) }
     var newProject by rememberSaveable { mutableStateOf(false) }
@@ -106,7 +130,12 @@ fun ComposerScreen(
     val patternIndex = chosenPattern.coerceIn(project.patterns.indices)
     val pattern = project.patterns[patternIndex]
     val selection = if (selectingBlock) {
-        TrackerRange.between(anchorRow, anchorChannel, row, channel)
+        TrackerRange.between(
+            anchorRow,
+            anchorChannel.coerceIn(0, project.channelCount - 1),
+            row,
+            channel,
+        )
     } else {
         null
     }
@@ -130,11 +159,46 @@ fun ComposerScreen(
     val exportMod = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("audio/x-mod")
     ) { uri -> uri?.let { viewModel.export(it, true, modMessage) } }
+    val importMod = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let {
+            viewModel.importMod(it)
+            clipboard = null
+            selectingBlock = false
+            chosenPattern = 0
+            chosenChannel = 0
+            row = 0
+        }
+    }
+    val exportXm = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("audio/x-xm")
+    ) { uri -> uri?.let { viewModel.exportXm(it, modMessage) } }
+    val exportS3m = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("audio/x-s3m")
+    ) { uri -> uri?.let { viewModel.exportS3m(it, modMessage) } }
+    val exportIt = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("audio/x-it")
+    ) { uri -> uri?.let { viewModel.exportIt(it, modMessage) } }
+    val exportWav = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("audio/wav")
+    ) { uri -> uri?.let { viewModel.exportWav(it, modMessage) } }
     val importWav = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         uri?.let {
             viewModel.importSample(it, replaceSampleIndex.takeIf { index -> index >= 0 }) { index ->
+                instrumentEditorIndex = index
+                selectedSample = index + 1
+            }
+        }
+    }
+    val recordingName = stringResource(R.string.composer_recording_name)
+    val microphonePermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.recordSample(recordingName) { index ->
                 instrumentEditorIndex = index
                 selectedSample = index + 1
             }
@@ -149,7 +213,7 @@ fun ComposerScreen(
 
     fun selectCell(r: Int, c: Int) {
         row = r
-        channel = c
+        chosenChannel = c
     }
 
     fun openEffect(r: Int, c: Int) {
@@ -161,13 +225,62 @@ fun ComposerScreen(
     }
 
     fun enterNote(pitch: Int) {
-        if (state.busy || !state.ready) return
+        if (state.busy || !state.ready || pitch in heldKeys) return
         val instrument = selectedSample.coerceIn(1, project.instrumentCount)
-        viewModel.audition(instrument - 1, pitch)
-        if (record) {
+        if (heldKeys.isEmpty()) {
+            chordRow = row
+            chordChannel = channel
+            chordNotes = 0
+        }
+        heldKeys.add(pitch)
+        viewModel.pressKey(instrument - 1, pitch)
+        if (record && chordChannel + chordNotes < project.channelCount) {
             selectingBlock = false
-            viewModel.edit { it.withNote(patternIndex, row, channel, pitch, instrument) }
-            row = (row + step).coerceAtMost(TRACK_ROWS - 1)
+            val target = chordChannel + chordNotes
+            viewModel.edit { it.withNote(patternIndex, chordRow, target, pitch, instrument) }
+            chordNotes++
+        }
+    }
+
+    fun releaseNote(pitch: Int) {
+        viewModel.releaseKey(pitch)
+        heldKeys.remove(pitch)
+        if (heldKeys.isEmpty() && chordNotes > 0) {
+            row = (chordRow + step).coerceAtMost(TRACK_ROWS - 1)
+            chordNotes = 0
+        }
+    }
+
+    val midiEvent by rememberUpdatedState<(Int, Boolean) -> Unit> { note, pressed ->
+        if (pressed) enterNote(note) else releaseNote(note)
+    }
+    DisposableEffect(midi) {
+        onDispose {
+            midi.close()
+            viewModel.stopAudition()
+            viewModel.cancelRecording()
+        }
+    }
+
+    LaunchedEffect(project, playing, autoRefresh, state.busy) {
+        if (autoRefresh && playing && !state.busy && !viewModel.previewMatches(project)) {
+            kotlinx.coroutines.delay(450)
+            viewModel.refreshPreview { module, loop ->
+                val current = player.state.value
+                if (current.currentModule?.filePath?.endsWith("/composer-preview.mod") == true &&
+                    current.status == PlaybackStatus.PLAYING
+                ) {
+                    player.playAll(
+                        persistentListOf(module),
+                        startAt = 0,
+                        isShuffle = false,
+                        repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF,
+                        startPositionMs = player.currentPositionMs,
+                    )
+                } else {
+                    viewModel.invalidatePreview()
+                }
+            }
         }
     }
 
@@ -190,6 +303,20 @@ fun ComposerScreen(
         ) {
             listState.scrollToItem(playRow)
         }
+    }
+
+    if (showTutorial) {
+        AlertDialog(
+            onDismissRequest = { showTutorial = false },
+            title = { Text(stringResource(R.string.composer_tutorial)) },
+            text = {
+                Text(
+                    stringResource(R.string.composer_tutorial_steps),
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                )
+            },
+            confirmButton = { TextButton(onClick = { showTutorial = false }) { Text("OK") } },
+        )
     }
 
     if (newProject) {
@@ -240,6 +367,7 @@ fun ComposerScreen(
                 replaceSampleIndex = replace ?: -1
                 importWav.launch(arrayOf("audio/*", "application/octet-stream"))
             },
+            onRecord = { microphonePermission.launch(Manifest.permission.RECORD_AUDIO) },
             onUse = { index ->
                 selectedSample = index + 1
                 viewModel.audition(index, 12)
@@ -247,6 +375,7 @@ fun ComposerScreen(
             },
             onDismiss = {
                 viewModel.stopAudition()
+                viewModel.cancelRecording()
                 showInstruments = false
             },
         )
@@ -258,6 +387,22 @@ fun ComposerScreen(
             onVolume = { index, value -> viewModel.edit { it.withVolume(index, value) } },
             onMute = { index -> viewModel.edit { it.toggleMute(index) } },
             onDismiss = { showMixer = false },
+        )
+    }
+
+    if (showLiveMixer && previewActive && playerState.modVars.chn > 0) {
+        AlertDialog(
+            onDismissRequest = { showLiveMixer = false },
+            title = { Text(stringResource(R.string.composer_live_channels)) },
+            text = {
+                ChannelView(
+                    numChannels = playerState.modVars.chn.coerceAtMost(MAX_TRACK_CHANNELS),
+                    instrumentNames = playerState.instruments,
+                    isPlaying = playing,
+                    modifier = Modifier.fillMaxWidth().height(170.dp),
+                )
+            },
+            confirmButton = { TextButton(onClick = { showLiveMixer = false }) { Text("OK") } },
         )
     }
 
@@ -278,12 +423,47 @@ fun ComposerScreen(
         )
     }
 
+    if (showNoteVolume) {
+        val current = pattern.effect(row, channel)
+        var volume by remember(current) {
+            mutableIntStateOf(if (current in 0xc00..0xc40) current and 255 else 64)
+        }
+        AlertDialog(
+            onDismissRequest = { showNoteVolume = false },
+            title = { Text(stringResource(R.string.composer_fx_volume)) },
+            text = {
+                Column {
+                    Text("$volume / 64")
+                    Slider(
+                        value = volume.toFloat(),
+                        onValueChange = { volume = it.toInt() },
+                        valueRange = 0f..64f,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.edit { p ->
+                        p.editPattern(patternIndex) { it.withEffect(row, channel, 0xc00 + volume) }
+                    }
+                    showNoteVolume = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNoteVolume = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+
     if (showEffect) {
+        val targetChannel = effectChannel.coerceIn(0, project.channelCount - 1)
         EffectDialog(
-            initial = pattern.effect(effectRow, effectChannel),
+            initial = pattern.effect(effectRow, targetChannel),
             onApply = { command ->
                 viewModel.edit { p ->
-                    p.editPattern(patternIndex) { it.withEffect(effectRow, effectChannel, command) }
+                    p.editPattern(patternIndex) { it.withEffect(effectRow, targetChannel, command) }
                 }
                 showEffect = false
             },
@@ -311,7 +491,7 @@ fun ComposerScreen(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
-                    "MOD · 4 CH  |  ${project.bpm} BPM",
+                    "MOD · ${project.channelCount} CH  |  ${project.bpm} BPM",
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
@@ -373,6 +553,10 @@ fun ComposerScreen(
                         action()
                     }
                     DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_tutorial)) },
+                        onClick = close { showTutorial = true },
+                    )
+                    DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_new)) },
                         onClick = close { newProject = true },
                     )
@@ -381,12 +565,47 @@ fun ComposerScreen(
                         onClick = close { openProject.launch(arrayOf("application/json")) },
                     )
                     DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_import_mod)) },
+                        onClick = close { importMod.launch(arrayOf("*/*")) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_import_current)) },
+                        enabled = playerState.currentModule != null && !previewActive,
+                        onClick = close {
+                            playerState.currentModule?.uri?.let {
+                                viewModel.importMod(it)
+                                clipboard = null
+                                selectingBlock = false
+                                chosenPattern = 0
+                                chosenChannel = 0
+                                row = 0
+                            }
+                        },
+                    )
+                    DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_save)) },
                         onClick = close { saveProject.launch("$filename.draktrack.json") },
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_export)) },
                         onClick = close { exportMod.launch("$filename.mod") },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_export_xm)) },
+                        onClick = close { exportXm.launch("$filename.xm") },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_export_s3m)) },
+                        enabled = project.channelCount <= 16,
+                        onClick = close { exportS3m.launch("$filename.s3m") },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_export_it)) },
+                        onClick = close { exportIt.launch("$filename.it") },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_export_wav)) },
+                        onClick = close { exportWav.launch("$filename.wav") },
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_project_settings)) },
@@ -402,6 +621,38 @@ fun ComposerScreen(
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_mixer)) },
                         onClick = close { showMixer = true },
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                stringResource(
+                                    if (midiConnected) {
+                                        R.string.composer_midi_disconnect
+                                    } else {
+                                        R.string.composer_midi_connect
+                                    }
+                                ),
+                            )
+                        },
+                        onClick = close {
+                            if (midiConnected) {
+                                midi.close()
+                                midiConnected = false
+                            } else {
+                                midi.connect(
+                                    event = { note, pressed -> midiEvent(note, pressed) },
+                                    result = { connected ->
+                                        midiConnected = connected
+                                        if (!connected) viewModel.message(midiUnavailable)
+                                    },
+                                )
+                            }
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_live_channels)) },
+                        enabled = previewActive && !loading,
+                        onClick = close { showLiveMixer = true },
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_arrangement)) },
@@ -501,6 +752,22 @@ fun ComposerScreen(
                 }
             }
             FilterChip(
+                selected = autoRefresh,
+                onClick = { autoRefresh = !autoRefresh },
+                label = { Text(stringResource(R.string.composer_auto_preview)) },
+            )
+            TextButton(onClick = { simpleMode = (simpleMode + 1) % 3 }) {
+                Text(
+                    stringResource(
+                        listOf(
+                            R.string.composer_classic_mode,
+                            R.string.composer_piano_roll,
+                            R.string.composer_step_mode,
+                        )[simpleMode],
+                    ),
+                )
+            }
+            FilterChip(
                 selected = record,
                 onClick = { record = !record },
                 label = { Text(stringResource(R.string.composer_record)) },
@@ -550,7 +817,12 @@ fun ComposerScreen(
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_paste_block)) },
-                        enabled = clipboard?.fits(row, channel, project.instrumentCount) == true,
+                        enabled = clipboard?.fits(
+                            row,
+                            channel,
+                            project.instrumentCount,
+                            project.channelCount,
+                        ) == true,
                         onClick = {
                             clipboard?.let { block ->
                                 viewModel.edit { p ->
@@ -581,6 +853,11 @@ fun ComposerScreen(
                     }
                 }
             }
+            TextButton(
+                enabled = pattern.effect(row, channel) == NO_EFFECT ||
+                    pattern.effect(row, channel) in 0xc00..0xc40,
+                onClick = { showNoteVolume = true },
+            ) { Text("VOL") }
             TextButton(onClick = { openEffect(row, channel) }) { Text("FX") }
             TextButton(onClick = {
                 viewModel.edit { it.withNote(patternIndex, row, channel, HOLD_NOTE) }
@@ -593,17 +870,43 @@ fun ComposerScreen(
             }) { Text(stringResource(R.string.delete)) }
         }
 
-        TrackerGrid(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            pattern = pattern,
-            selectedRow = row,
-            selectedChannel = channel,
-            selection = selection,
-            playRow = playRow,
-            listState = listState,
-            onSelect = ::selectCell,
-            onEffect = ::openEffect,
-        )
+        if (simpleMode == 0) {
+            TrackerGrid(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                pattern = pattern,
+                selectedRow = row,
+                selectedChannel = channel,
+                selection = selection,
+                playRow = playRow,
+                listState = listState,
+                onSelect = ::selectCell,
+                onEffect = ::openEffect,
+            )
+
+        } else {
+            ComposerVisualGrid(
+                pattern = pattern,
+                channel = channel,
+                octave = octave,
+                steps = simpleMode == 2,
+                selectedRow = row,
+                onToggle = { r, c, pitch ->
+                    selectCell(r, c)
+                    val existing = pattern.note(r, c)
+                    viewModel.edit {
+                        it.withNote(
+                            patternIndex,
+                            r,
+                            c,
+                            if (existing == pitch) EMPTY_NOTE else pitch,
+                            sample,
+                        )
+                    }
+                    if (existing != pitch) viewModel.audition(sample - 1, pitch)
+                },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+        }
 
         Row(
             modifier = Modifier.height(30.dp).fillMaxWidth(),
@@ -611,12 +914,55 @@ fun ComposerScreen(
         ) {
             val pitch = pattern.note(row, channel)
             val selectedNote = trackerNoteName(pitch)
-            val cellInstrument = if (pitch >= 0) hex(pattern.sample(row, channel), 2) else ".."
+            val cellSample = pattern.sample(row, channel)
+            val cellInstrument = if (cellSample > 0) hex(cellSample, 2) else ".."
             Text(
                 "CH ${channel + 1} · ${hex(row, 2)} · $selectedNote $cellInstrument",
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.labelMedium,
             )
+            Box {
+                TextButton(
+                    enabled = heldKeys.isEmpty() && !state.busy,
+                    onClick = { chordMenu = true },
+                ) {
+                    Text(stringResource(R.string.composer_chords))
+                }
+                DropdownMenu(expanded = chordMenu, onDismissRequest = { chordMenu = false }) {
+                    val chords = when (scale) {
+                        2 -> listOf(Triple("Cm", 0, 3), Triple("Fm", 5, 3), Triple("Gm", 7, 3))
+                        3 -> listOf(Triple("G", 7, 4), Triple("C", 0, 4), Triple("D", 2, 4))
+                        else -> listOf(Triple("C", 0, 4), Triple("F", 5, 4), Triple("Am", 9, 3))
+                    }
+                    chords.forEach { (label, root, third) ->
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            onClick = {
+                                chordMenu = false
+                                val notes = listOf(root, root + third, root + 7)
+                                    .map { octave * 12 + it }
+                                notes.forEach(::enterNote)
+                                composerScope.launch {
+                                    kotlinx.coroutines.delay(350)
+                                    notes.forEach(::releaseNote)
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+            TextButton(onClick = { scale = (scale + 1) % 4 }) {
+                Text(
+                    stringResource(
+                        listOf(
+                            R.string.composer_scale_off,
+                            R.string.composer_scale_c_major,
+                            R.string.composer_scale_c_minor,
+                            R.string.composer_scale_g_major,
+                        )[scale],
+                    ),
+                )
+            }
             TextButton(onClick = { pianoVisible = !pianoVisible }) {
                 Text(stringResource(R.string.composer_piano))
             }
@@ -627,7 +973,10 @@ fun ComposerScreen(
         if (pianoVisible) {
             PianoKeyboard(
                 octave = octave,
+                scale = scale,
+                pressedNotes = heldKeys,
                 onNote = ::enterNote,
+                onRelease = ::releaseNote,
                 modifier = Modifier.fillMaxWidth().height(88.dp),
             )
         }
@@ -652,113 +1001,125 @@ private fun TrackerGrid(
     val colors = MaterialTheme.colorScheme
     val latestSelect by rememberUpdatedState(onSelect)
     val latestEffect by rememberUpdatedState(onEffect)
-    Column(modifier = modifier.clip(RoundedCornerShape(6.dp)).background(colors.surface)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().background(colors.surfaceContainerHigh),
-            verticalAlignment = Alignment.CenterVertically,
+    BoxWithConstraints(modifier = modifier.clip(RoundedCornerShape(6.dp))) {
+        val gridWidth = maxOf(maxWidth, 30.dp + 125.dp * pattern.channelCount)
+        val horizontal = rememberScrollState()
+        Column(
+            modifier = Modifier.horizontalScroll(horizontal).width(gridWidth)
+                .fillMaxHeight().background(colors.surface),
         ) {
-            Text("#", Modifier.width(30.dp), textAlign = TextAlign.Center, fontSize = 10.sp)
-            repeat(TRACK_CHANNELS) { channel ->
-                val color = if (channel == selectedChannel) colors.primary else colors.onSurface
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    TrackerText("${channel + 1} NOTE", color, Modifier.weight(1f), 10.sp)
-                    TrackerText("INS", color, Modifier.weight(1f), 10.sp)
-                    TrackerText("FX", color, Modifier.weight(1f), 10.sp)
+            Row(
+                modifier = Modifier.fillMaxWidth().background(colors.surfaceContainerHigh),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("#", Modifier.width(30.dp), textAlign = TextAlign.Center, fontSize = 10.sp)
+                repeat(pattern.channelCount) { channel ->
+                    val color = if (channel == selectedChannel) {
+                        colors.primary
+                    } else {
+                        colors.onSurface
+                    }
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        TrackerText("${channel + 1} NOTE", color, Modifier.weight(1f), 10.sp)
+                        TrackerText("INS", color, Modifier.weight(1f), 10.sp)
+                        TrackerText("FX", color, Modifier.weight(1f), 10.sp)
+                    }
                 }
             }
-        }
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.weight(1f).pointerInput(listState) {
-                // Hit-test the actual visible row, not enlarged overlapping touch targets.
-                fun target(x: Float, y: Float): Pair<Int, Int>? {
-                    val start = 30.dp.toPx()
-                    if (x < start || x >= size.width || y < 0 || y >= size.height) return null
-                    val item = listState.layoutInfo.visibleItemsInfo.firstOrNull {
-                        y >= it.offset && y < it.offset + it.size
-                    } ?: return null
-                    val channel = ((x - start) * TRACK_CHANNELS / (size.width - start))
-                        .toInt().coerceIn(0, TRACK_CHANNELS - 1)
-                    return item.index to channel
-                }
-                detectTapGestures(
-                    onTap = { point ->
-                        target(point.x, point.y)?.let { (r, c) -> latestSelect(r, c) }
-                    },
-                    onLongPress = { point ->
-                        target(point.x, point.y)?.let { (r, c) -> latestEffect(r, c) }
-                    },
-                )
-            },
-        ) {
-            items(TRACK_ROWS) { row ->
-                val background = when {
-                    row == playRow -> colors.primaryContainer.copy(alpha = 0.7f)
-                    row == selectedRow -> colors.secondaryContainer.copy(alpha = 0.5f)
-                    row % 4 == 0 -> colors.surfaceContainer
-                    else -> colors.surface
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(22.dp).background(background),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        hex(row, 2),
-                        modifier = Modifier.width(30.dp),
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        textAlign = TextAlign.Center,
-                        color = colors.onSurfaceVariant,
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).pointerInput(listState, pattern.channelCount) {
+                    // Hit-test the actual visible row, not enlarged overlapping touch targets.
+                    fun target(x: Float, y: Float): Pair<Int, Int>? {
+                        val start = 30.dp.toPx()
+                        if (x < start || x >= size.width || y < 0 || y >= size.height) return null
+                        val item = listState.layoutInfo.visibleItemsInfo.firstOrNull {
+                            y >= it.offset && y < it.offset + it.size
+                        } ?: return null
+                        val channel = ((x - start) * pattern.channelCount / (size.width - start))
+                            .toInt().coerceIn(0, pattern.channelCount - 1)
+                        return item.index to channel
+                    }
+                    detectTapGestures(
+                        onTap = { point ->
+                            target(point.x, point.y)?.let { (r, c) -> latestSelect(r, c) }
+                        },
+                        onLongPress = { point ->
+                            target(point.x, point.y)?.let { (r, c) -> latestEffect(r, c) }
+                        },
                     )
-                    repeat(TRACK_CHANNELS) { channel ->
-                        val note = pattern.note(row, channel)
-                        val instrument = if (note >= 0) {
-                            hex(pattern.sample(row, channel), 2)
-                        } else {
-                            ".."
-                        }
-                        val command = pattern.effect(row, channel)
-                        val effect = if (command == NO_EFFECT) "..." else hex(command, 3)
-                        val selected = row == selectedRow && channel == selectedChannel
-                        val inBlock = selection?.contains(row, channel) == true
-                        Row(
-                            modifier = Modifier.weight(1f).fillMaxHeight()
-                                .background(
-                                    when {
-                                        selected -> colors.primaryContainer
-                                        inBlock -> colors.secondaryContainer
-                                        else -> Color.Transparent
-                                    }
-                                )
-                                .border(
-                                    width = 1.dp,
-                                    color = if (selected || inBlock) {
-                                        colors.primary
-                                    } else {
-                                        Color.Transparent
+                },
+            ) {
+                items(TRACK_ROWS) { row ->
+                    val background = when {
+                        row == playRow -> colors.primaryContainer.copy(alpha = 0.7f)
+                        row == selectedRow -> colors.secondaryContainer.copy(alpha = 0.5f)
+                        row % 4 == 0 -> colors.surfaceContainer
+                        else -> colors.surface
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(22.dp).background(background),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            hex(row, 2),
+                            modifier = Modifier.width(30.dp),
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            textAlign = TextAlign.Center,
+                            color = colors.onSurfaceVariant,
+                        )
+                        repeat(pattern.channelCount) { channel ->
+                            val note = pattern.note(row, channel)
+                            val sample = pattern.sample(row, channel)
+                            val instrument = if (sample > 0) {
+                                hex(sample, 2)
+                            } else {
+                                ".."
+                            }
+                            val command = pattern.effect(row, channel)
+                            val effect = if (command == NO_EFFECT) "..." else hex(command, 3)
+                            val selected = row == selectedRow && channel == selectedChannel
+                            val inBlock = selection?.contains(row, channel) == true
+                            Row(
+                                modifier = Modifier.weight(1f).fillMaxHeight()
+                                    .background(
+                                        when {
+                                            selected -> colors.primaryContainer
+                                            inBlock -> colors.secondaryContainer
+                                            else -> Color.Transparent
+                                        }
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (selected || inBlock) {
+                                            colors.primary
+                                        } else {
+                                            Color.Transparent
+                                        },
+                                    )
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        onClick {
+                                            latestSelect(row, channel)
+                                            true
+                                        }
+                                        onLongClick {
+                                            latestEffect(row, channel)
+                                            true
+                                        }
                                     },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                TrackerText(
+                                    trackerNoteName(note),
+                                    colors.onSurface,
+                                    Modifier.weight(1f),
                                 )
-                                .semantics(mergeDescendants = true) {
-                                    role = Role.Button
-                                    onClick {
-                                        latestSelect(row, channel)
-                                        true
-                                    }
-                                    onLongClick {
-                                        latestEffect(row, channel)
-                                        true
-                                    }
-                                },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            TrackerText(
-                                trackerNoteName(note),
-                                colors.onSurface,
-                                Modifier.weight(1f),
-                            )
-                            TrackerText(instrument, colors.secondary, Modifier.weight(1f))
-                            TrackerText(effect, colors.tertiary, Modifier.weight(1f))
+                                TrackerText(instrument, colors.secondary, Modifier.weight(1f))
+                                TrackerText(effect, colors.tertiary, Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -788,12 +1149,70 @@ private fun TrackerText(
 @Composable
 private fun PianoKeyboard(
     octave: Int,
+    scale: Int,
+    pressedNotes: List<Int>,
     onNote: (Int) -> Unit,
+    onRelease: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val scalePitches = when (scale) {
+        1 -> setOf(0, 2, 4, 5, 7, 9, 11)
+        2 -> setOf(0, 2, 3, 5, 7, 8, 10)
+        3 -> setOf(0, 2, 4, 6, 7, 9, 11)
+        else -> emptySet()
+    }
     val whites = listOf(0, 2, 4, 5, 7, 9, 11)
     val blacks = listOf(0 to 1, 1 to 3, 3 to 6, 4 to 8, 5 to 10)
-    BoxWithConstraints(modifier) {
+    val latestPress by rememberUpdatedState(onNote)
+    val latestRelease by rememberUpdatedState(onRelease)
+    BoxWithConstraints(
+        modifier.pointerInput(octave) {
+            fun pitchAt(x: Float, y: Float): Int? {
+                if (x < 0f || y < 0f || x >= size.width || y >= size.height) return null
+                val keyWidth = size.width / 14f
+                if (y < size.height * 0.62f) {
+                    repeat(2) { group ->
+                        for ((position, semitone) in blacks) {
+                            val center = keyWidth * (group * 7 + position + 1)
+                            if (abs(center - x) <= keyWidth * 0.31f) {
+                                return octave * 12 + group * 12 + semitone
+                            }
+                        }
+                    }
+                }
+                val index = (x / keyWidth).toInt().coerceIn(0, 13)
+                return octave * 12 + index / 7 * 12 + whites[index % 7]
+            }
+            awaitEachGesture {
+                val touches = mutableMapOf<PointerId, Int>()
+                try {
+                    var anyPressed: Boolean
+                    do {
+                        val event = awaitPointerEvent()
+                        anyPressed = event.changes.any { it.pressed }
+                        val next = event.changes.mapNotNull { change ->
+                            if (change.pressed) {
+                                pitchAt(change.position.x, change.position.y)?.let {
+                                    change.id to it
+                                }
+                            } else {
+                                null
+                            }
+                        }.toMap()
+                        val before = touches.values.toSet()
+                        val after = next.values.toSet()
+                        (before - after).forEach(latestRelease)
+                        (after - before).forEach(latestPress)
+                        touches.clear()
+                        touches.putAll(next)
+                        event.changes.forEach { it.consume() }
+                    } while (anyPressed)
+                } finally {
+                    touches.values.toSet().forEach(latestRelease)
+                }
+            }
+        },
+    ) {
         val width = maxWidth / 14
         val blackWidth = width * 0.62f
         Row(Modifier.fillMaxSize()) {
@@ -804,6 +1223,9 @@ private fun PianoKeyboard(
                     black = false,
                     modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 1.dp),
                     onNote = onNote,
+                    onRelease = onRelease,
+                    pressed = pitch in pressedNotes,
+                    highlighted = pitch % 12 in scalePitches,
                 )
             }
         }
@@ -818,6 +1240,9 @@ private fun PianoKeyboard(
                         .width(blackWidth)
                         .fillMaxHeight(0.62f),
                     onNote = onNote,
+                    onRelease = onRelease,
+                    pressed = pitch in pressedNotes,
+                    highlighted = pitch % 12 in scalePitches,
                 )
             }
         }
@@ -829,13 +1254,18 @@ private fun PianoKey(
     pitch: Int,
     black: Boolean,
     modifier: Modifier,
-    onNote: (Int) -> Unit
+    onNote: (Int) -> Unit,
+    onRelease: (Int) -> Unit,
+    pressed: Boolean,
+    highlighted: Boolean
 ) {
     val latestOnNote by rememberUpdatedState(onNote)
-    var pressed by remember { mutableStateOf(false) }
+    val latestRelease by rememberUpdatedState(onRelease)
+    val scope = rememberCoroutineScope()
     val shape = RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp)
     val color = when {
         pressed -> MaterialTheme.colorScheme.primary
+        highlighted -> MaterialTheme.colorScheme.secondaryContainer
         black -> Color(0xff181818)
         else -> Color(0xfffaf7f2)
     }
@@ -849,26 +1279,24 @@ private fun PianoKey(
                 contentDescription = noteName(pitch)
                 onClick {
                     latestOnNote(pitch)
+                    scope.launch {
+                        kotlinx.coroutines.delay(250)
+                        latestRelease(pitch)
+                    }
                     true
                 }
-            }
-            .pointerInput(pitch) {
-                detectTapGestures(onPress = {
-                    pressed = true
-                    latestOnNote(pitch)
-                    try {
-                        tryAwaitRelease()
-                    } finally {
-                        pressed = false
-                    }
-                })
             },
         contentAlignment = Alignment.BottomCenter,
     ) {
         Text(
             noteName(pitch),
             modifier = Modifier.padding(bottom = 5.dp),
-            color = if (black || pressed) Color.White else Color.Black,
+            color = when {
+                pressed -> MaterialTheme.colorScheme.onPrimary
+                highlighted -> MaterialTheme.colorScheme.onSecondaryContainer
+                black -> Color.White
+                else -> Color.Black
+            },
             fontSize = if (black) 10.sp else 12.sp,
         )
     }
@@ -889,6 +1317,9 @@ private fun EffectDialog(initial: Int, onApply: (Int) -> Unit, onDismiss: () -> 
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf(
                         "C20" to R.string.composer_fx_volume,
+                        "800" to R.string.composer_pan_left,
+                        "880" to R.string.composer_pan_center,
+                        "8FF" to R.string.composer_pan_right,
                         "103" to R.string.composer_fx_slide_up,
                         "203" to R.string.composer_fx_slide_down,
                         "447" to R.string.composer_fx_vibrato,
@@ -947,11 +1378,28 @@ private fun ProjectSettings(
                     label = { Text(stringResource(R.string.composer_name)) },
                     singleLine = true,
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.composer_channels, project.channelCount),
+                        Modifier.weight(1f),
+                    )
+                    TextButton(
+                        enabled = project.channelCount > TRACK_CHANNELS &&
+                            project.canResizeChannels(project.channelCount - 1),
+                        onClick = { onEdit { it.resizeChannels(it.channelCount - 1) } },
+                    ) { Text("−") }
+                    TextButton(
+                        enabled = project.channelCount < MAX_TRACK_CHANNELS,
+                        onClick = { onEdit { it.resizeChannels(it.channelCount + 1) } },
+                    ) { Text("+") }
+                }
                 Text(stringResource(R.string.composer_bpm, project.bpm))
                 Slider(
                     value = project.bpm.toFloat(),
                     valueRange = 32f..255f,
-                    onValueChange = { bpm -> onEdit { it.copy(bpm = bpm.toInt()) } },
+                    onValueChange = { bpm ->
+                        onEdit { it.copy(bpm = bpm.toInt(), importedModule = false) }
+                    },
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.composer_sustain), Modifier.weight(1f))

@@ -1,0 +1,124 @@
+package com.lossydragon.modplayer.composer
+
+import kotlinx.serialization.json.Json
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class ModuleFormatsTest {
+    private fun ByteArray.u8(i: Int) = this[i].toInt() and 255
+
+    private fun ByteArray.le16(i: Int) = u8(i) or (u8(i + 1) shl 8)
+
+    private fun ByteArray.le32(i: Int) = le16(i) or (le16(i + 2) shl 16)
+
+    @Test
+    fun eightChannelModRoundTripsWithoutLosingCommandsOrSamples() {
+        val project = TrackerProject(bpm = 146).resizeChannels(8)
+            .withNote(0, 0, 7, 12, 4)
+            .editPattern(0) { it.withEffect(0, 7, 0xc20) }
+            .addPattern().withNote(1, 63, 5, 35, 3)
+        val original = ModExporter.encode(project)
+        assertEquals("8CHN", original.copyOfRange(1080, 1084).decodeToString())
+        val imported = ModImporter.decode(original)
+        assertEquals(8, imported.channelCount)
+        assertEquals(31, imported.instrumentCount)
+        assertEquals(146, imported.bpm)
+        assertEquals(0xc20, imported.patterns[0].effect(0, 7))
+        assertEquals(35, imported.patterns[1].note(63, 5))
+        assertArrayEquals(original, ModExporter.encode(imported))
+        val restored = Json.decodeFromString<TrackerProject>(Json.encodeToString(imported))
+        assertEquals(imported, restored)
+        assertFalse(imported.canResizeChannels(4))
+        assertTrue(TrackerProject().resizeChannels(32).canResizeChannels(4))
+    }
+
+    @Test
+    fun sampleOnlyAndInstrumentMemoryArePreserved() {
+        val bytes = ModExporter.encode(TrackerProject().copy(sustainEmptyRows = true))
+        bytes[1084 + 16 + 2] = 0x20
+        bytes[1084 + 32] = 1
+        bytes[1084 + 33] = 0xac.toByte()
+        val project = ModImporter.decode(bytes)
+        assertEquals(2, project.patterns[0].sample(1, 0))
+        assertEquals(EMPTY_NOTE, project.patterns[0].note(1, 0))
+        assertEquals(12, project.patterns[0].note(2, 0))
+        assertEquals(0, project.patterns[0].sample(2, 0))
+        assertArrayEquals(bytes, ModExporter.encode(project))
+        assertThrows(IllegalArgumentException::class.java) {
+            ModImporter.decode(bytes.copyOf(bytes.size - 1))
+        }
+    }
+
+    @Test
+    fun xmHasValidHeaderPatternAndDeltaEncodedSample() {
+        val bytes = XmExporter.encode(TrackerProject().withNote(0, 0, 0, 12, 1))
+        assertEquals("Extended Module: ", bytes.copyOfRange(0, 17).decodeToString())
+        assertEquals(0x104, bytes.le16(58))
+        assertEquals(276, bytes.le32(60))
+        assertEquals(4, bytes.le16(68))
+        assertEquals(1, bytes.le16(70))
+        assertEquals(9, bytes.le32(336))
+        assertEquals(64, bytes.le16(341))
+        assertEquals(49, bytes.u8(345))
+        assertEquals(1, bytes.u8(346))
+        val instrument = 345 + 64 * 4 * 5
+        assertEquals(263, bytes.le32(instrument))
+        assertEquals(4096, bytes.le32(instrument + 263))
+        val sample = ModExporter.instruments[0].data
+        val pcm = bytes.copyOfRange(instrument + 303, instrument + 303 + sample.size)
+        var previous = 0
+        for (i in pcm.indices) {
+            previous = (previous + pcm.u8(i)) and 255
+            assertEquals(sample.u8(i), previous)
+        }
+    }
+
+    @Test
+    fun screamAndImpulseHeadersPointAtRealSamplesAndPatterns() {
+        val project = TrackerProject().withNote(0, 0, 0, 12, 1)
+        val s3m = ScreamExporter.s3m(project)
+        assertEquals("SCRM", s3m.copyOfRange(44, 48).decodeToString())
+        val sample = s3m.le16(98) * 16
+        assertEquals(
+            "SCRS",
+            s3m.copyOfRange(sample + 76, sample + 80).decodeToString(),
+        )
+        val pattern = s3m.le16(98 + 8) * 16
+        assertEquals(0x40, s3m.u8(pattern + 3))
+        assertEquals(1, s3m.u8(pattern + 4))
+        val it = ScreamExporter.it(project)
+        assertEquals("IMPM", it.copyOfRange(0, 4).decodeToString())
+        val sample2 = it.le32(194)
+        assertEquals("IMPS", it.copyOfRange(sample2, sample2 + 4).decodeToString())
+        val pattern2 = it.le32(194 + 16)
+        assertEquals(64, it.le16(pattern2 + 2))
+        assertEquals(0x81, it.u8(pattern2 + 8))
+        assertEquals(60, it.u8(pattern2 + 10))
+        assertThrows(IllegalArgumentException::class.java) {
+            ScreamExporter.s3m(project.resizeChannels(17))
+        }
+    }
+
+    @Test
+    fun sampleLibraryAndMidiRunningStatus() {
+        SampleLibrary.names.indices.forEach { index ->
+            assertTrue(SampleLibrary.create(index).pcm.any { it.toInt() != 0 })
+        }
+        val sample = SampleAsset.fromPcm("Test", byteArrayOf(1, 2, 3, 4, 5, 6))
+            .copy(loopStart = 2, loopEnd = 6)
+        val reversed = sample.reverse()
+        assertEquals(0, reversed.loopStart)
+        assertEquals(4, reversed.loopEnd)
+        assertArrayEquals(byteArrayOf(6, 5, 4, 3, 2, 1), reversed.pcm)
+        val events = mutableListOf<Pair<Int, Boolean>>()
+        val parser = MidiNotes { note, pressed -> events.add(note to pressed) }
+        val message = byteArrayOf(0x90.toByte(), 60, 100, 64, 100, 60, 0, 64, 0)
+        parser.accept(message, 0, 2)
+        parser.accept(message, 2, message.size - 2)
+        assertEquals(listOf(12 to true, 16 to true, 12 to false, 16 to false), events)
+    }
+}

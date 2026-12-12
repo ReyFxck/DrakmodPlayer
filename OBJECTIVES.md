@@ -273,3 +273,38 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
 - CI da revisão anterior (#10) passou APK debug, kotlinter, testes e Android Lint.
   A revisão atual adiciona testes de blocos e ordem dos decoders; aguarda CI e
   validação no aparelho.
+
+### Expansão multiformato e composição avançada
+
+- Modelo editável de 4–32 canais, 128 patterns e até 31 instrumentos. A diminuição
+  de canais é recusada quando apagaria notas, instrumentos ou efeitos; a grade
+  rola horizontalmente. Projetos existentes continuam usando quatro canais.
+- Importador MOD de 31 slots e 4–32 canais, com notas, comandos, memória de
+  instrumento, ordem, loops, afinação e slots vazios. Importação do MOD atual
+  pelo menu Criar; mantém o arquivo original intacto. MOD de 15 slots,
+  períodos não padronizados e variantes exóticas são recusados explicitamente.
+- Exportadores iniciais XM 1.04, S3M PCM (até 16 canais) e IT PCM sample-based,
+  com as representações atuais do projeto. Comandos MOD incompatíveis com
+  S3M/IT são recusados; as semânticas de efeitos, panning e fontes de áudio
+  variam nos formatos. Não equivalem a editores XM/S3M/IT completos.
+- Exportação WAV estéreo PCM16/44,1 kHz por um contexto independente OpenMPT,
+  limitada a 10 minutos por renderização e sem interromper a reprodução ativa.
+- Piano multitoque de até 8 vozes, glissando, gravação de acordes em canais
+  consecutivos e destaque de escalas; MIDI 1.0 por dispositivo conectado ao
+  Android, com faixa atual de três oitavas. Requer teste de latência no aparelho.
+- Piano roll de uma oitava e sequenciador de passos compartilham a mesma
+  grade de patterns. Guia rápido e sugestões de acordes por escala. Controle visual de volume Cxx, presets de panorama e
+  visualização de canais ao vivo reutilizando osciloscópios/solo/mute do player.
+- Biblioteca original de oito samples sintetizados, inversão da onda e
+  captura de 3 segundos pelo microfone mediante permissão explícita.
+- Prévia automática opcional com debounce e recarga na posição atual:
+  ainda pode causar interrupção breve no áudio; edição sem recarregar
+  o decoder continua pendente.
+- Testes unitários adicionados para MOD round-trip, canais, cabeçalhos,
+  delta PCM XM, S3M/IT, samples e MIDI. Modelos independentes dos layouts
+  básicos foram aceitos pelo libopenmpt desktop; a CI desta revisão e o
+  aparelho devem validar a implementação Kotlin/JNI efetiva.
+- Ainda a desenvolver: importação XM/S3M/IT sem perdas, modelos de instrumentos
+  com envelopes, samples de 16 bits, outros efeitos específicos, suporte AHX/HVL
+  por decoder próprio, controle de volume/pan de canal sem recarga, tutorial
+  interativo completo, otimização e testes de Android/compatibilidade.

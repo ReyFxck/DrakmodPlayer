@@ -101,6 +101,7 @@ object Player {
     external fun mute(chn: Int, status: Int): Int
     external fun playAudio(): Int
     external fun releaseModule(): Int
+    external fun renderWavFd(inputFd: Int, outputFd: Int): Boolean
     external fun seek(time: Int, precise: Boolean): Int
     external fun setBackend(backend: Int)
     external fun setLoopMode(loop: Boolean)

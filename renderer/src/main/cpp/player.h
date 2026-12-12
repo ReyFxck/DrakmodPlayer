@@ -28,6 +28,7 @@ void xmp_freeContext(JNIEnv* env);
 
 // libopenmpt
 
+jboolean openmpt_renderWavFd(jint inputFd, jint outputFd);
 jboolean openmpt_init(JNIEnv* env, jint rate, jint ms, jint mode, jint channels, jint api, jint flags);
 jboolean openmpt_setSequence(JNIEnv* env, jint seq);
 jboolean openmpt_testFd(JNIEnv* env, jint fd, jobject modInfo);

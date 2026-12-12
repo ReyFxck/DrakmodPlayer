@@ -150,16 +150,20 @@ class PlayerViewModel(
         files: ImmutableList<ModuleEntity>,
         startAt: Int,
         isShuffle: Boolean,
-        repeatMode: Int = state.value.repeatMode
+        repeatMode: Int = state.value.repeatMode,
+        startPositionMs: Long = 0L
     ) {
         if (files.isEmpty()) return
         player.loadQueue(
             files.toList(),
             startAt.coerceIn(0, files.lastIndex),
             isShuffle,
-            repeatMode
+            repeatMode,
+            startPositionMs,
         )
     }
+
+    val currentPositionMs: Long get() = player.currentPosition
 
     fun togglePlayPause() =
         if (state.value.status == PlaybackStatus.PLAYING) player.pause() else player.play()

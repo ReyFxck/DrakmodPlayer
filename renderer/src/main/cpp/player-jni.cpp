@@ -145,6 +145,12 @@ METHOD(jboolean, testModuleFdForBackend)(JNIEnv* env, jobject, jint fd, jobject 
   });
 }
 
+METHOD(jboolean, renderWavFd)(JNIEnv*, jobject, jint inputFd, jint outputFd) {
+  return guarded("renderWavFd", JNI_FALSE, [&]() -> jboolean {
+    return openmpt_renderWavFd(inputFd, outputFd);
+  });
+}
+
 METHOD(jint, startPlayer)(JNIEnv* env, jobject, jint rate, jint format) {
   return dispatch(env, "startPlayer", -1, openmpt_startPlayer, xmp_startPlayer, rate, format);
 }

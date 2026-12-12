@@ -1,16 +1,22 @@
 package com.lossydragon.modplayer.composer
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioRecord
 import android.media.AudioTrack
+import android.media.MediaRecorder
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.AtomicFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lossydragon.modplayer.db.entity.ModuleEntity
+import com.lossydragon.renderer.Player
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -42,8 +48,16 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
     private val undo = ArrayDeque<TrackerProject>()
     private val redo = ArrayDeque<TrackerProject>()
     private var auditionJob: Job? = null
+    private val pianoVoices = LinkedHashMap<Int, Job>()
     private var previewProject: TrackerProject? = null
     private var lastPreviewRequest = -1_000L
+
+    @Volatile
+    private var recordingCancelled = false
+
+    fun cancelRecording() {
+        recordingCancelled = true
+    }
 
     private val mutableState = MutableStateFlow(ComposerState())
     val state: StateFlow<ComposerState> = mutableState
@@ -119,6 +133,29 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
 
     fun stopAudition() {
         auditionJob?.cancel()
+        pianoVoices.values.forEach { it.cancel() }
+        pianoVoices.clear()
+    }
+
+    fun releaseKey(note: Int) {
+        val voice = pianoVoices.remove(note) ?: return
+        // A tap can finish before AudioTrack has started; allow a short audible tail.
+        viewModelScope.launch {
+            delay(120)
+            voice.cancel()
+        }
+    }
+
+    fun pressKey(instrument: Int, note: Int) {
+        pianoVoices.remove(note)?.cancel()
+        if (pianoVoices.size >= 8) {
+            pianoVoices.remove(pianoVoices.keys.first())?.cancel()
+        }
+        val project = state.value.project
+        if (instrument !in 0 until project.instrumentCount || project.instrumentMuted(instrument)) {
+            return
+        }
+        pianoVoices[note] = playVoice(project, instrument, note, 4_000)
     }
 
     fun audition(channel: Int, note: Int, durationMillis: Int = 250) {
@@ -126,39 +163,104 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
         if (channel !in 0 until project.instrumentCount) return
         stopAudition()
         if (project.instrumentMuted(channel)) return
-        auditionJob = viewModelScope.launch(Dispatchers.IO) {
+        auditionJob = playVoice(project, channel, note, durationMillis)
+    }
+
+    private fun playVoice(
+        project: TrackerProject,
+        channel: Int,
+        note: Int,
+        durationMillis: Int
+    ): Job = viewModelScope.launch(Dispatchers.IO) {
+        try {
+            val pcm = ModExporter.audition(project, channel, note, durationMillis)
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(22_050)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(pcm.size * 2)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
             try {
-                val pcm = ModExporter.audition(project, channel, note, durationMillis)
-                val track = AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build()
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setSampleRate(22_050)
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .build()
-                    )
-                    .setBufferSizeInBytes(pcm.size * 2)
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .build()
-                try {
-                    track.write(pcm, 0, pcm.size)
-                    track.play()
-                    delay(pcm.size * 1000L / 22_050 + 10)
-                } finally {
-                    track.release()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) { message(e.message ?: "Note preview failed") }
+                track.write(pcm, 0, pcm.size)
+                track.play()
+                delay(pcm.size * 1000L / 22_050 + 10)
+            } finally {
+                track.release()
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            withContext(Dispatchers.Main) { message(e.message ?: "Note preview failed") }
         }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    fun recordSample(name: String, onReady: (Int) -> Unit) = operation {
+        require(
+            context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+        ) { "Microphone permission denied" }
+        val old = state.value.project
+        require(old.instrumentCount < MAX_INSTRUMENTS)
+        stopAudition()
+        recordingCancelled = false
+        val sample = withContext(Dispatchers.IO) {
+            val rate = 22050
+            val frames = ShortArray(rate * 3)
+            val min = AudioRecord.getMinBufferSize(
+                rate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+            )
+            require(min > 0) { "Microphone is unavailable" }
+            val recorder = AudioRecord(
+                MediaRecorder.AudioSource.MIC,
+                rate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                maxOf(min, 4096),
+            )
+            try {
+                require(recorder.state == AudioRecord.STATE_INITIALIZED)
+                recorder.startRecording()
+                var count = 0
+                while (count < frames.size) {
+                    require(!recordingCancelled) { "Recording cancelled" }
+                    val read = recorder.read(frames, count, minOf(1024, frames.size - count))
+                    require(read > 0) { "Microphone read failed" }
+                    count += read
+                }
+            } finally {
+                if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
+                recorder.release()
+            }
+            val count = (frames.size * MOD_SAMPLE_RATE.toLong() / rate).toInt() and -2
+            val pcm = ByteArray(count) { i ->
+                val start = i * rate / MOD_SAMPLE_RATE
+                val end = (i + 1) * rate / MOD_SAMPLE_RATE
+                var sum = 0
+                for (j in start until end) sum += frames[j]
+                (sum / (end - start) / 256).coerceIn(-128, 127).toByte()
+            }
+            SampleAsset.fromPcm(name, pcm)
+        }
+        if (recordingCancelled) return@operation
+        undo.addLast(old)
+        if (undo.size > 40) undo.removeFirst()
+        redo.clear()
+        publish(old.addSample(sample))
+        onReady(old.instrumentCount)
     }
 
     fun importSample(uri: Uri, replaceIndex: Int?, onReady: (Int) -> Unit) = operation {
@@ -213,6 +315,17 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
         operation { preparePreview(project, onReady) }
     }
 
+    fun previewMatches(project: TrackerProject): Boolean = previewProject == project
+
+    fun invalidatePreview() {
+        previewProject = null
+    }
+
+    fun refreshPreview(onReady: (ModuleEntity, Boolean) -> Unit) = operation {
+        val project = state.value.project
+        if (!previewMatches(project)) preparePreview(project, onReady)
+    }
+
     private suspend fun preparePreview(
         project: TrackerProject,
         onReady: (ModuleEntity, Boolean) -> Unit
@@ -248,6 +361,67 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
             stream.use { it.write(bytes) }
         }
         message(success)
+    }
+
+    fun exportWav(uri: Uri, success: String) = operation {
+        val project = state.value.project
+        withContext(Dispatchers.IO) {
+            val input = File.createTempFile("composer-", ".mod", context.cacheDir)
+            val output = File.createTempFile("composer-", ".wav", context.cacheDir)
+            try {
+                input.writeBytes(ModExporter.encode(project))
+                ParcelFileDescriptor.open(input, ParcelFileDescriptor.MODE_READ_ONLY).use { src ->
+                    ParcelFileDescriptor.open(
+                        output,
+                        ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_TRUNCATE,
+                    ).use { dst ->
+                        require(Player.renderWavFd(src.detachFd(), dst.detachFd())) {
+                            "WAV render failed or duration exceeds 10 minutes"
+                        }
+                    }
+                }
+                val stream = context.contentResolver.openOutputStream(uri, "wt")
+                    ?: error("Could not open destination")
+                stream.use { dest -> output.inputStream().use { it.copyTo(dest) } }
+            } finally {
+                input.delete()
+                output.delete()
+            }
+        }
+        message(success)
+    }
+
+    fun exportXm(uri: Uri, success: String) = exportModule(uri, success, XmExporter::encode)
+
+    fun exportS3m(uri: Uri, success: String) = exportModule(uri, success, ScreamExporter::s3m)
+
+    fun exportIt(uri: Uri, success: String) = exportModule(uri, success, ScreamExporter::it)
+
+    private fun exportModule(
+        uri: Uri,
+        success: String,
+        encode: (TrackerProject) -> ByteArray
+    ) = operation {
+        val project = state.value.project
+        withContext(Dispatchers.IO) {
+            val bytes = encode(project)
+            val stream = context.contentResolver.openOutputStream(uri, "wt")
+                ?: error("Could not open destination")
+            stream.use { it.write(bytes) }
+        }
+        message(success)
+    }
+
+    fun importMod(uri: Uri) = operation {
+        val imported = withContext(Dispatchers.IO) {
+            val stream = context.contentResolver.openInputStream(uri)
+                ?: error("Could not open module")
+            stream.use { ModImporter.decode(readBounded(it)) }
+        }
+        undo.addLast(state.value.project)
+        if (undo.size > 40) undo.removeFirst()
+        redo.clear()
+        publish(imported)
     }
 
     fun importProject(uri: Uri) = operation {

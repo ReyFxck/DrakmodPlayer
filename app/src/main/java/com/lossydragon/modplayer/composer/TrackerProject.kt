@@ -8,7 +8,8 @@ const val HOLD_NOTE = -2
 const val EMPTY_NOTE = -1
 const val NO_EFFECT = -1
 const val NOTE_COUNT = 36
-const val MAX_PATTERNS = 16
+const val MAX_PATTERNS = 128
+const val MAX_TRACK_CHANNELS = 32
 
 /** Inclusive rectangular selection in a 64-row, four-channel MOD pattern. */
 data class TrackerRange(
@@ -20,8 +21,8 @@ data class TrackerRange(
     init {
         require(firstRow in 0 until TRACK_ROWS && lastRow in firstRow until TRACK_ROWS)
         require(
-            firstChannel in 0 until TRACK_CHANNELS &&
-                lastChannel in firstChannel until TRACK_CHANNELS
+            firstChannel in 0 until MAX_TRACK_CHANNELS &&
+                lastChannel in firstChannel until MAX_TRACK_CHANNELS
         )
     }
 
@@ -46,35 +47,48 @@ data class TrackerBlock(
     val samples: List<Int>,
     val effects: List<Int>
 ) {
-    fun fits(row: Int, channel: Int, instrumentCount: Int): Boolean =
+    fun fits(
+        row: Int,
+        channel: Int,
+        instrumentCount: Int,
+        channelCount: Int = TRACK_CHANNELS
+    ): Boolean =
         row >= 0 && channel >= 0 && row + rows <= TRACK_ROWS &&
-            channel + channels <= TRACK_CHANNELS && samples.all { it <= instrumentCount }
+            channel + channels <= channelCount && samples.all { it <= instrumentCount }
 }
 
 @Serializable
 data class TrackerPattern(
     val notes: List<Int> = List(TRACK_ROWS * TRACK_CHANNELS) { EMPTY_NOTE },
     val samples: List<Int> = List(TRACK_ROWS * TRACK_CHANNELS) { 0 },
-    val effects: List<Int> = List(TRACK_ROWS * TRACK_CHANNELS) { NO_EFFECT }
+    val effects: List<Int> = List(TRACK_ROWS * TRACK_CHANNELS) { NO_EFFECT },
+    val channelCount: Int = TRACK_CHANNELS,
+    val useChannelDefaults: Boolean = true
 ) {
     init {
-        require(notes.size == TRACK_ROWS * TRACK_CHANNELS)
+        require(channelCount in TRACK_CHANNELS..MAX_TRACK_CHANNELS)
+        require(notes.size == TRACK_ROWS * channelCount)
         require(notes.all { it in HOLD_NOTE until NOTE_COUNT })
         require(samples.size == notes.size && samples.all { it in 0..MAX_INSTRUMENTS })
         require(effects.size == notes.size && effects.all { it in NO_EFFECT..0xfff })
     }
 
-    fun note(row: Int, channel: Int): Int = notes[row * TRACK_CHANNELS + channel]
+    fun note(row: Int, channel: Int): Int = notes[row * channelCount + channel]
 
     fun sample(row: Int, channel: Int): Int =
-        samples[row * TRACK_CHANNELS + channel].takeIf { it > 0 } ?: channel + 1
+        samples[row * channelCount + channel].takeIf { it > 0 }
+            ?: if (useChannelDefaults && note(row, channel) >= 0) {
+                channel % TRACK_CHANNELS + 1
+            } else {
+                0
+            }
 
-    fun effect(row: Int, channel: Int): Int = effects[row * TRACK_CHANNELS + channel]
+    fun effect(row: Int, channel: Int): Int = effects[row * channelCount + channel]
 
     fun withNote(row: Int, channel: Int, note: Int, sample: Int = 0): TrackerPattern {
-        require(row in 0 until TRACK_ROWS && channel in 0 until TRACK_CHANNELS)
+        require(row in 0 until TRACK_ROWS && channel in 0 until channelCount)
         require(note in HOLD_NOTE until NOTE_COUNT && sample in 0..MAX_INSTRUMENTS)
-        val index = row * TRACK_CHANNELS + channel
+        val index = row * channelCount + channel
         return copy(
             notes = notes.toMutableList().apply { set(index, note) },
             samples = samples.toMutableList().apply { set(index, if (note >= 0) sample else 0) },
@@ -82,8 +96,8 @@ data class TrackerPattern(
     }
 
     fun withEffect(row: Int, channel: Int, effect: Int): TrackerPattern {
-        require(row in 0 until TRACK_ROWS && channel in 0 until TRACK_CHANNELS)
-        val index = row * TRACK_CHANNELS + channel
+        require(row in 0 until TRACK_ROWS && channel in 0 until channelCount)
+        val index = row * channelCount + channel
         require(effect in NO_EFFECT..0xfff)
         return copy(effects = effects.toMutableList().apply { set(index, effect) })
     }
@@ -92,9 +106,10 @@ data class TrackerPattern(
         withNote(row, channel, EMPTY_NOTE).withEffect(row, channel, NO_EFFECT)
 
     fun copyBlock(range: TrackerRange): TrackerBlock {
+        require(range.lastChannel < channelCount)
         val indices = (range.firstRow..range.lastRow).flatMap { row ->
             (range.firstChannel..range.lastChannel).map { channel ->
-                row * TRACK_CHANNELS + channel
+                row * channelCount + channel
             }
         }
         return TrackerBlock(
@@ -103,7 +118,7 @@ data class TrackerPattern(
             notes = indices.map { notes[it] },
             // Resolve implicit source-channel instruments before moving to another channel.
             samples = indices.map {
-                if (notes[it] >= 0) sample(it / TRACK_CHANNELS, it % TRACK_CHANNELS) else 0
+                sample(it / channelCount, it % channelCount)
             },
             effects = indices.map { effects[it] },
         )
@@ -115,14 +130,14 @@ data class TrackerPattern(
         block: TrackerBlock,
         instrumentCount: Int
     ): TrackerPattern {
-        require(block.fits(row, channel, instrumentCount))
+        require(block.fits(row, channel, instrumentCount, channelCount))
         val newNotes = notes.toMutableList()
         val newSamples = samples.toMutableList()
         val newEffects = effects.toMutableList()
         repeat(block.rows) { r ->
             repeat(block.channels) { c ->
                 val source = r * block.channels + c
-                val target = (row + r) * TRACK_CHANNELS + channel + c
+                val target = (row + r) * channelCount + channel + c
                 newNotes[target] = block.notes[source]
                 newSamples[target] = block.samples[source]
                 newEffects[target] = block.effects[source]
@@ -133,13 +148,13 @@ data class TrackerPattern(
 
     fun clearBlock(range: TrackerRange): TrackerPattern = copy(
         notes = notes.mapIndexed { index, note ->
-            if (range.contains(index / TRACK_CHANNELS, index % TRACK_CHANNELS)) EMPTY_NOTE else note
+            if (range.contains(index / channelCount, index % channelCount)) EMPTY_NOTE else note
         },
         samples = samples.mapIndexed { index, sample ->
-            if (range.contains(index / TRACK_CHANNELS, index % TRACK_CHANNELS)) 0 else sample
+            if (range.contains(index / channelCount, index % channelCount)) 0 else sample
         },
         effects = effects.mapIndexed { index, effect ->
-            if (range.contains(index / TRACK_CHANNELS, index % TRACK_CHANNELS)) {
+            if (range.contains(index / channelCount, index % channelCount)) {
                 NO_EFFECT
             } else {
                 effect
@@ -149,15 +164,41 @@ data class TrackerPattern(
 
     fun canTranspose(range: TrackerRange, semitones: Int): Boolean =
         notes.withIndex().all { (index, note) ->
-            note < 0 || !range.contains(index / TRACK_CHANNELS, index % TRACK_CHANNELS) ||
+            note < 0 || !range.contains(index / channelCount, index % channelCount) ||
                 note + semitones in 0 until NOTE_COUNT
         }
+
+    fun canResizeChannels(count: Int): Boolean =
+        count in TRACK_CHANNELS..MAX_TRACK_CHANNELS &&
+            (count >= channelCount || (0 until TRACK_ROWS).all { row ->
+                (count until channelCount).all { channel ->
+                    note(row, channel) == EMPTY_NOTE && sample(row, channel) == 0 &&
+                        effect(row, channel) == NO_EFFECT
+                }
+            })
+
+    fun resizeChannels(count: Int): TrackerPattern {
+        require(canResizeChannels(count)) { "Removing channels would lose notes or effects" }
+        val size = TRACK_ROWS * count
+        return copy(
+            notes = List(size) { i ->
+                if (i % count < channelCount) note(i / count, i % count) else EMPTY_NOTE
+            },
+            samples = List(size) { i ->
+                if (i % count < channelCount) samples[i / count * channelCount + i % count] else 0
+            },
+            effects = List(size) { i ->
+                if (i % count < channelCount) effect(i / count, i % count) else NO_EFFECT
+            },
+            channelCount = count,
+        )
+    }
 
     fun transpose(range: TrackerRange, semitones: Int): TrackerPattern {
         require(canTranspose(range, semitones))
         return copy(
             notes = notes.mapIndexed { index, note ->
-                if (note >= 0 && range.contains(index / TRACK_CHANNELS, index % TRACK_CHANNELS)) {
+                if (note >= 0 && range.contains(index / channelCount, index % channelCount)) {
                     note + semitones
                 } else {
                     note
@@ -177,7 +218,10 @@ data class TrackerProject(
     val muted: List<Boolean> = List(TRACK_CHANNELS) { false },
     val loop: Boolean = true,
     val sustainEmptyRows: Boolean = false,
-    val customSamples: List<SampleAsset> = emptyList()
+    val customSamples: List<SampleAsset> = emptyList(),
+    val factoryInstruments: Boolean = true,
+    val importedModule: Boolean = false,
+    val restartPosition: Int = 0x7f
 ) {
     init {
         require(name.length <= 80)
@@ -186,17 +230,26 @@ data class TrackerProject(
         require(order.size in 1..128 && order.all { it in patterns.indices })
         require(volumes.size == TRACK_CHANNELS && volumes.all { it in 0..64 })
         require(muted.size == TRACK_CHANNELS)
-        require(customSamples.size <= MAX_INSTRUMENTS - TRACK_CHANNELS)
+        require(instrumentCount in 1..MAX_INSTRUMENTS)
+        require(patterns.all { it.channelCount == channelCount })
+        require(restartPosition in 0..255)
         require(patterns.all { pattern -> pattern.samples.all { it <= instrumentCount } })
     }
 
-    val instrumentCount: Int get() = TRACK_CHANNELS + customSamples.size
+    val factoryCount: Int get() = if (factoryInstruments) TRACK_CHANNELS else 0
+    val instrumentCount: Int get() = factoryCount + customSamples.size
+    val channelCount: Int get() = patterns.first().channelCount
+
+    fun resizeChannels(count: Int): TrackerProject =
+        copy(patterns = patterns.map { it.resizeChannels(count) })
+
+    fun canResizeChannels(count: Int): Boolean = patterns.all { it.canResizeChannels(count) }
 
     fun instrumentVolume(index: Int): Int =
-        if (index < TRACK_CHANNELS) volumes[index] else customSamples[index - TRACK_CHANNELS].volume
+        if (index < factoryCount) volumes[index] else customSamples[index - factoryCount].volume
 
     fun instrumentMuted(index: Int): Boolean =
-        if (index < TRACK_CHANNELS) muted[index] else customSamples[index - TRACK_CHANNELS].muted
+        if (index < factoryCount) muted[index] else customSamples[index - factoryCount].muted
 
     fun addSample(sample: SampleAsset): TrackerProject {
         require(instrumentCount < MAX_INSTRUMENTS) { "All 31 instrument slots are in use" }
@@ -204,22 +257,22 @@ data class TrackerProject(
     }
 
     fun editSample(index: Int, transform: (SampleAsset) -> SampleAsset): TrackerProject {
-        require(index in TRACK_CHANNELS until instrumentCount)
+        require(index in factoryCount until instrumentCount)
         return copy(
             customSamples = customSamples.toMutableList().apply {
-                set(index - TRACK_CHANNELS, transform(get(index - TRACK_CHANNELS)))
+                set(index - factoryCount, transform(get(index - factoryCount)))
             }
         )
     }
 
     fun canRemoveSample(index: Int): Boolean =
-        index in TRACK_CHANNELS until instrumentCount &&
+        index in factoryCount until instrumentCount && instrumentCount > 1 &&
             patterns.none { pattern -> pattern.samples.any { it == index + 1 } }
 
     fun removeSample(index: Int): TrackerProject {
         if (!canRemoveSample(index)) return this
         return copy(
-            customSamples = customSamples.filterIndexed { i, _ -> i != index - TRACK_CHANNELS },
+            customSamples = customSamples.filterIndexed { i, _ -> i != index - factoryCount },
             patterns = patterns.map { pattern ->
                 pattern.copy(samples = pattern.samples.map { if (it > index + 1) it - 1 else it })
             },
@@ -246,7 +299,9 @@ data class TrackerProject(
 
     fun addPattern(): TrackerProject {
         if (patterns.size >= MAX_PATTERNS || order.size >= 128) return this
-        return copy(patterns = patterns + TrackerPattern(), order = order + patterns.size)
+        val blank = TrackerPattern().resizeChannels(channelCount)
+            .copy(useChannelDefaults = factoryInstruments)
+        return copy(patterns = patterns + blank, order = order + patterns.size)
     }
 
     fun duplicatePattern(index: Int): TrackerProject {
@@ -274,14 +329,14 @@ data class TrackerProject(
     }
 
     fun withVolume(channel: Int, volume: Int): TrackerProject =
-        if (channel < TRACK_CHANNELS) {
+        if (channel < factoryCount) {
             copy(volumes = volumes.toMutableList().apply { set(channel, volume) })
         } else {
             editSample(channel) { it.copy(volume = volume) }
         }
 
     fun toggleMute(channel: Int): TrackerProject =
-        if (channel < TRACK_CHANNELS) {
+        if (channel < factoryCount) {
             copy(muted = muted.toMutableList().apply { set(channel, !get(channel)) })
         } else {
             editSample(channel) { it.copy(muted = !it.muted) }

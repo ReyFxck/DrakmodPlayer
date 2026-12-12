@@ -9,10 +9,9 @@ import kotlin.random.Random
 
 /** Classic 31-sample, four-channel ProTracker MOD; generated or user-imported samples. */
 object ModExporter {
-    private const val PATTERN_BYTES = 1024
 
     // Three original Amiga period octaves, with C3 corresponding to 428.
-    private val periods = intArrayOf(
+    internal val periods = intArrayOf(
         856, 808, 762, 720, 678, 640, 604, 570, 538, 508, 480, 453,
         428, 404, 381, 360, 339, 320, 302, 285, 269, 254, 240, 226,
         214, 202, 190, 180, 170, 160, 151, 143, 135, 127, 120, 113,
@@ -57,11 +56,11 @@ object ModExporter {
     }
 
     internal fun allInstruments(project: TrackerProject): List<Instrument> =
-        instruments + project.customSamples.map { sample ->
+        instruments.take(project.factoryCount) + project.customSamples.map { sample ->
             Instrument(
                 name = sample.name,
-                data = sample.pcm,
-                loop = sample.loopEnabled,
+                data = if (sample.emptySlot) ByteArray(0) else sample.pcm,
+                loop = sample.loopEnabled && !sample.emptySlot,
                 loopStart = sample.loopStart,
                 loopEnd = sample.loopEnd,
                 finetune = sample.finetune,
@@ -73,8 +72,10 @@ object ModExporter {
 
     fun encode(project: TrackerProject): ByteArray {
         val instruments = allInstruments(project)
+        val channels = project.channelCount
         val out = ByteArrayOutputStream(
-            1084 + project.patterns.size * PATTERN_BYTES + instruments.sumOf { it.data.size }
+            1084 + project.patterns.size * TRACK_ROWS * channels * 4 +
+                instruments.sumOf { it.data.size }
         )
         out.fixedText(project.name, 20)
         repeat(31) { index ->
@@ -93,39 +94,46 @@ object ModExporter {
             out.word(if (sample?.loop == true) (sample.loopEnd - sample.loopStart) / 2 else 1)
         }
         out.write(project.order.size)
-        out.write(0x7f)
+        out.write(project.restartPosition)
         repeat(128) { out.write(project.order.getOrElse(it) { 0 }) }
-        out.fixedText("M.K.", 4)
+        out.fixedText(
+            when (channels) {
+                4 -> "M.K."
+                in 5..9 -> "${channels}CHN"
+                else -> "${channels}CH"
+            },
+            4,
+        )
 
         // Only patterns referenced by the order table are part of a MOD file.
         val lastPattern = project.order.max()
         for (patternIndex in 0..lastPattern) {
             val pattern = project.patterns[patternIndex]
             // Preserve authored effects. Insert the initial tempo only in a free FX slot.
-            val explicitTempo = (0 until TRACK_CHANNELS).any {
+            val explicitTempo = (0 until channels).any {
                 pattern.effect(0, it) in 0xf20..0xfff
             }
-            val tempoChannel = if (!explicitTempo) {
-                (0 until TRACK_CHANNELS).firstOrNull { pattern.effect(0, it) == NO_EFFECT }
+            val tempoChannel = if (!explicitTempo && !project.importedModule) {
+                (0 until channels).firstOrNull { pattern.effect(0, it) == NO_EFFECT }
             } else {
                 null
             }
             require(
-                tempoChannel != null || explicitTempo ||
+                project.importedModule || tempoChannel != null || explicitTempo ||
                     project.bpm == 125 || patternIndex != project.order.first()
             ) { "Initial BPM needs a free FX slot on the first row or an explicit Fxx tempo" }
-            val activeSamples = IntArray(TRACK_CHANNELS) { it + 1 }
+            val activeSamples = IntArray(channels) { it % TRACK_CHANNELS + 1 }
             for (row in 0 until TRACK_ROWS) {
-                for (channel in 0 until TRACK_CHANNELS) {
+                for (channel in 0 until channels) {
                     val note = pattern.note(row, channel)
-                    val sample = if (note >= 0) pattern.sample(row, channel) else 0
+                    val sample = pattern.sample(row, channel)
                     if (sample > 0) activeSamples[channel] = sample
                     val period = if (note >= 0) periods[note] else 0
                     val tempo = row == 0 && channel == tempoChannel
                     out.write((sample and 0xf0) or (period shr 8))
                     out.write(period and 0xff)
                     val cut = !project.sustainEmptyRows && note == EMPTY_NOTE &&
-                        instruments[activeSamples[channel] - 1].loop
+                        instruments.getOrNull(activeSamples[channel] - 1)?.loop == true
                     val command = pattern.effect(row, channel)
                     val effect = when {
                         tempo -> 0x0f
@@ -135,7 +143,8 @@ object ModExporter {
                     }
                     val parameter = when {
                         tempo -> project.bpm
-                        effect == 0x0c && project.instrumentMuted(activeSamples[channel] - 1) -> 0
+                        effect == 0x0c && activeSamples[channel] <= project.instrumentCount &&
+                            project.instrumentMuted(activeSamples[channel] - 1) -> 0
                         command != NO_EFFECT -> command and 0xff
                         else -> 0
                     }
