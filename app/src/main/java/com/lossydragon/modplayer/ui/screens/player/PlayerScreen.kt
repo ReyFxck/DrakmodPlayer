@@ -426,7 +426,11 @@ private fun PlayerScreenContent(
                             val playing = state.status == PlaybackStatus.PLAYING
                             IconButton(onClick = { onAction(PlayerAction.OnPlayPause) }) {
                                 Icon(
-                                    imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    imageVector = if (playing) {
+                                        Icons.Default.Pause
+                                    } else {
+                                        Icons.Default.PlayArrow
+                                    },
                                     contentDescription = stringResource(
                                         if (playing) R.string.desc_pause else R.string.play
                                     ),
