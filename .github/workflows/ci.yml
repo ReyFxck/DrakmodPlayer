@@ -50,14 +50,21 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
+      - name: Assemble debug APK
+        run: ./gradlew :app:assembleDebug --build-cache
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: drakmod-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
       - name: Kotlin style (kotlinter)
         run: ./gradlew :app:lintKotlin --build-cache
 
       - name: Unit tests
         run: ./gradlew :app:testDebugUnitTest --build-cache
-
-      - name: Assemble debug APK
-        run: ./gradlew :app:assembleDebug --build-cache
 
       - name: Android Lint
         run: ./gradlew :app:lintDebug --build-cache
