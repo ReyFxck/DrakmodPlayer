@@ -50,6 +50,13 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
+      - name: Test AHX/HVL structural validator
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror \
+            renderer/src/main/cpp/hively/hively-validator.cpp \
+            tools/tests/hively-validator-test.cpp -o "${{ runner.temp }}/hively-validator-test"
+          "${{ runner.temp }}/hively-validator-test"
+
       - name: Assemble debug APK
         id: assemble
         run: ./gradlew :app:assembleDebug --build-cache

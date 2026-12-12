@@ -157,7 +157,8 @@ object ScreamExporter {
                 val para = out.size / 16
                 out.put(h + 13, para shr 16)
                 out.word(h + 14, para and 65535)
-                out.append(pcmPlanar(sample.nativeData, sample.bitsPerSample, sample.channels, false))
+                val pcm = pcmPlanar(sample.nativeData, sample.bitsPerSample, sample.channels, false)
+                out.append(pcm)
             }
         }
         return out.bytes()
@@ -232,7 +233,8 @@ object ScreamExporter {
             out.dword(h + 60, rate(sample.finetune))
             if (sample.data.isNotEmpty()) {
                 out.dword(h + 72, out.size)
-                out.append(pcmPlanar(sample.nativeData, sample.bitsPerSample, sample.channels, false))
+                val pcm = pcmPlanar(sample.nativeData, sample.bitsPerSample, sample.channels, false)
+                out.append(pcm)
             }
         }
         return out.bytes()

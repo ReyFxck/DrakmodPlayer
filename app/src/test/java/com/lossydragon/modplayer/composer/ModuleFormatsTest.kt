@@ -244,6 +244,7 @@ class ModuleFormatsTest {
         parser.accept(message, 2, message.size - 2)
         assertEquals(listOf(12 to true, 16 to true, 12 to false, 16 to false), events)
     }
+
     @Test
     fun nativePatternsKeepExtremePitchesAndVariableRows() {
         for (format in listOf(TrackerFormat.XM, TrackerFormat.IT, TrackerFormat.S3M)) {
@@ -259,7 +260,8 @@ class ModuleFormatsTest {
             assertEquals(rows, pattern.rowCount)
             assertEquals(encodePitch(format.pitchRange.first), pattern.note(0, 0))
             assertEquals(encodePitch(format.pitchRange.last), pattern.note(rows - 1, 3))
-            assertEquals(if (format == TrackerFormat.S3M) CUT_NOTE else KEY_OFF_NOTE, pattern.note(2, 1))
+            val release = if (format == TrackerFormat.S3M) CUT_NOTE else KEY_OFF_NOTE
+            assertEquals(release, pattern.note(2, 1))
             assertFalse(pattern.canResizeRows(rows - 1))
             assertArrayEquals(bytes, format.encode(restored))
         }
@@ -268,7 +270,11 @@ class ModuleFormatsTest {
     @Test
     fun xmEnvelopeAndNativeCommandRoundTrip() {
         val envelope = XmEnvelope(
-            points = listOf(XmEnvelopePoint(0, 64), XmEnvelopePoint(12, 32), XmEnvelopePoint(24, 0)),
+            points = listOf(
+                XmEnvelopePoint(0, 64),
+                XmEnvelopePoint(12, 32),
+                XmEnvelopePoint(24, 0),
+            ),
             enabled = true,
             sustain = 1,
             loopStart = 0,
@@ -312,6 +318,7 @@ class ModuleFormatsTest {
             TrackerFormat.XM.encode(TrackerProject().addSample(sample))
         }
     }
+
     @Test
     fun xmMultisampleKeymapRoundTrips() {
         val primary = SampleAsset.fromPcm("Primary", byteArrayOf(1, 2, 3, 4))

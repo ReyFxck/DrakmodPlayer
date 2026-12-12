@@ -267,12 +267,14 @@ data class TrackerPattern(
         )
     }
 
-    fun canResizeRows(count: Int): Boolean =
-        count in 1..MAX_PATTERN_ROWS && (count >= rowCount ||
-            (count * channelCount until notes.size).all { i ->
-                notes[i] == EMPTY_NOTE && samples[i] == 0 &&
-                    effects[i] == NO_EFFECT && noteVolumes[i] == -1
-            })
+    fun canResizeRows(count: Int): Boolean {
+        if (count !in 1..MAX_PATTERN_ROWS) return false
+        if (count >= rowCount) return true
+        return (count * channelCount until notes.size).all { i ->
+            notes[i] == EMPTY_NOTE && samples[i] == 0 &&
+                effects[i] == NO_EFFECT && noteVolumes[i] == -1
+        }
+    }
 
     fun resizeRows(count: Int): TrackerPattern {
         require(canResizeRows(count)) { "Removing rows would lose pattern data" }
@@ -522,7 +524,7 @@ fun noteName(note: Int, format: TrackerFormat = TrackerFormat.MOD): String = whe
     HOLD_NOTE -> "==="
     KEY_OFF_NOTE -> "OFF"
     CUT_NOTE -> "CUT"
-    else -> pitches[note % 12] + (Math.floorDiv(pitchSemitone(note), 12) + format.displayOctaveOffset)
+    else -> pitches[note % 12] + displayOctave(note, format)
 }
 
 fun trackerNoteName(note: Int, format: TrackerFormat = TrackerFormat.MOD): String = when (note) {
@@ -530,5 +532,8 @@ fun trackerNoteName(note: Int, format: TrackerFormat = TrackerFormat.MOD): Strin
     HOLD_NOTE -> "==="
     KEY_OFF_NOTE -> "OFF"
     CUT_NOTE -> "CUT"
-    else -> pitches[note % 12].padEnd(2, '-') + (Math.floorDiv(pitchSemitone(note), 12) + format.displayOctaveOffset)
+    else -> pitches[note % 12].padEnd(2, '-') + displayOctave(note, format)
 }
+
+private fun displayOctave(note: Int, format: TrackerFormat): Int =
+    Math.floorDiv(pitchSemitone(note), 12) + format.displayOctaveOffset

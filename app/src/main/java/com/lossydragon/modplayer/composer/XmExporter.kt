@@ -86,7 +86,11 @@ object XmExporter {
                 out.le(settings.fadeout, 2)
                 repeat(22) { out.write(0) }
 
-                val primaryVolume = if (project.instrumentMuted(index)) 0 else project.instrumentVolume(index)
+                val primaryVolume = if (project.instrumentMuted(index)) {
+                    0
+                } else {
+                    project.instrumentVolume(index)
+                }
                 out.sampleHeader(sample, primaryVolume, settings)
                 val nativeLayers = layers.map { layer ->
                     ModExporter.Instrument(

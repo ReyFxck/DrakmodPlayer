@@ -77,11 +77,15 @@ object ModExporter {
         allInstruments(project)[index]
 
     fun encode(project: TrackerProject, includeVolumes: Boolean = true): ByteArray {
-        require(project.patterns.all { pattern ->
+        val compatible = project.patterns.all { pattern ->
             pattern.rowCount == TRACK_ROWS && pattern.notes.all(TrackerFormat.MOD::supportsNote) &&
                 pattern.effects.all(TrackerFormat.MOD::supportsEffect)
-        }) { "MOD requires 64 rows and notes in its three-octave range" }
-        require(project.customSamples.all { it.channels == 1 && it.xmSettings == XmInstrumentSettings() }) {
+        }
+        require(compatible) { "MOD requires 64 rows and notes in its three-octave range" }
+        val compatibleSamples = project.customSamples.all {
+            it.channels == 1 && it.xmSettings == XmInstrumentSettings()
+        }
+        require(compatibleSamples) {
             "MOD cannot preserve stereo or XM instrument settings"
         }
         val instruments = allInstruments(project)

@@ -66,8 +66,10 @@ object ModuleImporter {
                     require(effect in 0..35) { "Unsupported XM effect" }
                     val fx = when {
                         effect == 0 && parameter == 0 -> NO_EFFECT
+
                         effect <= 15 && !(effect == 14 && parameter shr 4 == 5) ->
                             effect * 256 + parameter
+
                         else -> nativeEffect(TrackerFormat.XM, effect, parameter)
                     }
                     grid.set(
@@ -328,12 +330,16 @@ object ModuleImporter {
                     val raw = values[0]
                     val note = when {
                         raw == -1 || (!it && raw == 255) -> EMPTY_NOTE
+
                         raw == 254 -> CUT_NOTE
+
                         it && raw == 255 -> KEY_OFF_NOTE
+
                         it -> {
                             require(raw in 0..119) { "Unsupported IT note or key-off" }
                             encodePitch(raw - 48)
                         }
+
                         else -> {
                             require(raw shr 4 <= 9 && raw and 15 <= 11) {
                                 "Unsupported S3M note or key-off"

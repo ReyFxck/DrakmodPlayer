@@ -5,7 +5,12 @@ import kotlin.math.roundToInt
 
 /** RIFF/WAVE PCM (8/16/24/32 bits) or IEEE float32, mono/stereo -> Amiga C3 rate. */
 object WavImporter {
-    fun decode(bytes: ByteArray, name: String, outputBits: Int = 8, preserveStereo: Boolean = false): SampleAsset {
+    fun decode(
+        bytes: ByteArray,
+        name: String,
+        outputBits: Int = 8,
+        preserveStereo: Boolean = false
+    ): SampleAsset {
         require(outputBits == 8 || outputBits == 16)
         require(bytes.size in 44..MAX_WAV_BYTES) { "Invalid WAV size" }
         require(bytes.tag(0) == "RIFF" && bytes.tag(8) == "WAVE") { "Not a RIFF WAV file" }

@@ -240,7 +240,9 @@ internal fun InstrumentEditor(
                             )
                         }
                         if (sample != null) {
-                            if (project.format == TrackerFormat.XM && (!sample.emptySlot || sample.xmSettings.layers.isNotEmpty())) {
+                            val hasLayers = sample.xmSettings.layers.isNotEmpty()
+                            val canEditXm = !sample.emptySlot || hasLayers
+                            if (project.format == TrackerFormat.XM && canEditXm) {
                                 val settings = sample.xmSettings
                                 XmLayersEditor(
                                     project = project,
@@ -287,7 +289,8 @@ internal fun InstrumentEditor(
                                     onCommit = { value ->
                                         onEdit { p ->
                                             p.editSample(index) {
-                                                it.copy(xmSettings = it.xmSettings.copy(fadeout = value))
+                                                val updated = it.xmSettings.copy(fadeout = value)
+                                                it.copy(xmSettings = updated)
                                             }
                                         }
                                     },
@@ -402,7 +405,14 @@ private fun XmLayersEditor(
             FilterChip(
                 selected = slot == layer,
                 onClick = { selectedLayer = slot },
-                label = { Text(if (slot == 0) "01" else "${slot + 1} " + settings.layers[slot - 1].name) },
+                label = {
+                    val name = if (slot == 0) {
+                        "01"
+                    } else {
+                        "${slot + 1} " + settings.layers[slot - 1].name
+                    }
+                    Text(name)
+                },
             )
         }
     }
@@ -419,7 +429,8 @@ private fun XmLayersEditor(
                         DropdownMenuItem(
                             text = { Text(instrumentLabel(project, slot)) },
                             onClick = {
-                                val asset = project.customSamples.getOrNull(slot - project.factoryCount)
+                                val customIndex = slot - project.factoryCount
+                                val asset = project.customSamples.getOrNull(customIndex)
                                     ?: SampleAsset.fromPcm(source.name, source.data)
                                         .copy(
                                             volume = project.instrumentVolume(slot),
@@ -428,7 +439,8 @@ private fun XmLayersEditor(
                                             loopEnd = source.loopEnd,
                                         )
                                 if (asset.channels == 1) {
-                                    onChange(settings.copy(layers = settings.layers + XmSampleLayer.fromSample(asset)))
+                                    val layers = settings.layers + XmSampleLayer.fromSample(asset)
+                                    onChange(settings.copy(layers = layers))
                                     selectedLayer = settings.layers.size + 1
                                 }
                                 addMenu = false
@@ -469,20 +481,23 @@ private fun XmLayersEditor(
                 selected = settings.keymap[key] == layer,
                 enabled = enabled,
                 onClick = {
-                    onChange(settings.copy(keymap = settings.keymap.toMutableList().apply {
-                        set(key, layer)
-                    }))
+                    val keymap = settings.keymap.toMutableList().apply { set(key, layer) }
+                    onChange(settings.copy(keymap = keymap))
                 },
-                label = { Text("${noteName(encodePitch(key - 36), TrackerFormat.XM)}: ${settings.keymap[key] + 1}") },
+                label = {
+                    val note = noteName(encodePitch(key - 36), TrackerFormat.XM)
+                    Text("$note: ${settings.keymap[key] + 1}")
+                },
             )
         }
     }
     TextButton(
         enabled = enabled,
         onClick = {
-            onChange(settings.copy(keymap = settings.keymap.mapIndexed { i, old ->
+            val keymap = settings.keymap.mapIndexed { i, old ->
                 if (i / 12 == octave) layer else old
-            }))
+            }
+            onChange(settings.copy(keymap = keymap))
         },
     ) { Text(stringResource(R.string.composer_map_octave)) }
     val extra = settings.layers.getOrNull(layer - 1)
@@ -493,9 +508,10 @@ private fun XmLayersEditor(
             range = 0..64,
             enabled = enabled,
             onCommit = { volume ->
-                onChange(settings.copy(layers = settings.layers.mapIndexed { i, old ->
+                val layers = settings.layers.mapIndexed { i, old ->
                     if (i == layer - 1) old.copy(volume = volume) else old
-                }))
+                }
+                onChange(settings.copy(layers = layers))
             },
         )
     }
@@ -530,11 +546,12 @@ private fun XmEnvelopeEditor(
     if (expanded) {
         envelope.points.forEachIndexed { index, point ->
             Text("#${index + 1}")
+            val firstTick = envelope.points.getOrNull(index - 1)?.tick?.plus(1) ?: 0
+            val lastTick = envelope.points.getOrNull(index + 1)?.tick?.minus(1) ?: 65535
             CommitSlider(
                 label = stringResource(R.string.composer_envelope_tick),
                 value = point.tick,
-                range = (envelope.points.getOrNull(index - 1)?.tick?.plus(1) ?: 0)..
-                    (envelope.points.getOrNull(index + 1)?.tick?.minus(1) ?: 65535),
+                range = firstTick..lastTick,
                 enabled = enabled,
                 onCommit = { tick ->
                     val points = envelope.points.mapIndexed { i, old ->
@@ -569,7 +586,8 @@ private fun XmEnvelopeEditor(
                 enabled = enabled && envelope.points.size < 12 &&
                     (envelope.points.lastOrNull()?.tick ?: -1) < 65535,
                 onClick = {
-                    val tick = envelope.points.lastOrNull()?.tick?.plus(12)?.coerceAtMost(65535) ?: 0
+                    val last = envelope.points.lastOrNull()?.tick
+                    val tick = last?.plus(12)?.coerceAtMost(65535) ?: 0
                     onChange(envelope.copy(points = envelope.points + XmEnvelopePoint(tick, 32)))
                 },
             ) { Text("+") }

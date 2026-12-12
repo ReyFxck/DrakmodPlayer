@@ -63,6 +63,23 @@ class WavImporterTest {
     }
 
     @Test
+    fun stereoWavCanPreserveIndependentChannels() {
+        val pcm = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putShort(16384)
+            putShort(-16384)
+            putShort(1234)
+            putShort(-1234)
+        }.array()
+        val sample = WavImporter.decode(wav(pcm, 16, 2), "Stereo", 16, preserveStereo = true)
+        assertEquals(2, sample.channels)
+        assertEquals(2, sample.size)
+        assertArrayEquals(pcm, sample.nativePcm)
+        val reversed = sample.reverse()
+        assertArrayEquals(pcm.copyOfRange(4, 8) + pcm.copyOfRange(0, 4), reversed.nativePcm)
+        assertEquals(sample, Json.decodeFromString<SampleAsset>(Json.encodeToString(sample)))
+    }
+
+    @Test
     fun floatingPointWavIsConvertedAndInvalidFilesAreRejected() {
         val pcm = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).apply {
             putFloat(0.5f)

@@ -12,10 +12,11 @@ internal data class NativeEvent(
 internal fun nativeEvents(project: TrackerProject, format: TrackerFormat): List<List<NativeEvent>> {
     val channels = project.channelCount
     val instruments = ModExporter.allInstruments(project)
-    require(project.patterns.all { pattern ->
+    val compatible = project.patterns.all { pattern ->
         (format.variableRows || pattern.rowCount == TRACK_ROWS) &&
             pattern.notes.all(format::supportsNote) && pattern.effects.all(format::supportsEffect)
-    }) { "Pattern rows or pitches are outside the selected format's range" }
+    }
+    require(compatible) { "Pattern rows or pitches are outside the selected format's range" }
     return List(project.order.max() + 1) { index ->
         val pattern = project.patterns[index]
         val explicitTempo = (0 until channels).any {
@@ -51,9 +52,12 @@ internal fun nativeEvents(project: TrackerProject, format: TrackerFormat): List<
             }
             val parameter = when {
                 tempo -> project.bpm
+
                 effect == 12 && active[channel] <= project.instrumentCount &&
                     project.instrumentMuted(active[channel] - 1) -> 0
+
                 command != NO_EFFECT -> command and 255
+
                 else -> 0
             }
             NativeEvent(note, sample, volume, effect, parameter)

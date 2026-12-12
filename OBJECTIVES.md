@@ -400,9 +400,16 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
   comprimidos, taxas e parâmetros nativos não cobertos pelo subconjunto.
 - XM: afinação de precisão completa, loops ping-pong e algumas colunas de
   volume especiais; controles gráficos de vibrato e loop de envelope.
-- AHX/HVL: novo backend com replayer auditado, limites do parser,
-  testes de fuzzing, duração, seek, subsongs e visualização; não anunciar
-  reprodução antes de estes testes passarem.
+- AHX/HVL: o validador estrutural independente já foi escrito e testado
+  em Linux com ASan/UBSan (200.000 mutações determinísticas, truncamentos,
+  offsets inválidos e instrumentos). Consulte
+  `renderer/src/main/cpp/hively/hively-validator.cpp` e
+  `tools/tests/hively-validator-test.cpp`. O código upstream
+  [HivelyTracker](https://github.com/pete-gordon/hivelytracker) ainda não
+  faz parte do aplicativo: a experiência isolada detectou shifts de
+  inteiros negativos via UBSan nas tabelas de ondas. Seus índices e
+  aritmética durante a reprodução precisam de auditoria adicional, assim como duração, seek, subsongs e
+  visualização. O validador sozinho não torna AHX/HVL reproduzíveis.
 - Teste de toque, áudio, rotação, desempenho e persistência no Android
   físico, especialmente com músicas longas e instrumentos grandes.
 

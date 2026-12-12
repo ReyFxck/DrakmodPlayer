@@ -28,7 +28,11 @@ internal fun ComposerVisualGrid(
     val colors = MaterialTheme.colorScheme
     val vertical = rememberScrollState()
     val horizontal = rememberScrollState()
-    val rows = if (steps) (0 until pattern.rowCount step 4).toList() else (0 until pattern.rowCount).toList()
+    val rows = if (steps) {
+        (0 until pattern.rowCount step 4).toList()
+    } else {
+        (0 until pattern.rowCount).toList()
+    }
     val lanes = if (steps) (0 until pattern.channelCount).toList() else (11 downTo 0).toList()
     Column(modifier.verticalScroll(vertical).horizontalScroll(horizontal)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -23,8 +23,10 @@ data class XmEnvelope(
         require(points.zipWithNext().all { (a, b) -> a.tick < b.tick })
         require(!enabled || points.isNotEmpty())
         require(sustain == -1 || sustain in points.indices)
-        require((loopStart == -1 && loopEnd == -1) ||
-            (loopStart in points.indices && loopEnd in loopStart until points.size))
+        require(
+            (loopStart == -1 && loopEnd == -1) ||
+                (loopStart in points.indices && loopEnd in loopStart until points.size)
+        )
     }
 
     val flags: Int get() = (if (enabled) 1 else 0) or

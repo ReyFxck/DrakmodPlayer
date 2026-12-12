@@ -241,7 +241,8 @@ fun ComposerScreen(
     }
 
     fun enterNote(pitch: Int) {
-        if (state.busy || !state.ready || pitch in heldKeys || !project.format.supportsNote(pitch)) return
+        if (state.busy || !state.ready || pitch in heldKeys) return
+        if (!project.format.supportsNote(pitch)) return
         val instrument = selectedSample.coerceIn(1, project.instrumentCount)
         if (heldKeys.isEmpty()) {
             chordRow = row
@@ -253,7 +254,15 @@ fun ComposerScreen(
         if (record && chordChannel + chordNotes < project.channelCount) {
             selectingBlock = false
             val target = chordChannel + chordNotes
-            viewModel.edit { it.withNote(patternIndex, chordRow.coerceAtMost(pattern.rowCount - 1), target, pitch, instrument) }
+            viewModel.edit {
+                it.withNote(
+                    patternIndex,
+                    chordRow.coerceAtMost(pattern.rowCount - 1),
+                    target,
+                    pitch,
+                    instrument,
+                )
+            }
             chordNotes++
         }
     }
@@ -953,7 +962,11 @@ fun ComposerScreen(
                             text = {
                                 Text(stringResource(R.string.composer_transpose, semitones))
                             },
-                            enabled = pattern.canTranspose(editRange, semitones, project.format.pitchRange),
+                            enabled = pattern.canTranspose(
+                                editRange,
+                                semitones,
+                                project.format.pitchRange,
+                            ),
                             onClick = {
                                 viewModel.edit { p ->
                                     p.editPattern(patternIndex) {
@@ -1094,12 +1107,19 @@ fun ComposerScreen(
             TextButton(onClick = { pianoVisible = !pianoVisible }) {
                 Text(stringResource(R.string.composer_piano))
             }
-            TextButton(enabled = octave > minOctave, onClick = { chosenOctave = octave - 1 }) { Text("−") }
+            TextButton(
+                enabled = octave > minOctave,
+                onClick = { chosenOctave = octave - 1 },
+            ) { Text("−") }
+            val firstOctave = octave + project.format.displayOctaveOffset
             Text(
-                "C${octave + project.format.displayOctaveOffset}–B${octave + project.format.displayOctaveOffset + 1}",
+                "C$firstOctave–B${firstOctave + 1}",
                 style = MaterialTheme.typography.labelMedium,
             )
-            TextButton(enabled = octave < maxOctave, onClick = { chosenOctave = octave + 1 }) { Text("+") }
+            TextButton(
+                enabled = octave < maxOctave,
+                onClick = { chosenOctave = octave + 1 },
+            ) { Text("+") }
         }
         if (pianoVisible) {
             PianoKeyboard(
@@ -1468,7 +1488,9 @@ private fun EffectDialog(
         } else {
             value.first().takeIf { it in 'A'..'Z' }?.let { it - 'A' + 1 }
         }
-        if (parameter == null || code == null) null else {
+        if (parameter == null || code == null) {
+            null
+        } else {
             runCatching { nativeEffect(format, code, parameter) }.getOrNull()
         }
     } else {
@@ -1522,7 +1544,9 @@ private fun EffectDialog(
                         }
                         value = it.uppercase().filter { char -> char in chars }.take(3)
                     },
-                    label = { Text(if (native) "FX ${format.name} (A00–ZFF)" else "FX (000–FFF)") },
+                    label = {
+                        Text(if (native) "FX ${format.name} (A00–ZFF)" else "FX (000–FFF)")
+                    },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                 )
@@ -1572,18 +1596,23 @@ private fun ProjectSettings(
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TrackerFormat.entries.forEach { format ->
+                        val stereoFormat = format == TrackerFormat.S3M || format == TrackerFormat.IT
+                        val compatibleStereo = stereoFormat ||
+                            project.customSamples.all { it.channels == 1 }
+                        val hasXmSettings = project.customSamples.any {
+                            it.xmSettings != XmInstrumentSettings()
+                        } || project.xmLinearFrequency
+                        val compatibleXm = format == TrackerFormat.XM || !hasXmSettings
+                        val compatiblePatterns = project.patterns.all { pattern ->
+                            (format.variableRows || pattern.rowCount == TRACK_ROWS) &&
+                                pattern.notes.all(format::supportsNote) &&
+                                pattern.effects.all(format::supportsEffect)
+                        }
                         FilterChip(
                             selected = project.format == format,
                             enabled = (format != TrackerFormat.S3M || project.channelCount <= 16) &&
                                 (format != TrackerFormat.MOD || canConvertToMod) &&
-                                (format in listOf(TrackerFormat.S3M, TrackerFormat.IT) ||
-                                    project.customSamples.all { it.channels == 1 }) &&
-                                (format == TrackerFormat.XM || (!project.xmLinearFrequency &&
-                                    project.customSamples.all { it.xmSettings == XmInstrumentSettings() })) &&
-                                project.patterns.all { pattern ->
-                                    (format.variableRows || pattern.rowCount == TRACK_ROWS) &&
-                                        pattern.notes.all(format::supportsNote) && pattern.effects.all(format::supportsEffect)
-                                },
+                                compatibleStereo && compatibleXm && compatiblePatterns,
                             onClick = {
                                 if (format != project.format) {
                                     onEdit { current ->
@@ -1637,7 +1666,9 @@ private fun ProjectSettings(
                                 selected = pattern.rowCount == rows,
                                 enabled = pattern.canResizeRows(rows),
                                 onClick = {
-                                    onEdit { it.editPattern(selectedPattern) { p -> p.resizeRows(rows) } }
+                                    onEdit {
+                                        it.editPattern(selectedPattern) { p -> p.resizeRows(rows) }
+                                    }
                                 },
                                 label = { Text(rows.toString()) },
                             )
