@@ -17,7 +17,7 @@ val seed = Color(AppPreferences.DEFAULT_THEME_COLOR)
 
 /** Resolves a persisted PaletteStyle name, falling back to the default for unknown names. */
 fun paletteStyleOf(name: String): PaletteStyle =
-    PaletteStyle.entries.firstOrNull { it.name == name } ?: PaletteStyle.TonalSpot
+    PaletteStyle.entries.firstOrNull { it.name == name } ?: PaletteStyle.Rainbow
 
 @Composable
 fun AppTheme(
