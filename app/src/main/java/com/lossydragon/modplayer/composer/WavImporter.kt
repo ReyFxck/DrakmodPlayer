@@ -5,7 +5,8 @@ import kotlin.math.roundToInt
 
 /** RIFF/WAVE PCM (8/16/24/32 bits) or IEEE float32, mono/stereo -> Amiga C3 rate. */
 object WavImporter {
-    fun decode(bytes: ByteArray, name: String): SampleAsset {
+    fun decode(bytes: ByteArray, name: String, outputBits: Int = 8): SampleAsset {
+        require(outputBits == 8 || outputBits == 16)
         require(bytes.size in 44..MAX_WAV_BYTES) { "Invalid WAV size" }
         require(bytes.tag(0) == "RIFF" && bytes.tag(8) == "WAVE") { "Not a RIFF WAV file" }
         val end = bytes.u32(4) + 8
@@ -89,7 +90,8 @@ object WavImporter {
         }
 
         val ratio = rate.toDouble() / MOD_SAMPLE_RATE
-        val output = ByteArray(length) { index ->
+        val output = ByteArray(length * (outputBits / 8))
+        repeat(length) { index ->
             val source = index * ratio
             val i = floor(source).toInt()
             val value = if (ratio >= 1.0) {
@@ -102,9 +104,15 @@ object WavImporter {
                 val fraction = source - i
                 readFrame(i) * (1.0 - fraction) + readFrame(i + 1) * fraction
             }
-            (value * 128).roundToInt().coerceIn(-128, 127).toByte()
+            if (outputBits == 8) {
+                output[index] = (value * 128).roundToInt().coerceIn(-128, 127).toByte()
+            } else {
+                val sample = (value * 32768).roundToInt().coerceIn(-32768, 32767)
+                output[index * 2] = sample.toByte()
+                output[index * 2 + 1] = (sample shr 8).toByte()
+            }
         }
-        return SampleAsset.fromPcm(name, output)
+        return SampleAsset.fromPcm(name, output, outputBits)
     }
 
     private fun ByteArray.tag(offset: Int): String =

@@ -254,7 +254,7 @@ index f95929642..a3d575a36 100644
 +		OpenMPT::ModCommand command{};
 +		const auto [fx, param] = OpenMPT::CSoundFile::ReadMODPatternEntry( data, command );
 +		if ( fx || param ) OpenMPT::CSoundFile::ConvertModCommand( command, fx, param );
-+		m_sndFile->Patterns[pat].GetModCommand( row, channel ) = command;
++		*m_sndFile->Patterns[pat].GetpModCommand( row, channel ) = command;
 +	}
 +	return true;
 +}

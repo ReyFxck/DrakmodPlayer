@@ -141,7 +141,8 @@ object ScreamExporter {
             out.dword(h + 20, if (sample.loop) sample.loopStart else 0)
             out.dword(h + 24, if (sample.loop) sample.loopEnd else 0)
             out.put(h + 28, volume(project, index))
-            out.put(h + 31, if (sample.loop) 1 else 0)
+            val flags = (if (sample.loop) 1 else 0) or (if (sample.bitsPerSample == 16) 4 else 0)
+            out.put(h + 31, flags)
             out.dword(h + 32, rate(sample.finetune))
             out.text(h + 48, sample.name, 28)
             out.text(h + 76, "SCRS", 4)
@@ -150,7 +151,7 @@ object ScreamExporter {
                 val para = out.size / 16
                 out.put(h + 13, para shr 16)
                 out.word(h + 14, para and 65535)
-                out.append(sample.data)
+                out.append(sample.nativeData)
             }
         }
         return out.bytes()
@@ -210,7 +211,8 @@ object ScreamExporter {
                 sample.loop -> 17
                 else -> 1
             }
-            out.put(h + 18, flags)
+            val pcm16 = sample.bitsPerSample == 16 && sample.data.isNotEmpty()
+            out.put(h + 18, flags or (if (pcm16) 2 else 0))
             out.put(h + 19, volume(project, index))
             out.text(h + 20, sample.name, 26)
             out.put(h + 46, 1) // signed PCM
@@ -221,7 +223,7 @@ object ScreamExporter {
             out.dword(h + 60, rate(sample.finetune))
             if (sample.data.isNotEmpty()) {
                 out.dword(h + 72, out.size)
-                out.append(sample.data)
+                out.append(sample.nativeData)
             }
         }
         return out.bytes()

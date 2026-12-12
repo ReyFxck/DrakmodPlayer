@@ -23,7 +23,9 @@ object ModExporter {
         val loop: Boolean,
         val loopStart: Int = 0,
         val loopEnd: Int = data.size,
-        val finetune: Int = 0
+        val finetune: Int = 0,
+        val nativeData: ByteArray = data,
+        val bitsPerSample: Int = 8
     )
 
     internal val instruments: List<Instrument> by lazy {
@@ -64,6 +66,8 @@ object ModExporter {
                 loopStart = sample.loopStart,
                 loopEnd = sample.loopEnd,
                 finetune = sample.finetune,
+                nativeData = if (sample.emptySlot) ByteArray(0) else sample.nativePcm,
+                bitsPerSample = sample.bitsPerSample,
             )
         }
 
@@ -191,9 +195,19 @@ object ModExporter {
             } else {
                 index
             }
-            val value = sample.data.getOrNull(sampleIndex)?.toInt() ?: 0
+            val value = when {
+                sampleIndex !in sample.data.indices -> 0
+
+                sample.bitsPerSample == 16 -> {
+                    val low = sample.nativeData[sampleIndex * 2].toInt() and 255
+                    val high = sample.nativeData[sampleIndex * 2 + 1].toInt() shl 8
+                    low or high
+                }
+
+                else -> sample.data[sampleIndex].toInt() * 256
+            }
             val fade = minOf(1.0, (frames - i) / 220.0)
-            (value * 256 * (volume / 64.0) * fade).toInt().toShort()
+            (value * (volume / 64.0) * fade).toInt().toShort()
         }
     }
 

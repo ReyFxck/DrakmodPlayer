@@ -245,14 +245,22 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
                 recorder.release()
             }
             val count = (frames.size * MOD_SAMPLE_RATE.toLong() / rate).toInt() and -2
-            val pcm = ByteArray(count) { i ->
+            val bits = if (old.format == TrackerFormat.MOD) 8 else 16
+            val pcm = ByteArray(count * (bits / 8))
+            repeat(count) { i ->
                 val start = i * rate / MOD_SAMPLE_RATE
                 val end = (i + 1) * rate / MOD_SAMPLE_RATE
                 var sum = 0
                 for (j in start until end) sum += frames[j]
-                (sum / (end - start) / 256).coerceIn(-128, 127).toByte()
+                val value = sum / (end - start)
+                if (bits == 8) {
+                    pcm[i] = (value / 256).toByte()
+                } else {
+                    pcm[i * 2] = value.toByte()
+                    pcm[i * 2 + 1] = (value shr 8).toByte()
+                }
             }
-            SampleAsset.fromPcm(name, pcm)
+            SampleAsset.fromPcm(name, pcm, bits)
         }
         if (recordingCancelled) return@operation
         undo.addLast(old)
@@ -277,7 +285,11 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
             } ?: "Sample.wav"
             val stream = resolver.openInputStream(uri) ?: error("Could not open WAV")
             val data = stream.use { readBounded(it, MAX_WAV_BYTES) }
-            WavImporter.decode(data, filename.substringBeforeLast('.'))
+            WavImporter.decode(
+                data,
+                filename.substringBeforeLast('.'),
+                if (old.format == TrackerFormat.MOD) 8 else 16,
+            )
         }
         val next = if (replaceIndex == null) {
             old.addSample(imported)
@@ -376,6 +388,9 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
             val bytes = if (asMod) {
                 require(project.initialSpeed == 6) {
                     "MOD export requires initial speed 6; use a native format instead"
+                }
+                require(project.customSamples.none { it.bitsPerSample == 16 }) {
+                    "MOD cannot preserve 16-bit PCM; use XM, S3M or IT"
                 }
                 require(!project.xmLinearFrequency) {
                     "MOD cannot preserve XM linear frequencies"

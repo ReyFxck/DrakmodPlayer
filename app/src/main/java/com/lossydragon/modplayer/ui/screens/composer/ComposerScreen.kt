@@ -1449,6 +1449,8 @@ private fun ProjectSettings(
                             selected = project.format == format,
                             enabled = (format != TrackerFormat.S3M || project.channelCount <= 16) &&
                                 (format != TrackerFormat.MOD || project.initialSpeed == 6) &&
+                                (format != TrackerFormat.MOD ||
+                                    project.customSamples.none { it.bitsPerSample == 16 }) &&
                                 (format == TrackerFormat.XM || !project.xmLinearFrequency),
                             onClick = {
                                 if (format != project.format) {
@@ -1483,7 +1485,8 @@ private fun ProjectSettings(
                         onEdit {
                             it.copy(
                                 bpm = bpm.toInt(),
-                                importedModule = it.importedModule && it.format != TrackerFormat.MOD,
+                                importedModule = it.importedModule &&
+                                    it.format != TrackerFormat.MOD,
                             )
                         }
                     },

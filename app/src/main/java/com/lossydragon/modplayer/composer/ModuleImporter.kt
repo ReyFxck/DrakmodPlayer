@@ -105,18 +105,28 @@ object ModuleImporter {
                 val type = b.u8(sh + 14)
                 val tune = b.u8(sh + 13).toByte().toInt()
                 require(
-                    type in 0..1 && tune % 16 == 0 && b.u8(sh + 15) == 128 &&
+                    type in listOf(0, 1, 16, 17) && tune % 16 == 0 && b.u8(sh + 15) == 128 &&
                         b.u8(sh + 16) == 0 && b.u8(sh + 17) == 0
                 ) { "Unsupported XM sample type, tuning or pan" }
+                val bits = if (type and 16 != 0) 16 else 8
+                val stride = bits / 8
+                require(length % stride == 0 && length <= MAX_SAMPLE_BYTES * stride)
+                val pcm = ByteArray(length)
                 var last = 0
-                val pcm = ByteArray(length) { i ->
-                    last = (last + b.u8(data + i)) and 255
-                    last.toByte()
+                repeat(length / stride) { i ->
+                    val index = i * stride
+                    val delta = if (stride == 1) b.u8(data + index) else b.word(data + index)
+                    last = (last + delta) and (if (stride == 1) 255 else 65535)
+                    pcm[index] = last.toByte()
+                    if (stride == 2) pcm[index + 1] = (last shr 8).toByte()
                 }
                 pos = end
+                val loopStart = b.dword(sh + 4)
+                val loopLength = b.dword(sh + 8)
+                require(loopStart % stride == 0 && loopLength % stride == 0)
                 sample(
-                    name, pcm, b.u8(sh + 12), tune / 16, type == 1,
-                    b.dword(sh + 4), b.dword(sh + 8),
+                    name, pcm, b.u8(sh + 12), tune / 16, type and 1 != 0,
+                    loopStart / stride, loopLength / stride, bits,
                 )
             }
         }
@@ -173,33 +183,39 @@ object ModuleImporter {
             val flags = b.u8(h + if (it) 18 else 31)
             val length = b.dword(h + if (it) 48 else 16)
             val looping = flags and (if (it) 16 else 1) != 0
+            val bits = if (flags and (if (it) 2 else 4) != 0) 16 else 8
+            val stride = bits / 8
+            require(length <= MAX_SAMPLE_BYTES)
             val offset = if (it) {
                 b.dword(h + 72)
             } else {
                 (b.u8(h + 13) shl 16 or b.word(h + 14)) * 16
             }
             if (it) {
-                require(b.matches(h, "IMPS") && flags in listOf(0, 1, 17))
+                require(b.matches(h, "IMPS") && flags in listOf(0, 1, 3, 17, 19))
                 require(b.u8(h + 17) == 64 && b.u8(h + 46) == 1 && b.u8(h + 47) == 32)
                 require((h + 64..h + 71).all { b.u8(it) == 0 })
                 require((h + 76..h + 79).all { b.u8(it) == 0 })
             } else {
-                require(b.u8(h) == 1 && b.matches(h + 76, "SCRS") && flags in 0..1)
+                require(b.u8(h) == 1 && b.matches(h + 76, "SCRS") && flags in listOf(0, 1, 4, 5))
                 require(b.u8(h + 30) == 0)
             }
             val rate = b.dword(h + if (it) 60 else 32)
             val tune = (-8..7).firstOrNull {
                 (8363 * 2.0.pow(it / 96.0)).roundToInt() == rate
             } ?: error("Unsupported sample tuning: $rate")
-            val pcm = b.slice(offset, length)
+            val pcm = b.slice(offset, length * stride)
             if (!it && b.word(42) == 2) {
-                for (p in pcm.indices) pcm[p] = (pcm[p].toInt() xor 128).toByte()
+                for (p in stride - 1 until pcm.size step stride) {
+                    pcm[p] = (pcm[p].toInt() xor 128).toByte()
+                }
             }
             val loopStart = b.dword(h + if (it) 52 else 20)
             val loopEnd = b.dword(h + if (it) 56 else 24)
             sample(
                 b.text(h + if (it) 20 else 48, if (it) 26 else 28),
                 pcm, b.u8(h + if (it) 19 else 28), tune, looping, loopStart, loopEnd - loopStart,
+                bits,
             )
         }
         val patterns = List(patternCount) { p ->
@@ -337,17 +353,20 @@ object ModuleImporter {
         tune: Int,
         loop: Boolean,
         start: Int,
-        length: Int
+        length: Int,
+        bits: Int = 8
     ): SampleAsset {
-        require(pcm.size <= MAX_SAMPLE_BYTES && pcm.size % 2 == 0)
-        require(!loop || start >= 0 && length >= 4 && start <= pcm.size - length)
-        val data = if (pcm.isEmpty()) ByteArray(2) else pcm
-        return SampleAsset.fromPcm(name, data).copy(
+        val stride = bits / 8
+        val frames = pcm.size / stride
+        require(pcm.size % stride == 0 && frames <= MAX_SAMPLE_BYTES && frames % 2 == 0)
+        require(!loop || start >= 0 && length >= 4 && start <= frames - length)
+        val data = if (pcm.isEmpty()) ByteArray(2 * stride) else pcm
+        return SampleAsset.fromPcm(name, data, bits).copy(
             volume = volume,
             finetune = tune,
             loopEnabled = loop,
             loopStart = if (loop) start else 0,
-            loopEnd = if (loop) start + length else data.size,
+            loopEnd = if (loop) start + length else data.size / stride,
             emptySlot = pcm.isEmpty(),
         )
     }

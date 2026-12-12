@@ -124,6 +124,26 @@ class ModuleFormatsTest {
     }
 
     @Test
+    fun native16BitSamplesPreserveEveryByte() {
+        val pcm = byteArrayOf(1, 0, 2, 1, 3, -1, 4, 127)
+        val sample = SampleAsset.fromPcm("16 bit", pcm, 16)
+        val project = TrackerProject(sustainEmptyRows = true)
+            .addSample(sample).withNote(0, 0, 1, 12, 5)
+        for (format in listOf(TrackerFormat.XM, TrackerFormat.S3M, TrackerFormat.IT)) {
+            val original = format.encode(project)
+            val decoded = ModuleImporter.decode(original)
+            assertEquals(16, decoded.customSamples[4].bitsPerSample)
+            assertArrayEquals(pcm, decoded.customSamples[4].nativePcm)
+            assertArrayEquals(original, format.encode(decoded))
+        }
+        assertArrayEquals(
+            byteArrayOf(4, 127, 3, -1, 2, 1, 1, 0),
+            sample.reverse().nativePcm,
+        )
+        assertThrows(IllegalArgumentException::class.java) { TrackerFormat.MOD.encode(project) }
+    }
+
+    @Test
     fun livePatchOnlyTouchesCompatibleCells() {
         val source = TrackerProject(sustainEmptyRows = true)
         val changed = source.withNote(0, 1, 2, 12, 3)

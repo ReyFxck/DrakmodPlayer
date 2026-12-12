@@ -337,3 +337,16 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
 - Pendências: editor nativo de 16 bits, samples estéreo, envelopes,
   colunas de volume e efeitos independentes, patterns com tamanhos
   variados, anotações de todos os formatos e AHX/HVL com decoder dedicado.
+
+
+### PCM de 16 bits
+
+- Samples mono PCM de 16 bits são armazenados sem truncar os bytes no JSON e
+  na exportação XM/S3M/IT. Importação de WAV e gravação em projetos nativos
+  utilizam 16 bits (mantendo a reamostragem para a taxa do editor); audição usa
+  a resolução original, o editor de onda usa uma representação reduzida.
+- Operações de corte, reversão e normalização preservam o tamanho do frame.
+  Exportação MOD recusa samples de 16 bits; não os rebaixa silenciosamente.
+- A primeira CI da segunda expansão detectou acesso protegido a CPattern;
+  a atualização usa GetpModCommand, API pública do OpenMPT. Testes de
+  round-trip PCM16 adicionais.

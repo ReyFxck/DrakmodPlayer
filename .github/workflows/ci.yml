@@ -51,6 +51,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Assemble debug APK
+        id: assemble
         run: ./gradlew :app:assembleDebug --build-cache
 
       - name: Upload debug APK
@@ -64,9 +65,11 @@ jobs:
         run: ./gradlew :app:lintKotlin --build-cache
 
       - name: Unit tests
+        if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
         run: ./gradlew :app:testDebugUnitTest --build-cache
 
       - name: Android Lint
+        if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
         run: ./gradlew :app:lintDebug --build-cache
 
       - name: Upload lint report

@@ -163,8 +163,9 @@ internal fun InstrumentEditor(
                         Text(
                             stringResource(
                                 R.string.composer_sample_detail,
-                                instrument.data.size,
+                                instrument.nativeData.size,
                                 instrument.data.size * 1000 / MOD_SAMPLE_RATE,
+                                instrument.bitsPerSample,
                             ),
                             style = MaterialTheme.typography.labelSmall,
                         )

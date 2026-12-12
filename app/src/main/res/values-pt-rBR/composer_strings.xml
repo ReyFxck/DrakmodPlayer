@@ -65,7 +65,7 @@
     <string name="composer_instruments">Instrumentos e samples</string>
     <string name="composer_import_wav">Importar WAV</string>
     <string name="composer_replace_wav">Trocar WAV</string>
-    <string name="composer_sample_detail">%1$d bytes · %2$d ms · 8287 Hz · 8 bits</string>
+    <string name="composer_sample_detail">%1$d bytes · %2$d ms · 8287 Hz · %3$d bits</string>
     <string name="composer_listen_sample">Ouvir</string>
     <string name="composer_clone_sample">Duplicar para editar</string>
     <string name="composer_finetune">Afinação fina</string>

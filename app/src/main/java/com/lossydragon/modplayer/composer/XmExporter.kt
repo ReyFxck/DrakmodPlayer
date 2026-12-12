@@ -60,22 +60,29 @@ object XmExporter {
                 out.le(1, 2)
                 out.le(40, 4)
                 repeat(230) { out.write(0) }
-                out.le(sample.data.size, 4)
-                out.le(if (sample.loop) sample.loopStart else 0, 4)
-                out.le(if (sample.loop) sample.loopEnd - sample.loopStart else 0, 4)
+                val stride = sample.bitsPerSample / 8
+                out.le(sample.nativeData.size, 4)
+                out.le(if (sample.loop) sample.loopStart * stride else 0, 4)
+                out.le(if (sample.loop) (sample.loopEnd - sample.loopStart) * stride else 0, 4)
                 out.write(
                     if (project.instrumentMuted(index)) 0 else project.instrumentVolume(index)
                 )
                 out.write((sample.finetune * 16) and 255)
-                out.write(if (sample.loop) 1 else 0)
+                out.write((if (sample.loop) 1 else 0) or (if (stride == 2) 16 else 0))
                 out.write(128)
                 out.write(0)
                 out.write(0)
                 out.ascii(sample.name, 22)
                 var previous = 0
-                for (value in sample.data) {
-                    out.write((value.toInt() - previous) and 255)
-                    previous = value.toInt()
+                repeat(sample.data.size) { index ->
+                    val value = if (stride == 1) {
+                        sample.nativeData[index].toInt() and 255
+                    } else {
+                        (sample.nativeData[index * 2].toInt() and 255) or
+                            ((sample.nativeData[index * 2 + 1].toInt() and 255) shl 8)
+                    }
+                    out.le(value - previous, stride)
+                    previous = value
                 }
             }
         }

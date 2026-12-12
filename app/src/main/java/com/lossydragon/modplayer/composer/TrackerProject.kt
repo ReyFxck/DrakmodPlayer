@@ -218,9 +218,17 @@ enum class TrackerFormat(val extension: String, val description: String) {
     IT("it", "Impulse Tracker IT");
 
     fun encode(project: TrackerProject): ByteArray = when (this) {
-        MOD -> ModExporter.encode(project)
+        MOD -> {
+            require(project.customSamples.none { it.bitsPerSample == 16 }) {
+                "MOD cannot preserve 16-bit PCM"
+            }
+            ModExporter.encode(project)
+        }
+
         XM -> XmExporter.encode(project)
+
         S3M -> ScreamExporter.s3m(project)
+
         IT -> ScreamExporter.it(project)
     }
 }
