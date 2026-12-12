@@ -252,12 +252,14 @@ class ModuleFormatsTest {
                 .editPattern(0) { it.resizeRows(rows) }
                 .withNote(0, 0, 0, encodePitch(format.pitchRange.first), 1)
                 .withNote(0, rows - 1, 3, encodePitch(format.pitchRange.last), 4)
+                .withNote(0, 2, 1, if (format == TrackerFormat.S3M) CUT_NOTE else KEY_OFF_NOTE)
             val bytes = format.encode(project)
             val restored = ModuleImporter.decode(bytes)
             val pattern = restored.patterns[0]
             assertEquals(rows, pattern.rowCount)
             assertEquals(encodePitch(format.pitchRange.first), pattern.note(0, 0))
             assertEquals(encodePitch(format.pitchRange.last), pattern.note(rows - 1, 3))
+            assertEquals(if (format == TrackerFormat.S3M) CUT_NOTE else KEY_OFF_NOTE, pattern.note(2, 1))
             assertFalse(pattern.canResizeRows(rows - 1))
             assertArrayEquals(bytes, format.encode(restored))
         }
@@ -309,5 +311,20 @@ class ModuleFormatsTest {
         assertThrows(IllegalArgumentException::class.java) {
             TrackerFormat.XM.encode(TrackerProject().addSample(sample))
         }
+    }
+    @Test
+    fun xmMultisampleKeymapRoundTrips() {
+        val primary = SampleAsset.fromPcm("Primary", byteArrayOf(1, 2, 3, 4))
+        val second = SampleAsset.fromPcm("Second", byteArrayOf(5, 6, 7, 8))
+        val settings = XmInstrumentSettings(
+            keymap = List(96) { if (it >= 48) 1 else 0 },
+            layers = listOf(XmSampleLayer.fromSample(second)),
+        )
+        val project = TrackerProject(format = TrackerFormat.XM)
+            .addSample(primary.copy(xmSettings = settings))
+        val bytes = TrackerFormat.XM.encode(project)
+        val imported = ModuleImporter.decode(bytes)
+        assertEquals(settings, imported.customSamples[4].xmSettings)
+        assertArrayEquals(bytes, TrackerFormat.XM.encode(imported))
     }
 }

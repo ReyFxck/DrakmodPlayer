@@ -29,12 +29,13 @@ import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.lossydragon.modplayer.R
+import com.lossydragon.modplayer.composer.CUT_NOTE
 import com.lossydragon.modplayer.composer.ComposerViewModel
 import com.lossydragon.modplayer.composer.EMPTY_NOTE
 import com.lossydragon.modplayer.composer.HOLD_NOTE
 import com.lossydragon.modplayer.composer.KEY_OFF_NOTE
-import com.lossydragon.modplayer.composer.MAX_PATTERN_ROWS
 import com.lossydragon.modplayer.composer.MAX_PATTERNS
+import com.lossydragon.modplayer.composer.MAX_PATTERN_ROWS
 import com.lossydragon.modplayer.composer.MAX_TRACK_CHANNELS
 import com.lossydragon.modplayer.composer.MidiKeyboard
 import com.lossydragon.modplayer.composer.NO_EFFECT
@@ -972,11 +973,17 @@ fun ComposerScreen(
                 onClick = { showNoteVolume = true },
             ) { Text("VOL") }
             TextButton(onClick = { openEffect(row, channel) }) { Text("FX") }
-            if (project.format == TrackerFormat.XM) {
+            if (project.format.supportsNote(KEY_OFF_NOTE)) {
                 TextButton(onClick = {
                     viewModel.edit { it.withNote(patternIndex, row, channel, KEY_OFF_NOTE) }
                     chosenRow = (row + step).coerceAtMost(pattern.rowCount - 1)
                 }) { Text("OFF") }
+            }
+            if (project.format.supportsNote(CUT_NOTE)) {
+                TextButton(onClick = {
+                    viewModel.edit { it.withNote(patternIndex, row, channel, CUT_NOTE) }
+                    chosenRow = (row + step).coerceAtMost(pattern.rowCount - 1)
+                }) { Text("CUT") }
             }
             TextButton(onClick = {
                 viewModel.edit { it.withNote(patternIndex, row, channel, HOLD_NOTE) }
@@ -993,6 +1000,7 @@ fun ComposerScreen(
             TrackerGrid(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 pattern = pattern,
+                format = project.format,
                 showVolume = project.format != TrackerFormat.MOD,
                 selectedRow = row,
                 selectedChannel = channel,
@@ -1005,6 +1013,7 @@ fun ComposerScreen(
         } else {
             ComposerVisualGrid(
                 pattern = pattern,
+                format = project.format,
                 channel = channel,
                 octave = octave,
                 steps = simpleMode == 2,
@@ -1032,7 +1041,7 @@ fun ComposerScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val pitch = pattern.note(row, channel)
-            val selectedNote = trackerNoteName(pitch)
+            val selectedNote = trackerNoteName(pitch, project.format)
             val cellSample = pattern.sample(row, channel)
             val cellInstrument = if (cellSample > 0) hex(cellSample, 2) else ".."
             Text(
@@ -1086,12 +1095,16 @@ fun ComposerScreen(
                 Text(stringResource(R.string.composer_piano))
             }
             TextButton(enabled = octave > minOctave, onClick = { chosenOctave = octave - 1 }) { Text("−") }
-            Text("C${octave + 2}–B${octave + 3}", style = MaterialTheme.typography.labelMedium)
+            Text(
+                "C${octave + project.format.displayOctaveOffset}–B${octave + project.format.displayOctaveOffset + 1}",
+                style = MaterialTheme.typography.labelMedium,
+            )
             TextButton(enabled = octave < maxOctave, onClick = { chosenOctave = octave + 1 }) { Text("+") }
         }
         if (pianoVisible) {
             PianoKeyboard(
                 octave = octave,
+                format = project.format,
                 scale = scale,
                 pressedNotes = heldKeys,
                 onNote = ::enterNote,
@@ -1108,6 +1121,7 @@ private fun hex(value: Int, length: Int): String =
 @Composable
 private fun TrackerGrid(
     pattern: TrackerPattern,
+    format: TrackerFormat,
     showVolume: Boolean,
     selectedRow: Int,
     selectedChannel: Int,
@@ -1235,7 +1249,7 @@ private fun TrackerGrid(
                                 horizontalArrangement = Arrangement.Center,
                             ) {
                                 TrackerText(
-                                    trackerNoteName(note),
+                                    trackerNoteName(note, format),
                                     colors.onSurface,
                                     Modifier.weight(1f),
                                 )
@@ -1279,6 +1293,7 @@ private fun TrackerText(
 @Composable
 private fun PianoKeyboard(
     octave: Int,
+    format: TrackerFormat,
     scale: Int,
     pressedNotes: List<Int>,
     onNote: (Int) -> Unit,
@@ -1350,6 +1365,7 @@ private fun PianoKeyboard(
                 val pitch = encodePitch(octave * 12 + index / 7 * 12 + whites[index % 7])
                 PianoKey(
                     pitch = pitch,
+                    format = format,
                     black = false,
                     modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 1.dp),
                     onNote = onNote,
@@ -1364,6 +1380,7 @@ private fun PianoKeyboard(
                 val pitch = encodePitch(octave * 12 + group * 12 + semitone)
                 PianoKey(
                     pitch = pitch,
+                    format = format,
                     black = true,
                     modifier = Modifier
                         .offset(x = width * (group * 7 + white + 1) - blackWidth / 2)
@@ -1382,6 +1399,7 @@ private fun PianoKeyboard(
 @Composable
 private fun PianoKey(
     pitch: Int,
+    format: TrackerFormat,
     black: Boolean,
     modifier: Modifier,
     onNote: (Int) -> Unit,
@@ -1406,7 +1424,7 @@ private fun PianoKey(
             .border(1.dp, Color(0xff555555), shape)
             .semantics {
                 role = Role.Button
-                contentDescription = noteName(pitch)
+                contentDescription = noteName(pitch, format)
                 onClick {
                     latestOnNote(pitch)
                     scope.launch {
@@ -1419,7 +1437,7 @@ private fun PianoKey(
         contentAlignment = Alignment.BottomCenter,
     ) {
         Text(
-            noteName(pitch),
+            noteName(pitch, format),
             modifier = Modifier.padding(bottom = 5.dp),
             color = when {
                 pressed -> MaterialTheme.colorScheme.onPrimary

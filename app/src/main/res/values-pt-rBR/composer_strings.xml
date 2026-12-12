@@ -130,4 +130,8 @@
     <string name="composer_pan_envelope">Envelope de panorâmica</string>
     <string name="composer_fadeout">Atenuação</string>
     <string name="composer_envelope_tick">Tick</string>
+    <string name="composer_xm_layers">Camadas de samples: %1$d</string>
+    <string name="composer_add_layer">Adicionar camada de instrumento</string>
+    <string name="composer_layer_mapping">Escolha a camada para atribuir a cada nota.</string>
+    <string name="composer_map_octave">Atribuir oitava</string>
 </resources>

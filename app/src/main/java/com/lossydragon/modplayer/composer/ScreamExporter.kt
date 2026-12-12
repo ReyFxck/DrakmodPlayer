@@ -243,7 +243,7 @@ object ScreamExporter {
         repeat(events.size / channels) { row ->
             repeat(channels) channelLoop@{ channel ->
                 val event = events[row * channels + channel]
-                val note = event.note >= 0
+                val note = event.note >= 0 || event.note == KEY_OFF_NOTE || event.note == CUT_NOTE
                 val sample = event.sample > 0
                 val vol = event.volume >= 0
                 val fx = event.fx > 0
@@ -253,7 +253,15 @@ object ScreamExporter {
                     val mask = (if (note) 1 else 0) or (if (sample) 2 else 0) or
                         (if (vol) 4 else 0) or (if (fx) 8 else 0)
                     out.push(mask)
-                    if (note) out.push(pitchSemitone(event.note) + 48)
+                    if (note) {
+                        out.push(
+                            when (event.note) {
+                                KEY_OFF_NOTE -> 255
+                                CUT_NOTE -> 254
+                                else -> pitchSemitone(event.note) + 48
+                            }
+                        )
+                    }
                     if (sample) out.push(event.sample)
                 } else {
                     val flags = (if (note || sample) 32 else 0) or
@@ -261,7 +269,13 @@ object ScreamExporter {
                     out.push(channel or flags)
                     if (note || sample) {
                         val pitch = if (note) pitchSemitone(event.note) + 36 else 0
-                        out.push(if (note) (pitch / 12 shl 4) or (pitch % 12) else 255)
+                        out.push(
+                            when {
+                                event.note == CUT_NOTE -> 254
+                                note -> (pitch / 12 shl 4) or (pitch % 12)
+                                else -> 255
+                            }
+                        )
                         out.push(event.sample)
                     }
                 }

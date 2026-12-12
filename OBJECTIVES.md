@@ -368,3 +368,49 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
   parsing lê comprimentos e offsets do arquivo antes de validá-los; a
   integração em catálogos online depende de um validador limitado a buffers,
   testes de arquivos inválidos e uma implementação de backend dedicada.
+
+### Expansão do editor nativo (dezembro de 2026)
+
+- XM e IT: patterns de 1–256 linhas no modelo e importação/exportação;
+  seletor de tamanhos usuais no editor. Encurtar um pattern com eventos
+  nas linhas removidas é bloqueado. MOD e S3M permanecem com 64 linhas.
+- Notas: faixa completa de notas representáveis por XM, S3M e IT, mantendo
+  a codificação antiga dos projetos MOD. Piano, MIDI, seleção de blocos,
+  transposição e a grade usam o limite do formato selecionado.
+- FX: comandos nativos XM e S3M/IT podem ser editados por código; comandos
+  que não têm tradução MOD fiel não são descartados. A conversão entre
+  formatos é bloqueada quando não pode preservar os dados.
+- XM: envelopes de volume e panorama, sustain, loop, fadeout e parâmetros
+  de vibrato/afinação preservados. Pontos, sustain e fadeout editáveis.
+  Até 16 samples por instrumento com mapeamento de notas e oitavas; a
+  pré-audição escolhe a camada atribuída à tecla. OFF para release.
+- S3M/IT: samples PCM estéreo de 8/16 bits e importação de WAV estéreo;
+  operações de sample preservam os frames e exportação usa os canais
+  planares do formato. A audição rápida do editor ainda é mono; o player
+  nativo reproduz o arquivo exportado. CUT nativo e OFF no IT.
+- Persistência: serializar gravação/limpeza da fila evita uma gravação
+  atrasada sobrescrever o estado apagado.
+- Testes: round-trips de notas extremas, patterns variáveis, comandos
+  nativos, envelopes, keymaps e PCM estéreo. CI e testes em aparelho
+  continuam sendo as condições para considerar o lote validado.
+
+### Pendências reais e próximos passos
+
+- IT: modo instrumento (NNA/DCT/DCA, envelopes e keymaps), samples
+  comprimidos, taxas e parâmetros nativos não cobertos pelo subconjunto.
+- XM: afinação de precisão completa, loops ping-pong e algumas colunas de
+  volume especiais; controles gráficos de vibrato e loop de envelope.
+- AHX/HVL: novo backend com replayer auditado, limites do parser,
+  testes de fuzzing, duração, seek, subsongs e visualização; não anunciar
+  reprodução antes de estes testes passarem.
+- Teste de toque, áudio, rotação, desempenho e persistência no Android
+  físico, especialmente com músicas longas e instrumentos grandes.
+
+### Ideias para uma próxima fase
+
+- Modo aula: guia musical com exercício, notas sugeridas e explicação de FX.
+- Sintetizador chiptune integrado com edição de onda e modulação.
+- Gerador de ritmos e harmonias, sempre editáveis como patterns normais.
+- Arranjo visual de música, automação de efeitos e exportação de stems.
+- Editor gráfico de envelopes e análise espectral dos samples.
+- Remix não destrutivo de módulos compatíveis em um novo projeto.

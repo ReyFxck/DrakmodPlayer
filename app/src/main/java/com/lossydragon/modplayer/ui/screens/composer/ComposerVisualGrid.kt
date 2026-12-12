@@ -8,14 +8,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
-import com.lossydragon.modplayer.composer.encodePitch
+import com.lossydragon.modplayer.composer.TrackerFormat
 import com.lossydragon.modplayer.composer.TrackerPattern
+import com.lossydragon.modplayer.composer.encodePitch
 import com.lossydragon.modplayer.composer.noteName
 
 /** Optional visual views of the same pattern, not a separate song or conversion. */
 @Composable
 internal fun ComposerVisualGrid(
     pattern: TrackerPattern,
+    format: TrackerFormat,
     channel: Int,
     octave: Int,
     steps: Boolean,
@@ -45,7 +47,7 @@ internal fun ComposerVisualGrid(
             val pitch = if (steps) 12 else encodePitch(octave * 12 + lane)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (steps) "CH ${lane + 1}" else noteName(pitch),
+                    if (steps) "CH ${lane + 1}" else noteName(pitch, format),
                     Modifier.width(60.dp),
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.labelMedium,

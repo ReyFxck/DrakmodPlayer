@@ -92,15 +92,14 @@ object ModuleImporter {
             val next = b.advance(pos, header)
             val name = b.text(pos + 4, 22)
             val count = b.word(pos + 27)
-            require(count in 0..1) { "Multisample XM instruments are not editable yet" }
+            require(count in 0..16) { "XM editor supports up to 16 samples per instrument" }
             if (count == 0) {
                 pos = next
                 sample(name, ByteArray(0), 0, 0, false, 0, 0)
             } else {
                 require(header >= 243 && b.dword(pos + 29) >= 40)
-                require((pos + 33..pos + 128).all { b.u8(it) == 0 }) {
-                    "Multisample XM keymaps are not editable yet"
-                }
+                val keymap = List(96) { i -> b.u8(pos + 33 + i) }
+                require(keymap.all { it in 0 until count })
                 fun envelope(pan: Boolean): XmEnvelope {
                     val count = b.u8(pos + if (pan) 226 else 225)
                     require(count in 0..12)
@@ -118,28 +117,51 @@ object ModuleImporter {
                         loopEnd = if (flags and 4 != 0) b.u8(indices + 2) else -1,
                     )
                 }
-                val sh = next
-                val data = b.advance(sh, b.dword(pos + 29))
-                val length = b.dword(sh)
-                val end = b.advance(data, length)
-                val type = b.u8(sh + 14)
-                val tune = b.u8(sh + 13).toByte().toInt()
-                require(
-                    type in listOf(0, 1, 16, 17) && tune % 16 == 0 && b.u8(sh + 17) == 0
-                ) { "Unsupported XM sample type, tuning or pan" }
-                val bits = if (type and 16 != 0) 16 else 8
-                val stride = bits / 8
-                require(length % stride == 0 && length <= MAX_SAMPLE_BYTES * stride)
-                val pcm = ByteArray(length)
-                var last = 0
-                repeat(length / stride) { i ->
-                    val index = i * stride
-                    val delta = if (stride == 1) b.u8(data + index) else b.word(data + index)
-                    last = (last + delta) and (if (stride == 1) 255 else 65535)
-                    pcm[index] = last.toByte()
-                    if (stride == 2) pcm[index + 1] = (last shr 8).toByte()
+                val sampleHeaderSize = b.dword(pos + 29)
+                var data = b.advance(next, Math.multiplyExact(sampleHeaderSize, count))
+                val decoded = List(count) { index ->
+                    val sh = next + index * sampleHeaderSize
+                    val length = b.dword(sh)
+                    val end = b.advance(data, length)
+                    val type = b.u8(sh + 14)
+                    val tune = b.u8(sh + 13).toByte().toInt()
+                    require(
+                        type in listOf(0, 1, 16, 17) && tune % 16 == 0 && b.u8(sh + 17) == 0
+                    ) { "Unsupported XM sample type or tuning" }
+                    val bits = if (type and 16 != 0) 16 else 8
+                    val stride = bits / 8
+                    require(length % stride == 0 && length <= MAX_SAMPLE_BYTES * stride)
+                    val pcm = ByteArray(length)
+                    var last = 0
+                    repeat(length / stride) { i ->
+                        val offset = i * stride
+                        val delta = if (stride == 1) b.u8(data + offset) else b.word(data + offset)
+                        last = (last + delta) and (if (stride == 1) 255 else 65535)
+                        pcm[offset] = last.toByte()
+                        if (stride == 2) pcm[offset + 1] = (last shr 8).toByte()
+                    }
+                    data = end
+                    val loopStart = b.dword(sh + 4)
+                    val loopLength = b.dword(sh + 8)
+                    require(loopStart % stride == 0 && loopLength % stride == 0)
+                    sample(
+                        if (index == 0) name else b.text(sh + 18, 22),
+                        pcm,
+                        b.u8(sh + 12),
+                        tune / 16,
+                        type and 1 != 0,
+                        loopStart / stride,
+                        loopLength / stride,
+                        bits,
+                    ).copy(
+                        xmSettings = XmInstrumentSettings(
+                            panning = b.u8(sh + 15),
+                            relativeNote = b.u8(sh + 16).toByte().toInt(),
+                        ),
+                    )
                 }
-                val settings = XmInstrumentSettings(
+                val primary = decoded.first()
+                val settings = primary.xmSettings.copy(
                     volume = envelope(false),
                     pan = envelope(true),
                     fadeout = b.word(pos + 239),
@@ -147,23 +169,11 @@ object ModuleImporter {
                     vibratoSweep = b.u8(pos + 236),
                     vibratoDepth = b.u8(pos + 237),
                     vibratoRate = b.u8(pos + 238),
-                    panning = b.u8(sh + 15),
-                    relativeNote = b.u8(sh + 16).toByte().toInt(),
+                    keymap = keymap,
+                    layers = decoded.drop(1).map(XmSampleLayer::fromSample),
                 )
-                pos = end
-                val loopStart = b.dword(sh + 4)
-                val loopLength = b.dword(sh + 8)
-                require(loopStart % stride == 0 && loopLength % stride == 0)
-                sample(
-                    name,
-                    pcm,
-                    b.u8(sh + 12),
-                    tune / 16,
-                    type and 1 != 0,
-                    loopStart / stride,
-                    loopLength / stride,
-                    bits,
-                ).copy(xmSettings = settings)
+                pos = data
+                primary.copy(xmSettings = settings)
             }
         }
         require(pos == b.size) { "Unsupported trailing XM data" }
@@ -278,7 +288,7 @@ object ModuleImporter {
                 val end = b.advance(offset, if (it) size + 8 else size)
                 var pos = offset + if (it) 8 else 2
                 val masks = IntArray(channels)
-                val previous = Array(channels) { intArrayOf(255, 0, -1, 0, 0) }
+                val previous = Array(channels) { intArrayOf(-1, 0, -1, 0, 0) }
                 var row = 0
                 while (row < rowCount) {
                     require(pos < end)
@@ -289,7 +299,7 @@ object ModuleImporter {
                     }
                     val channel = if (it) (tag and 127) - 1 else tag and 31
                     require(channel in 0 until channels)
-                    val values = intArrayOf(255, 0, -1, 0, 0)
+                    val values = intArrayOf(-1, 0, -1, 0, 0)
                     if (it) {
                         if (tag and 128 != 0) masks[channel] = b.u8(pos++)
                         val mask = masks[channel]
@@ -317,7 +327,9 @@ object ModuleImporter {
                     }
                     val raw = values[0]
                     val note = when {
-                        raw == 255 -> EMPTY_NOTE
+                        raw == -1 || (!it && raw == 255) -> EMPTY_NOTE
+                        raw == 254 -> CUT_NOTE
+                        it && raw == 255 -> KEY_OFF_NOTE
                         it -> {
                             require(raw in 0..119) { "Unsupported IT note or key-off" }
                             encodePitch(raw - 48)
@@ -334,7 +346,7 @@ object ModuleImporter {
                         row * channels + channel,
                         note,
                         values[1],
-                        runCatching { effect(values[3], values[4], it) }.getOrElse {
+                        runCatching { effect(values[3], values[4], it) }.getOrElse { _ ->
                             nativeEffect(
                                 if (it) TrackerFormat.IT else TrackerFormat.S3M,
                                 values[3],

@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 
 const val TRACK_CHANNELS = 4
 const val TRACK_ROWS = 64
+const val CUT_NOTE = -4
 const val KEY_OFF_NOTE = -3
 const val HOLD_NOTE = -2
 const val EMPTY_NOTE = -1
@@ -107,7 +108,7 @@ data class TrackerPattern(
     init {
         require(channelCount in TRACK_CHANNELS..MAX_TRACK_CHANNELS)
         require(notes.size % channelCount == 0 && rowCount in 1..MAX_PATTERN_ROWS)
-        require(notes.all { it in KEY_OFF_NOTE until NOTE_COUNT })
+        require(notes.all { it in CUT_NOTE until NOTE_COUNT })
         require(samples.size == notes.size && samples.all { it in 0..MAX_INSTRUMENTS })
         require(effects.size == notes.size && effects.all(::validEffect))
         require(noteVolumes.size == notes.size && noteVolumes.all { it in -1..64 })
@@ -138,7 +139,7 @@ data class TrackerPattern(
 
     fun withNote(row: Int, channel: Int, note: Int, sample: Int = 0): TrackerPattern {
         require(row in 0 until rowCount && channel in 0 until channelCount)
-        require(note in KEY_OFF_NOTE until NOTE_COUNT && sample in 0..MAX_INSTRUMENTS)
+        require(note in CUT_NOTE until NOTE_COUNT && sample in 0..MAX_INSTRUMENTS)
         val index = row * channelCount + channel
         return copy(
             notes = notes.toMutableList().apply { set(index, note) },
@@ -317,10 +318,17 @@ enum class TrackerFormat(val extension: String, val description: String) {
             IT -> -48..71
         }
 
+    val displayOctaveOffset: Int get() = when (this) {
+        MOD -> 2
+        XM, S3M -> 3
+        IT -> 4
+    }
+
     val variableRows: Boolean get() = this == XM || this == IT
 
     fun supportsNote(note: Int): Boolean = when (note) {
-        KEY_OFF_NOTE -> this == XM
+        KEY_OFF_NOTE -> this == XM || this == IT
+        CUT_NOTE -> this == S3M || this == IT
         EMPTY_NOTE, HOLD_NOTE -> true
         else -> note in 0 until NOTE_COUNT && pitchSemitone(note) in pitchRange
     }
@@ -509,16 +517,18 @@ data class TrackerProject(
 
 private val pitches = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 
-fun noteName(note: Int): String = when (note) {
+fun noteName(note: Int, format: TrackerFormat = TrackerFormat.MOD): String = when (note) {
     EMPTY_NOTE -> "—"
     HOLD_NOTE -> "==="
     KEY_OFF_NOTE -> "OFF"
-    else -> pitches[note % 12] + (Math.floorDiv(pitchSemitone(note), 12) + 2)
+    CUT_NOTE -> "CUT"
+    else -> pitches[note % 12] + (Math.floorDiv(pitchSemitone(note), 12) + format.displayOctaveOffset)
 }
 
-fun trackerNoteName(note: Int): String = when (note) {
+fun trackerNoteName(note: Int, format: TrackerFormat = TrackerFormat.MOD): String = when (note) {
     EMPTY_NOTE -> "---"
     HOLD_NOTE -> "==="
     KEY_OFF_NOTE -> "OFF"
-    else -> pitches[note % 12].padEnd(2, '-') + (Math.floorDiv(pitchSemitone(note), 12) + 2)
+    CUT_NOTE -> "CUT"
+    else -> pitches[note % 12].padEnd(2, '-') + (Math.floorDiv(pitchSemitone(note), 12) + format.displayOctaveOffset)
 }

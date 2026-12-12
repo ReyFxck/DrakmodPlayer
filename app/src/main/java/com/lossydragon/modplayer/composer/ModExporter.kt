@@ -194,6 +194,29 @@ object ModExporter {
     ): ShortArray {
         val volume = if (project.instrumentMuted(index)) 0 else project.instrumentVolume(index)
         val frames = 22_050 * durationMillis.coerceIn(250, 16_000) / 1000
+        val custom = project.customSamples.getOrNull(index - project.factoryCount)
+        if (project.format == TrackerFormat.XM && custom != null) {
+            val key = pitchSemitone(note) + 36
+            val slot = custom.xmSettings.keymap.getOrElse(key) { 0 }
+            val layer = custom.xmSettings.layers.getOrNull(slot - 1)?.asset
+            val asset = layer ?: custom
+            val selected = if (layer == null) {
+                instrument(project, index)
+            } else {
+                Instrument(
+                    name = asset.name,
+                    data = if (asset.emptySlot) ByteArray(0) else asset.pcm,
+                    loop = asset.loopEnabled && !asset.emptySlot,
+                    loopStart = asset.loopStart,
+                    loopEnd = asset.loopEnd,
+                    finetune = asset.finetune,
+                    nativeData = asset.nativePcm,
+                    bitsPerSample = asset.bitsPerSample,
+                )
+            }
+            val loudness = if (project.instrumentMuted(index)) 0 else layer?.volume ?: volume
+            return audition(selected, note, loudness, frames, asset.xmSettings.relativeNote)
+        }
         return audition(instrument(project, index), note, volume, frames)
     }
 
@@ -201,7 +224,8 @@ object ModExporter {
         sample: Instrument,
         note: Int,
         volume: Int,
-        frames: Int
+        frames: Int,
+        relativeNote: Int = 0
     ): ShortArray {
         require(note in 0 until NOTE_COUNT)
         val tuning = 2.0.pow(sample.finetune / 96.0)
@@ -210,7 +234,7 @@ object ModExporter {
         } else {
             periods[0] / 2.0.pow(pitchSemitone(note) / 12.0)
         }
-        val rate = 3_546_895.0 / period / 22_050 * tuning
+        val rate = 3_546_895.0 / period / 22_050 * tuning * 2.0.pow(relativeNote / 12.0)
         return ShortArray(frames) { i ->
             val index = (i * rate).toInt()
             val sampleIndex = if (sample.loop && index >= sample.loopEnd) {

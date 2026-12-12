@@ -130,4 +130,8 @@
     <string name="composer_pan_envelope">Pan envelope</string>
     <string name="composer_fadeout">Fadeout</string>
     <string name="composer_envelope_tick">Tick</string>
+    <string name="composer_xm_layers">Sample layers: %1$d</string>
+    <string name="composer_add_layer">Add layer from instrument</string>
+    <string name="composer_layer_mapping">Select the sample layer to assign to each note.</string>
+    <string name="composer_map_octave">Assign octave</string>
 </resources>

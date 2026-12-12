@@ -1,6 +1,7 @@
 package com.lossydragon.modplayer.composer
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 @Serializable
 data class XmEnvelopePoint(val tick: Int, val value: Int) {
@@ -40,12 +41,64 @@ data class XmInstrumentSettings(
     val vibratoDepth: Int = 0,
     val vibratoRate: Int = 0,
     val panning: Int = 128,
-    val relativeNote: Int = 0
+    val relativeNote: Int = 0,
+    val keymap: List<Int> = List(96) { 0 },
+    val layers: List<XmSampleLayer> = emptyList()
 ) {
     init {
         require(fadeout in 0..65535)
         require(vibratoType in 0..3 && vibratoSweep in 0..255)
         require(vibratoDepth in 0..15 && vibratoRate in 0..63)
         require(panning in 0..255 && relativeNote in -96..95)
+        require(layers.size <= 15 && keymap.size == 96 && keymap.all { it in 0..layers.size })
+    }
+}
+
+/** Separate PCM layer so JSON cannot recursively nest instruments. */
+@Serializable
+data class XmSampleLayer(
+    val name: String,
+    val pcmBase64: String,
+    val volume: Int,
+    val finetune: Int,
+    val loopEnabled: Boolean,
+    val loopStart: Int,
+    val loopEnd: Int,
+    val emptySlot: Boolean,
+    val bitsPerSample: Int,
+    val panning: Int = 128,
+    val relativeNote: Int = 0
+) {
+    @Transient
+    internal val asset = SampleAsset(
+        name = name,
+        pcmBase64 = pcmBase64,
+        volume = volume,
+        finetune = finetune,
+        loopEnabled = loopEnabled,
+        loopStart = loopStart,
+        loopEnd = loopEnd,
+        emptySlot = emptySlot,
+        bitsPerSample = bitsPerSample,
+        xmSettings = XmInstrumentSettings(panning = panning, relativeNote = relativeNote),
+    )
+
+    companion object {
+        fun fromSample(sample: SampleAsset): XmSampleLayer {
+            require(sample.channels == 1)
+            return XmSampleLayer(
+                sample.name,
+                sample.pcmBase64,
+                sample.volume,
+                sample.finetune,
+                sample.loopEnabled,
+                sample.loopStart,
+                sample.loopEnd,
+                sample.emptySlot,
+                sample.bitsPerSample,
+                sample.xmSettings.panning,
+                sample.xmSettings.relativeNote,
+            )
+        }
     }
 }

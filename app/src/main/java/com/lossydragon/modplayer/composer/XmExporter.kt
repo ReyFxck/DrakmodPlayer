@@ -48,7 +48,10 @@ object XmExporter {
             }
         }
         instruments.forEachIndexed { index, sample ->
-            if (sample.data.isEmpty()) {
+            val custom = project.customSamples.getOrNull(index - project.factoryCount)
+            val settings = custom?.xmSettings ?: XmInstrumentSettings()
+            val layers = settings.layers.map { it.asset }
+            if (sample.data.isEmpty() && layers.isEmpty()) {
                 out.le(29, 4)
                 out.ascii(sample.name, 22)
                 out.write(0)
@@ -57,11 +60,9 @@ object XmExporter {
                 out.le(263, 4)
                 out.ascii(sample.name, 22)
                 out.write(0)
-                out.le(1, 2)
+                out.le(1 + layers.size, 2)
                 out.le(40, 4)
-                val settings = project.customSamples.getOrNull(index - project.factoryCount)
-                    ?.xmSettings ?: XmInstrumentSettings()
-                repeat(96) { out.write(0) }
+                settings.keymap.forEach(out::write)
                 listOf(settings.volume, settings.pan).forEach { envelope ->
                     repeat(12) { point ->
                         val value = envelope.points.getOrNull(point)
@@ -84,33 +85,67 @@ object XmExporter {
                 out.write(settings.vibratoRate)
                 out.le(settings.fadeout, 2)
                 repeat(22) { out.write(0) }
-                val stride = sample.bitsPerSample / 8
-                out.le(sample.nativeData.size, 4)
-                out.le(if (sample.loop) sample.loopStart * stride else 0, 4)
-                out.le(if (sample.loop) (sample.loopEnd - sample.loopStart) * stride else 0, 4)
-                out.write(
-                    if (project.instrumentMuted(index)) 0 else project.instrumentVolume(index)
-                )
-                out.write((sample.finetune * 16) and 255)
-                out.write((if (sample.loop) 1 else 0) or (if (stride == 2) 16 else 0))
-                out.write(settings.panning)
-                out.write(settings.relativeNote and 255)
-                out.write(0)
-                out.ascii(sample.name, 22)
-                var previous = 0
-                repeat(sample.data.size) { index ->
-                    val value = if (stride == 1) {
-                        sample.nativeData[index].toInt() and 255
-                    } else {
-                        (sample.nativeData[index * 2].toInt() and 255) or
-                            ((sample.nativeData[index * 2 + 1].toInt() and 255) shl 8)
-                    }
-                    out.le(value - previous, stride)
-                    previous = value
+
+                val primaryVolume = if (project.instrumentMuted(index)) 0 else project.instrumentVolume(index)
+                out.sampleHeader(sample, primaryVolume, settings)
+                val nativeLayers = layers.map { layer ->
+                    ModExporter.Instrument(
+                        name = layer.name,
+                        data = if (layer.emptySlot) ByteArray(0) else layer.pcm,
+                        loop = layer.loopEnabled && !layer.emptySlot,
+                        loopStart = layer.loopStart,
+                        loopEnd = layer.loopEnd,
+                        finetune = layer.finetune,
+                        nativeData = if (layer.emptySlot) ByteArray(0) else layer.nativePcm,
+                        bitsPerSample = layer.bitsPerSample,
+                    )
                 }
+                nativeLayers.forEachIndexed { i, layer ->
+                    val asset = layers[i]
+                    out.sampleHeader(
+                        layer,
+                        if (project.instrumentMuted(index)) 0 else asset.volume,
+                        asset.xmSettings,
+                    )
+                }
+                out.sampleData(sample)
+                nativeLayers.forEach { out.sampleData(it) }
             }
         }
         return out.toByteArray()
+    }
+
+    private fun ByteArrayOutputStream.sampleHeader(
+        sample: ModExporter.Instrument,
+        volume: Int,
+        settings: XmInstrumentSettings
+    ) {
+        val stride = sample.bitsPerSample / 8
+        le(sample.nativeData.size, 4)
+        le(if (sample.loop) sample.loopStart * stride else 0, 4)
+        le(if (sample.loop) (sample.loopEnd - sample.loopStart) * stride else 0, 4)
+        write(volume)
+        write((sample.finetune * 16) and 255)
+        write((if (sample.loop) 1 else 0) or (if (stride == 2) 16 else 0))
+        write(settings.panning)
+        write(settings.relativeNote and 255)
+        write(0)
+        ascii(sample.name, 22)
+    }
+
+    private fun ByteArrayOutputStream.sampleData(sample: ModExporter.Instrument) {
+        val stride = sample.bitsPerSample / 8
+        var previous = 0
+        repeat(sample.data.size) { index ->
+            val value = if (stride == 1) {
+                sample.nativeData[index].toInt() and 255
+            } else {
+                (sample.nativeData[index * 2].toInt() and 255) or
+                    ((sample.nativeData[index * 2 + 1].toInt() and 255) shl 8)
+            }
+            le(value - previous, stride)
+            previous = value
+        }
     }
 
     private fun ByteArrayOutputStream.le(value: Int, count: Int) {

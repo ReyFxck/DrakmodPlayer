@@ -39,10 +39,15 @@ A spiritual successor to [cmatsuoka/xmp-android](https://github.com/cmatsuoka/xm
 - **Public catalogues** — search [Modland](https://modland.com/) and [Scene.org](https://files.scene.org/) without an API key; download original tracker files into source-specific library folders.
 
 ### Composition (early preview)
-- **Create tab** — build original four-channel patterns using a virtual keyboard, step grid
-  or basic piano roll, with generated instruments, tempo and volume controls.
-- **Projects** — automatic local draft, undo/redo, JSON import/export and real MOD export.
-- Preview through the existing player; press Play again after editing to hear the updated module.
+- **Create tab** — landscape tracker editor with 4–32 channels (S3M: up to 16),
+  virtual piano, MIDI, step grid, piano roll, pattern blocks and an order editor.
+- **Projects** — automatic local draft, undo/redo, JSON, native MOD/XM/S3M/IT
+  import/export for the supported editable subset, plus WAV rendering.
+- **Native editing** — variable-length XM/IT patterns, independent volume and FX
+  in advanced formats, PCM 8/16-bit samples, stereo PCM in S3M/IT, XM envelopes
+  and sample keymaps. Imports that cannot be preserved are rejected.
+- Preview through the existing player, including compatible live MOD note edits.
+  See [OBJECTIVES.md](OBJECTIVES.md) for current limitations and the roadmap.
 
 ### Interface
 - **Material 3 Expressive** UI with dynamic theming

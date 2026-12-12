@@ -24,6 +24,10 @@ import com.lossydragon.modplayer.composer.TrackerFormat
 import com.lossydragon.modplayer.composer.TrackerProject
 import com.lossydragon.modplayer.composer.XmEnvelope
 import com.lossydragon.modplayer.composer.XmEnvelopePoint
+import com.lossydragon.modplayer.composer.XmInstrumentSettings
+import com.lossydragon.modplayer.composer.XmSampleLayer
+import com.lossydragon.modplayer.composer.encodePitch
+import com.lossydragon.modplayer.composer.noteName
 
 @Composable
 internal fun InstrumentEditor(
@@ -236,8 +240,19 @@ internal fun InstrumentEditor(
                             )
                         }
                         if (sample != null) {
-                            if (project.format == TrackerFormat.XM && !sample.emptySlot) {
+                            if (project.format == TrackerFormat.XM && (!sample.emptySlot || sample.xmSettings.layers.isNotEmpty())) {
                                 val settings = sample.xmSettings
+                                XmLayersEditor(
+                                    project = project,
+                                    instrumentIndex = index,
+                                    settings = settings,
+                                    enabled = !busy,
+                                    onChange = { updated ->
+                                        onEdit { p ->
+                                            p.editSample(index) { it.copy(xmSettings = updated) }
+                                        }
+                                    },
+                                )
                                 listOf(false, true).forEach { pan ->
                                     XmEnvelopeEditor(
                                         envelope = if (pan) settings.pan else settings.volume,
@@ -362,6 +377,127 @@ internal fun InstrumentEditor(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun XmLayersEditor(
+    project: TrackerProject,
+    instrumentIndex: Int,
+    settings: XmInstrumentSettings,
+    enabled: Boolean,
+    onChange: (XmInstrumentSettings) -> Unit
+) {
+    var expanded by remember(instrumentIndex) { mutableStateOf(false) }
+    var addMenu by remember { mutableStateOf(false) }
+    var octave by remember(instrumentIndex) { mutableIntStateOf(3) }
+    var selectedLayer by remember(instrumentIndex) { mutableIntStateOf(0) }
+    val layer = selectedLayer.coerceIn(0, settings.layers.size)
+    TextButton(onClick = { expanded = !expanded }) {
+        Text(stringResource(R.string.composer_xm_layers, settings.layers.size + 1))
+    }
+    if (!expanded) return
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        (0..settings.layers.size).forEach { slot ->
+            FilterChip(
+                selected = slot == layer,
+                onClick = { selectedLayer = slot },
+                label = { Text(if (slot == 0) "01" else "${slot + 1} " + settings.layers[slot - 1].name) },
+            )
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box {
+            TextButton(
+                enabled = enabled && settings.layers.size < 15,
+                onClick = { addMenu = true },
+            ) { Text(stringResource(R.string.composer_add_layer)) }
+            DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
+                repeat(project.instrumentCount) { slot ->
+                    val source = ModExporter.instrument(project, slot)
+                    if (source.data.isNotEmpty()) {
+                        DropdownMenuItem(
+                            text = { Text(instrumentLabel(project, slot)) },
+                            onClick = {
+                                val asset = project.customSamples.getOrNull(slot - project.factoryCount)
+                                    ?: SampleAsset.fromPcm(source.name, source.data)
+                                        .copy(
+                                            volume = project.instrumentVolume(slot),
+                                            loopEnabled = source.loop,
+                                            loopStart = source.loopStart,
+                                            loopEnd = source.loopEnd,
+                                        )
+                                if (asset.channels == 1) {
+                                    onChange(settings.copy(layers = settings.layers + XmSampleLayer.fromSample(asset)))
+                                    selectedLayer = settings.layers.size + 1
+                                }
+                                addMenu = false
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        TextButton(
+            enabled = enabled && layer > 0,
+            onClick = {
+                onChange(
+                    settings.copy(
+                        layers = settings.layers.filterIndexed { i, _ -> i != layer - 1 },
+                        keymap = settings.keymap.map { slot ->
+                            when {
+                                slot == layer -> 0
+                                slot > layer -> slot - 1
+                                else -> slot
+                            }
+                        },
+                    ),
+                )
+                selectedLayer = 0
+            },
+        ) { Text(stringResource(R.string.delete)) }
+        Spacer(Modifier.weight(1f))
+        TextButton(enabled = octave > 0, onClick = { octave-- }) { Text("−") }
+        Text("Oct ${octave + 1}")
+        TextButton(enabled = octave < 7, onClick = { octave++ }) { Text("+") }
+    }
+    Text(stringResource(R.string.composer_layer_mapping))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        repeat(12) { pitch ->
+            val key = octave * 12 + pitch
+            FilterChip(
+                selected = settings.keymap[key] == layer,
+                enabled = enabled,
+                onClick = {
+                    onChange(settings.copy(keymap = settings.keymap.toMutableList().apply {
+                        set(key, layer)
+                    }))
+                },
+                label = { Text("${noteName(encodePitch(key - 36), TrackerFormat.XM)}: ${settings.keymap[key] + 1}") },
+            )
+        }
+    }
+    TextButton(
+        enabled = enabled,
+        onClick = {
+            onChange(settings.copy(keymap = settings.keymap.mapIndexed { i, old ->
+                if (i / 12 == octave) layer else old
+            }))
+        },
+    ) { Text(stringResource(R.string.composer_map_octave)) }
+    val extra = settings.layers.getOrNull(layer - 1)
+    if (extra != null) {
+        CommitSlider(
+            label = stringResource(R.string.composer_fx_volume),
+            value = extra.volume,
+            range = 0..64,
+            enabled = enabled,
+            onCommit = { volume ->
+                onChange(settings.copy(layers = settings.layers.mapIndexed { i, old ->
+                    if (i == layer - 1) old.copy(volume = volume) else old
+                }))
+            },
+        )
     }
 }
 
