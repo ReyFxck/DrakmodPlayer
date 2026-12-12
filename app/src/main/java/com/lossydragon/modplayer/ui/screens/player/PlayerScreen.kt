@@ -1,6 +1,8 @@
 package com.lossydragon.modplayer.ui.screens.player
 
+import androidx.compose.animation.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.*
@@ -9,6 +11,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.SheetValue.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.vector.*
 import androidx.compose.ui.platform.*
@@ -337,6 +340,10 @@ private fun PlayerScreenContent(
         }
     }
 
+    var controlsCollapsed by rememberSaveable { mutableStateOf(false) }
+    var controlsDrag by remember { mutableFloatStateOf(0f) }
+    val dragThreshold = with(LocalDensity.current) { 36.dp.toPx() }
+
     Scaffold(
         modifier = modifier,
         snackbarHost = { SnackbarHost(hostState = snackBarHostState) },
@@ -397,37 +404,90 @@ private fun PlayerScreenContent(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     HorizontalDivider(modifier = Modifier.fillMaxWidth())
-                    PatternInfoRow(frameInfo = frameInfo)
-                    PlaybackProgress(
-                        frameInfo = frameInfo,
-                        onSeek = { onAction(PlayerAction.OnSeek(it)) },
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    ChipList(
-                        isShuffle = state.isShuffle,
-                        repeatMode = state.repeatMode,
-                        isSubSongs = state.playAllSequences,
-                        onShuffle = { onAction(PlayerAction.OnShuffle) },
-                        onLoop = { onAction(PlayerAction.OnLoop) },
-                        onModInfo = { onAction(PlayerAction.OnModInfo) },
-                        onShowSongMessage = { onAction(PlayerAction.OnSongMessage) },
-                        onShowSongInstruments = { onAction(PlayerAction.OnInstruments) },
-                        onPlaySubSongs = { onAction(PlayerAction.OnAllSequences) },
-                        onShowDurations = { onAction(PlayerAction.OnDurationSheet(true)) },
-                        onAudioInfo = { onAction(PlayerAction.OnAudioInfo) }
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    TransportRow(
-                        status = state.status,
-                        hasNext = state.hasNext,
-                        hasPrev = state.hasPrevious,
-                        onStop = { onAction(PlayerAction.OnStop) },
-                        onPrev = { onAction(PlayerAction.OnPrevious) },
-                        onPlayPause = { onAction(PlayerAction.OnPlayPause) },
-                        onNext = { onAction(PlayerAction.OnNext) },
-                        onQueueSheet = { onAction(PlayerAction.OnQueueSheet(true)) }
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
+                    // Only the header handles vertical dragging; seeking and the pattern view
+                    // retain their own gestures. The toggle also works without a swipe.
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .draggable(
+                                state = rememberDraggableState { delta -> controlsDrag += delta },
+                                orientation = Orientation.Vertical,
+                                onDragStarted = { controlsDrag = 0f },
+                                onDragStopped = {
+                                    if (controlsDrag >= dragThreshold) controlsCollapsed = true
+                                    if (controlsDrag <= -dragThreshold) controlsCollapsed = false
+                                    controlsDrag = 0f
+                                },
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PatternInfoRow(frameInfo = frameInfo, modifier = Modifier.weight(1f))
+                        if (controlsCollapsed) {
+                            val playing = state.status == PlaybackStatus.PLAYING
+                            IconButton(onClick = { onAction(PlayerAction.OnPlayPause) }) {
+                                Icon(
+                                    imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = stringResource(
+                                        if (playing) R.string.desc_pause else R.string.play
+                                    ),
+                                )
+                            }
+                        }
+                        IconButton(onClick = { controlsCollapsed = !controlsCollapsed }) {
+                            Icon(
+                                imageVector = if (controlsCollapsed) {
+                                    Icons.Default.KeyboardArrowUp
+                                } else {
+                                    Icons.Default.KeyboardArrowDown
+                                },
+                                contentDescription = stringResource(
+                                    if (controlsCollapsed) {
+                                        R.string.desc_expand_player_controls
+                                    } else {
+                                        R.string.desc_collapse_player_controls
+                                    }
+                                ),
+                            )
+                        }
+                    }
+                    AnimatedVisibility(
+                        visible = !controlsCollapsed,
+                        enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(),
+                        exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut(),
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            PlaybackProgress(
+                                frameInfo = frameInfo,
+                                onSeek = { onAction(PlayerAction.OnSeek(it)) },
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            ChipList(
+                                isShuffle = state.isShuffle,
+                                repeatMode = state.repeatMode,
+                                isSubSongs = state.playAllSequences,
+                                onShuffle = { onAction(PlayerAction.OnShuffle) },
+                                onLoop = { onAction(PlayerAction.OnLoop) },
+                                onModInfo = { onAction(PlayerAction.OnModInfo) },
+                                onShowSongMessage = { onAction(PlayerAction.OnSongMessage) },
+                                onShowSongInstruments = { onAction(PlayerAction.OnInstruments) },
+                                onPlaySubSongs = { onAction(PlayerAction.OnAllSequences) },
+                                onShowDurations = { onAction(PlayerAction.OnDurationSheet(true)) },
+                                onAudioInfo = { onAction(PlayerAction.OnAudioInfo) }
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            TransportRow(
+                                status = state.status,
+                                hasNext = state.hasNext,
+                                hasPrev = state.hasPrevious,
+                                onStop = { onAction(PlayerAction.OnStop) },
+                                onPrev = { onAction(PlayerAction.OnPrevious) },
+                                onPlayPause = { onAction(PlayerAction.OnPlayPause) },
+                                onNext = { onAction(PlayerAction.OnNext) },
+                                onQueueSheet = { onAction(PlayerAction.OnQueueSheet(true)) }
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                        }
+                    }
                 }
             }
         },

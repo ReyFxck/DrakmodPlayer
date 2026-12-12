@@ -47,6 +47,8 @@
     <string name="desc_open_queue">Open Queue</string>
     <string name="desc_pause">Pause</string>
     <string name="desc_player_view">Switch view</string>
+    <string name="desc_collapse_player_controls">Collapse player controls</string>
+    <string name="desc_expand_player_controls">Expand player controls</string>
     <string name="desc_previous">Previous</string>
     <string name="desc_remove_from_playlist">Remove from playlist</string>
     <string name="desc_repeat">Repeat</string>

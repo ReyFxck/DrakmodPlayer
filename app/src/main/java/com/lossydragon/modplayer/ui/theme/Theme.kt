@@ -61,7 +61,7 @@ fun AppTheme(
     val activity = LocalActivity.current as? ComponentActivity
     LaunchedEffect(activity, isDark) { activity?.setEdgeToEdgeConfig(isDark) }
 
-    MaterialTheme(
+    MaterialExpressiveTheme(
         colorScheme = colorScheme,
         content = content,
     )
