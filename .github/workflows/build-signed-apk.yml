@@ -1,6 +1,6 @@
 name: Build signed APK
 
-# Reusable: builds and signs the release APK and uploads it as an artifact. Called by
+# Reusable: checks signing configuration, then builds and signs the release APK. Called by
 # release-build.yml (rolling pre-release) and release.yml (full release).
 on:
   workflow_call:
@@ -11,19 +11,46 @@ on:
         value: ${{ jobs.build.outputs.version_name }}
       artifact:
         description: Name of the uploaded artifact holding the APK
-        value: signed-apk
+        value: ${{ jobs.build.outputs.artifact }}
 
 permissions:
   contents: read
 
 jobs:
+  check-signing:
+    name: Check signing configuration
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - name: Check available signing secrets
+        id: check
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ready=true
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::notice::Signed release skipped: missing $name."
+              ready=false
+            fi
+          done
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build signed release APK
+    needs: check-signing
+    if: needs.check-signing.outputs.ready == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
       version_code: ${{ steps.version.outputs.version_code }}
       version_name: ${{ steps.version.outputs.version_name }}
+      artifact: ${{ steps.artifact.outputs.name }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -120,3 +147,7 @@ jobs:
           path: dist/*.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Report uploaded artifact
+        id: artifact
+        run: echo "name=signed-apk" >> "$GITHUB_OUTPUT"

@@ -70,8 +70,11 @@ object WavImporter {
                 val index = offset + channel * (bits / 8)
                 val value = when {
                     format == 3 -> Float.fromBits(bytes.u32(index).toInt()).toDouble()
+
                     bits == 8 -> ((bytes[index].toInt() and 255) - 128) / 128.0
+
                     bits == 16 -> bytes.u16(index).toShort().toInt() / 32768.0
+
                     bits == 24 -> {
                         val high = (bytes[index + 2].toInt() and 255) shl 16
                         val signed = (bytes.u16(index) or high) shl 8 shr 8

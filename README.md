@@ -88,14 +88,19 @@ A spiritual successor to [cmatsuoka/xmp-android](https://github.com/cmatsuoka/xm
   `renderer/src/main/cpp/patches/openmpt-waveform-api.patch` (adds channel/sample state and
   per-channel mute to the C API). After the first build `git status` will therefore show the
   submodule as modified — that is expected; don't commit or reset it.
-- The Mod Archive search needs an API key: set `modArchiveApiKey="your-key"` (quotes included —
-  the value is used as a Java string literal) in `~/.gradle/gradle.properties`, or
+- The Mod Archive search needs an API key: set `modArchiveApiKey=your-key` (optional quotes
+  are also accepted) in `~/.gradle/gradle.properties`, or
   `ORG_GRADLE_PROJECT_modArchiveApiKey` in the environment. Without one the app builds
   fine; only Mod Archive search and random discovery require the key (a key entered in the
   Downloads section of Preferences always takes precedence over the compiled-in one).
   Modland and Scene.org remain available without a key. The first Modland search downloads
   a compressed catalogue, cached for seven days; Scene.org uses its public JSON search.
   These integrations were inspired by Authentic_Hell’s Aura Player.
+- GitHub Actions runs the debug APK, Kotlin style, unit tests and Android lint on pushes.
+  Signed pre-releases and releases are manual only. They require the fork's own
+  `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD` secrets;
+  missing signing configuration skips signed builds and publication (no failure).
+  `MOD_ARCHIVE_API_KEY` is optional and is not a signing credential.
 
 ---
 

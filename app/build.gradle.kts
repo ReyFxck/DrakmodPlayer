@@ -59,8 +59,16 @@ android {
         //noinspection ChromeOsAbiSupport
         ndk.abiFilters += listOf("armeabi-v7a", "arm64-v8a")
 
-        val apiKey = project.property("modArchiveApiKey") as String
-        buildConfigField("String", "API_KEY", apiKey)
+        // Accept the existing quoted property as well as a raw or absent CI secret.
+        val apiKey = providers.environmentVariable("ORG_GRADLE_PROJECT_modArchiveApiKey")
+            .orElse(providers.gradleProperty("modArchiveApiKey"))
+            .orNull.orEmpty().removeSurrounding("\"")
+        val apiKeyLiteral = apiKey.replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\r", "\\r")
+            .replace("\n", "\\n")
+            .replace("\t", "\\t")
+        buildConfigField("String", "API_KEY", "\"$apiKeyLiteral\"")
     }
     signingConfigs {
         create("release") {

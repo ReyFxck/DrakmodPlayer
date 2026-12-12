@@ -82,6 +82,7 @@ jobs:
   publish:
     name: Publish release
     needs: build
+    if: needs.build.outputs.artifact != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write
