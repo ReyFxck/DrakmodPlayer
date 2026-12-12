@@ -1,6 +1,9 @@
 package com.lossydragon.modplayer.ui
 
+import android.annotation.SuppressLint
+import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
 import androidx.compose.animation.*
 import androidx.compose.foundation.layout.*
@@ -55,6 +58,7 @@ private enum class MainTab(
  * saveable, each tab's content lives in a [SaveableStateHolder] slot that is kept while hidden
  * (sub back stacks, scroll positions), and the tab ViewModels are activity scoped.
  */
+@SuppressLint("SourceLockedOrientationActivity")
 @Composable
 fun MainNavigation(
     onNavigateToPlayer: () -> Unit,
@@ -68,6 +72,18 @@ fun MainNavigation(
     val currentTab = MainTab.entries[tabIndex]
     val selectTab = { tab: MainTab -> tabIndex = tab.ordinal }
     val tabStateHolder = rememberSaveableStateHolder()
+    val activity = LocalActivity.current
+    DisposableEffect(activity, currentTab) {
+        val previous = activity?.requestedOrientation
+        if (currentTab == MainTab.Composer) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        onDispose {
+            if (currentTab == MainTab.Composer && previous != null) {
+                activity?.requestedOrientation = previous
+            }
+        }
+    }
 
     BackHandler(enabled = currentTab != MainTab.Browser) { selectTab(MainTab.Browser) }
 
@@ -76,39 +92,41 @@ fun MainNavigation(
     Scaffold(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
-            Column {
-                AnimatedVisibility(
-                    visible = playerState.currentModule != null,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut(),
-                ) {
-                    MiniPlayerBar(
-                        state = playerState,
-                        frameInfo = playerViewModel.frameInfo,
-                        onTap = onNavigateToPlayer,
-                        onPlayPause = playerViewModel::togglePlayPause,
-                        onNext = playerViewModel::next,
-                        onPrevious = playerViewModel::previous,
-                        onDismiss = playerViewModel::stop,
-                    )
-                }
-                ShortNavigationBar {
-                    MainTab.entries.forEach { destination ->
-                        ShortNavigationBarItem(
-                            selected = currentTab == destination,
-                            label = { Text(text = stringResource(destination.title)) },
-                            icon = {
-                                Icon(
-                                    imageVector = if (currentTab == destination) {
-                                        destination.selectedIcon
-                                    } else {
-                                        destination.unselectedIcon
-                                    },
-                                    contentDescription = stringResource(destination.title),
-                                )
-                            },
-                            onClick = { selectTab(destination) }
+            if (currentTab != MainTab.Composer) {
+                Column {
+                    AnimatedVisibility(
+                        visible = playerState.currentModule != null,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut(),
+                    ) {
+                        MiniPlayerBar(
+                            state = playerState,
+                            frameInfo = playerViewModel.frameInfo,
+                            onTap = onNavigateToPlayer,
+                            onPlayPause = playerViewModel::togglePlayPause,
+                            onNext = playerViewModel::next,
+                            onPrevious = playerViewModel::previous,
+                            onDismiss = playerViewModel::stop,
                         )
+                    }
+                    ShortNavigationBar {
+                        MainTab.entries.forEach { destination ->
+                            ShortNavigationBarItem(
+                                selected = currentTab == destination,
+                                label = { Text(text = stringResource(destination.title)) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (currentTab == destination) {
+                                            destination.selectedIcon
+                                        } else {
+                                            destination.unselectedIcon
+                                        },
+                                        contentDescription = stringResource(destination.title),
+                                    )
+                                },
+                                onClick = { selectTab(destination) }
+                            )
+                        }
                     }
                 }
             }
@@ -149,6 +167,7 @@ fun MainNavigation(
                     MainTab.Composer -> ComposerScreen(
                         modifier = contentModifier,
                         onNavigateToPlayer = onNavigateToPlayer,
+                        onBack = { selectTab(MainTab.Browser) },
                     )
 
                     MainTab.Settings -> NavPreferences(

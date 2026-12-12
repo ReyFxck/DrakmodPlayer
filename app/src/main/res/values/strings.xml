@@ -350,7 +350,7 @@
     <!-- Tracker composer -->
     <string name="nav_composer">Create</string>
     <string name="composer_title">Create music</string>
-    <string name="composer_hint">Choose a note, tap a step, and press Play. Preview is refreshed when you press Play again.</string>
+    <string name="composer_hint">Select a cell, then press a piano key. REC inserts notes; long press a cell to edit its effect.</string>
     <string name="composer_name">Project name</string>
     <string name="composer_new">New</string>
     <string name="composer_new_message">Start a new draft? You can undo this or save the current project first.</string>
@@ -393,4 +393,20 @@
     <string name="composer_move_up">Move up</string>
     <string name="composer_move_down">Move down</string>
     <string name="composer_remove_order">Remove from order</string>
+    <string name="composer_menu">Project menu</string>
+    <string name="composer_project_settings">Project settings</string>
+    <string name="composer_record">REC</string>
+    <string name="composer_step_size">Step %1$d</string>
+    <string name="composer_hold">Hold</string>
+    <string name="composer_piano">Piano</string>
+    <string name="composer_sustain">Sustain on empty rows</string>
+    <string name="composer_effect_title">Tracker effect</string>
+    <string name="composer_effect_hint">Choose a preset or type a three-digit hexadecimal MOD command.</string>
+    <string name="composer_fx_volume">Volume</string>
+    <string name="composer_fx_slide_up">Slide up</string>
+    <string name="composer_fx_slide_down">Slide down</string>
+    <string name="composer_fx_vibrato">Vibrato</string>
+    <string name="composer_fx_arpeggio">Arpeggio</string>
+    <string name="composer_fx_fade">Volume slide</string>
+    <string name="composer_fx_cut">Cut note</string>
 </resources>

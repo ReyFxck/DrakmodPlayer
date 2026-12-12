@@ -4,27 +4,53 @@ import kotlinx.serialization.Serializable
 
 const val TRACK_CHANNELS = 4
 const val TRACK_ROWS = 64
+const val HOLD_NOTE = -2
 const val EMPTY_NOTE = -1
+const val NO_EFFECT = -1
 const val NOTE_COUNT = 36
 const val MAX_PATTERNS = 16
 
 @Serializable
 data class TrackerPattern(
-    val notes: List<Int> = List(TRACK_ROWS * TRACK_CHANNELS) { EMPTY_NOTE }
+    val notes: List<Int> = List(TRACK_ROWS * TRACK_CHANNELS) { EMPTY_NOTE },
+    val samples: List<Int> = List(TRACK_ROWS * TRACK_CHANNELS) { 0 },
+    val effects: List<Int> = List(TRACK_ROWS * TRACK_CHANNELS) { NO_EFFECT }
 ) {
     init {
         require(notes.size == TRACK_ROWS * TRACK_CHANNELS)
-        require(notes.all { it in EMPTY_NOTE until NOTE_COUNT })
+        require(notes.all { it in HOLD_NOTE until NOTE_COUNT })
+        require(samples.size == notes.size && samples.all { it in 0..TRACK_CHANNELS })
+        require(effects.size == notes.size && effects.all { it in NO_EFFECT..0xfff })
+        require(effects[0] == NO_EFFECT) // Fxx on the first channel owns the song tempo.
     }
 
     fun note(row: Int, channel: Int): Int = notes[row * TRACK_CHANNELS + channel]
 
-    fun withNote(row: Int, channel: Int, note: Int): TrackerPattern {
+    fun sample(row: Int, channel: Int): Int =
+        samples[row * TRACK_CHANNELS + channel].takeIf { it > 0 } ?: channel + 1
+
+    fun effect(row: Int, channel: Int): Int = effects[row * TRACK_CHANNELS + channel]
+
+    fun withNote(row: Int, channel: Int, note: Int, sample: Int = 0): TrackerPattern {
         require(row in 0 until TRACK_ROWS && channel in 0 until TRACK_CHANNELS)
-        require(note in EMPTY_NOTE until NOTE_COUNT)
-        val edited = notes.toMutableList().apply { set(row * TRACK_CHANNELS + channel, note) }
-        return copy(notes = edited)
+        require(note in HOLD_NOTE until NOTE_COUNT && sample in 0..TRACK_CHANNELS)
+        val index = row * TRACK_CHANNELS + channel
+        return copy(
+            notes = notes.toMutableList().apply { set(index, note) },
+            samples = samples.toMutableList().apply { set(index, if (note >= 0) sample else 0) },
+        )
     }
+
+    fun withEffect(row: Int, channel: Int, effect: Int): TrackerPattern {
+        require(row in 0 until TRACK_ROWS && channel in 0 until TRACK_CHANNELS)
+        val index = row * TRACK_CHANNELS + channel
+        if (index == 0) return this
+        require(effect in NO_EFFECT..0xfff)
+        return copy(effects = effects.toMutableList().apply { set(index, effect) })
+    }
+
+    fun clearCell(row: Int, channel: Int): TrackerPattern =
+        withNote(row, channel, EMPTY_NOTE).withEffect(row, channel, NO_EFFECT)
 }
 
 @Serializable
@@ -35,7 +61,8 @@ data class TrackerProject(
     val order: List<Int> = listOf(0),
     val volumes: List<Int> = listOf(48, 40, 44, 36),
     val muted: List<Boolean> = List(TRACK_CHANNELS) { false },
-    val loop: Boolean = true
+    val loop: Boolean = true,
+    val sustainEmptyRows: Boolean = false
 ) {
     init {
         require(name.length <= 80)
@@ -46,10 +73,21 @@ data class TrackerProject(
         require(muted.size == TRACK_CHANNELS)
     }
 
-    fun withNote(pattern: Int, row: Int, channel: Int, note: Int): TrackerProject =
+    fun withNote(
+        pattern: Int,
+        row: Int,
+        channel: Int,
+        note: Int,
+        sample: Int = 0
+    ): TrackerProject = editPattern(pattern) { it.withNote(row, channel, note, sample) }
+
+    fun editPattern(
+        pattern: Int,
+        transform: (TrackerPattern) -> TrackerPattern
+    ): TrackerProject =
         copy(
             patterns = patterns.toMutableList().apply {
-                set(pattern, get(pattern).withNote(row, channel, note))
+                set(pattern, transform(get(pattern)))
             }
         )
 
@@ -108,5 +146,14 @@ data class TrackerProject(
 
 private val pitches = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 
-fun noteName(note: Int): String =
-    if (note == EMPTY_NOTE) "—" else pitches[note % 12] + (note / 12 + 2)
+fun noteName(note: Int): String = when (note) {
+    EMPTY_NOTE -> "—"
+    HOLD_NOTE -> "==="
+    else -> pitches[note % 12] + (note / 12 + 2)
+}
+
+fun trackerNoteName(note: Int): String = when (note) {
+    EMPTY_NOTE -> "---"
+    HOLD_NOTE -> "==="
+    else -> pitches[note % 12].padEnd(2, '-') + (note / 12 + 2)
+}

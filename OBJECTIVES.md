@@ -170,6 +170,20 @@ Os limites de cada formato devem ser aplicados conforme suas especificações; n
 - Validação: compilação anterior passou, mas a CI parou no estilo Kotlin; correções
   incorporadas nesta atualização. As novas mudanças ainda precisam de CI e aparelho real.
 
+### Editor tracker em paisagem
+
+- A aba Criar trava a orientação em paisagem e libera a orientação anterior ao sair.
+  A barra de navegação e o mini-player não ocupam espaço no editor.
+- Grade clássica de 64 linhas em hexadecimal, quatro canais e colunas nota/instrumento/FX.
+  Seleção direta por toque; pressionar e segurar a célula abre os comandos de efeito.
+- Piano de duas oitavas visíveis, teclas brancas/pretas, navegação pelas três oitavas MOD,
+  prévia imediata ao tocar, modo REC e avanço configurável do cursor.
+- Instrumentos selecionáveis por nota, sustentação, corte e efeitos MOD reais (com presets
+  e entrada hexadecimal); mantém a leitura dos projetos anteriores.
+- Transporte, mixer, ordem, undo/redo, exportação e projetos preservados. A linha tocada
+  é realçada durante a prévia. Editar não altera a prévia até apertar Play novamente.
+- Testes de serialização e comandos MOD adicionados; aguardando CI e teste no Android.
+
 ## 7. Critérios de aceitação
 
 - O player original continua abrindo e reproduzindo seus módulos.

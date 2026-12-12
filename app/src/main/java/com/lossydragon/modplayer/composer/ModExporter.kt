@@ -71,22 +71,33 @@ object ModExporter {
         val lastPattern = project.order.max()
         for (patternIndex in 0..lastPattern) {
             val pattern = project.patterns[patternIndex]
+            val activeSamples = IntArray(TRACK_CHANNELS) { it + 1 }
             for (row in 0 until TRACK_ROWS) {
                 for (channel in 0 until TRACK_CHANNELS) {
                     val note = pattern.note(row, channel)
-                    val sample = if (note == EMPTY_NOTE) 0 else channel + 1
-                    val period = if (note == EMPTY_NOTE) 0 else periods[note]
+                    val sample = if (note >= 0) pattern.sample(row, channel) else 0
+                    if (sample > 0) activeSamples[channel] = sample
+                    val period = if (note >= 0) periods[note] else 0
                     val tempo = row == 0 && channel == 0
                     out.write((sample and 0xf0) or (period shr 8))
                     out.write(period and 0xff)
-                    val cut = note == EMPTY_NOTE && channel >= 2
+                    val cut = !project.sustainEmptyRows && note == EMPTY_NOTE &&
+                        instruments[activeSamples[channel] - 1].loop
+                    val command = pattern.effect(row, channel)
                     val effect = when {
                         tempo -> 0x0f
+                        command != NO_EFFECT -> command shr 8
                         cut -> 0x0c
                         else -> 0
                     }
+                    val parameter = when {
+                        tempo -> project.bpm
+                        effect == 0x0c && project.muted[activeSamples[channel] - 1] -> 0
+                        command != NO_EFFECT -> command and 0xff
+                        else -> 0
+                    }
                     out.write(((sample and 0x0f) shl 4) or effect)
-                    out.write(if (tempo) project.bpm else 0)
+                    out.write(parameter)
                 }
             }
         }

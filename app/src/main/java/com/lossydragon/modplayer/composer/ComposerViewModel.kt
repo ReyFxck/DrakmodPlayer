@@ -48,7 +48,11 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
         viewModelScope.launch {
             val restored = withContext(Dispatchers.IO) {
                 runCatching {
-                    if (draft.baseFile.exists()) decode(draft.readFully()) else TrackerProject()
+                    if (draft.baseFile.exists()) {
+                        decode(draft.readFully())
+                    } else {
+                        TrackerProject(sustainEmptyRows = true)
+                    }
                 }
             }
             mutableState.value = ComposerState(

@@ -31,6 +31,7 @@ private sealed interface NavKeyDownload : NavKey {
     @Serializable data class Artist(val id: Int, val alias: String) : NavKeyDownload
 
     @Serializable data class Module(val moduleId: Int) : NavKeyDownload
+
     @Serializable data class Random(val type: SearchType) : NavKeyDownload
 
     @Serializable data class PublicModule(

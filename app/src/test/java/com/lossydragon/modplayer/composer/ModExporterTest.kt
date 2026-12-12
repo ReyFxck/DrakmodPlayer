@@ -70,6 +70,37 @@ class ModExporterTest {
     }
 
     @Test
+    fun selectableInstrumentsEffectsAndHoldAreEncoded() {
+        val project = TrackerProject().withNote(0, 1, 0, 12, sample = 4)
+            .withNote(0, 2, 0, HOLD_NOTE)
+            .editPattern(0) { it.withEffect(1, 0, 0x447).withEffect(3, 0, 0xc00) }
+        val bytes = ModExporter.encode(project)
+        val offset = 1084 + 16
+        assertArrayEquals(
+            byteArrayOf(0x01, 0xac.toByte(), 0x44, 0x47),
+            bytes.copyOfRange(offset, offset + 4),
+        )
+        assertArrayEquals(ByteArray(4), bytes.copyOfRange(offset + 16, offset + 20))
+        assertEquals(0x0c, bytes.u8(offset + 32 + 2))
+        val restored = Json.decodeFromString<TrackerProject>(Json.encodeToString(project))
+        assertEquals(project, restored)
+        assertEquals("C-3", trackerNoteName(12))
+        assertEquals("===", trackerNoteName(HOLD_NOTE))
+    }
+
+    @Test
+    fun emptyRowsSustainWhenEnabledAndOldProjectsStillCut() {
+        val project = TrackerProject().withNote(0, 0, 2, 12)
+        val offset = 1084 + 16 + 2 * 4
+        assertEquals(0x0c, ModExporter.encode(project).u8(offset + 2))
+        val sustained = ModExporter.encode(project.copy(sustainEmptyRows = true))
+        assertArrayEquals(ByteArray(4), sustained.copyOfRange(offset, offset + 4))
+        val old = Json.decodeFromString<TrackerProject>("{}")
+        assertEquals(false, old.sustainEmptyRows)
+        assertEquals(NO_EFFECT, old.patterns[0].effect(1, 2))
+    }
+
+    @Test
     fun invalidProjectsAreRejected() {
         assertThrows(IllegalArgumentException::class.java) { TrackerProject(bpm = 1) }
         assertThrows(IllegalArgumentException::class.java) { TrackerPattern(listOf(1)) }

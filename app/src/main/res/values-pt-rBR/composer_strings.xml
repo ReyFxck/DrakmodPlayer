@@ -2,7 +2,7 @@
 <resources>
     <string name="nav_composer">Criar</string>
     <string name="composer_title">Criar música</string>
-    <string name="composer_hint">Escolha uma nota, toque em um passo e aperte Play. Toque em Play novamente para ouvir as mudanças.</string>
+    <string name="composer_hint">Selecione uma célula e toque no piano. REC insere notas; segure uma célula para editar o efeito.</string>
     <string name="composer_name">Nome do projeto</string>
     <string name="composer_new">Novo</string>
     <string name="composer_new_message">Começar um novo rascunho? Você pode desfazer ou salvar o projeto atual antes.</string>
@@ -45,4 +45,20 @@
     <string name="search_other_sources">Outras fontes</string>
     <string name="open_single_module">Abrir um arquivo tracker</string>
     <string name="open_module_error">Não foi possível abrir este arquivo tracker</string>
+    <string name="composer_menu">Menu do projeto</string>
+    <string name="composer_project_settings">Configurar projeto</string>
+    <string name="composer_record">REC</string>
+    <string name="composer_step_size">Passo %1$d</string>
+    <string name="composer_hold">Sustentar</string>
+    <string name="composer_piano">Piano</string>
+    <string name="composer_sustain">Sustentar nas linhas vazias</string>
+    <string name="composer_effect_title">Efeito tracker</string>
+    <string name="composer_effect_hint">Escolha um efeito ou digite um comando MOD hexadecimal de três dígitos.</string>
+    <string name="composer_fx_volume">Volume</string>
+    <string name="composer_fx_slide_up">Subir tom</string>
+    <string name="composer_fx_slide_down">Descer tom</string>
+    <string name="composer_fx_vibrato">Vibrato</string>
+    <string name="composer_fx_arpeggio">Arpejo</string>
+    <string name="composer_fx_fade">Deslizar volume</string>
+    <string name="composer_fx_cut">Cortar nota</string>
 </resources>

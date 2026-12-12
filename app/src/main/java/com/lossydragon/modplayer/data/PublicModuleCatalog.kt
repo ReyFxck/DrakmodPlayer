@@ -112,7 +112,9 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
             val first = result.getOrElse { return Result.failure(it) }
             if (first.results == 0) continue
             val page = Random.nextInt(1, first.totalpages + 1)
-            val candidates = if (page == 1) first else {
+            val candidates = if (page == 1) {
+                first
+            } else {
                 searchScene(".$extension", page).getOrElse { return Result.failure(it) }
             }
             candidates.module.randomOrNull()?.let {

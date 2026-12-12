@@ -3,17 +3,25 @@ package com.lossydragon.modplayer.ui.screens.composer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.*
+import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.res.*
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -21,11 +29,15 @@ import androidx.media3.common.Player
 import com.lossydragon.modplayer.R
 import com.lossydragon.modplayer.composer.ComposerViewModel
 import com.lossydragon.modplayer.composer.EMPTY_NOTE
+import com.lossydragon.modplayer.composer.HOLD_NOTE
 import com.lossydragon.modplayer.composer.MAX_PATTERNS
+import com.lossydragon.modplayer.composer.NO_EFFECT
 import com.lossydragon.modplayer.composer.TRACK_CHANNELS
+import com.lossydragon.modplayer.composer.TRACK_ROWS
 import com.lossydragon.modplayer.composer.TrackerPattern
 import com.lossydragon.modplayer.composer.TrackerProject
 import com.lossydragon.modplayer.composer.noteName
+import com.lossydragon.modplayer.composer.trackerNoteName
 import com.lossydragon.modplayer.player.PlaybackStatus
 import com.lossydragon.modplayer.player.PlayerViewModel
 import com.lossydragon.modplayer.ui.activityViewModel
@@ -41,22 +53,32 @@ private val channelLabels = listOf(
 @Composable
 fun ComposerScreen(
     onNavigateToPlayer: () -> Unit,
+    onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val viewModel = activityViewModel<ComposerViewModel>()
     val player = activityViewModel<PlayerViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val playerState by player.state.collectAsStateWithLifecycle()
+    val frame by player.frameInfo.collectAsStateWithLifecycle()
     val project = state.project
     var chosenPattern by rememberSaveable { mutableIntStateOf(0) }
-    var page by rememberSaveable { mutableIntStateOf(0) }
+    var row by rememberSaveable { mutableIntStateOf(0) }
     var channel by rememberSaveable { mutableIntStateOf(2) }
-    var octave by rememberSaveable { mutableIntStateOf(1) }
-    var note by rememberSaveable { mutableIntStateOf(12) }
-    var showPiano by rememberSaveable { mutableStateOf(false) }
+    var octave by rememberSaveable { mutableIntStateOf(0) }
+    var sample by rememberSaveable { mutableIntStateOf(3) }
+    var step by rememberSaveable { mutableIntStateOf(1) }
+    var record by rememberSaveable { mutableStateOf(true) }
+    var pianoVisible by rememberSaveable { mutableStateOf(true) }
     var showMixer by rememberSaveable { mutableStateOf(false) }
     var showArrangement by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showEffect by rememberSaveable { mutableStateOf(false) }
     var newProject by rememberSaveable { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
+    var sampleMenu by remember { mutableStateOf(false) }
+    var patternMenu by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
 
     val patternIndex = chosenPattern.coerceIn(project.patterns.indices)
     val pattern = project.patterns[patternIndex]
@@ -71,7 +93,7 @@ fun ComposerScreen(
         uri?.let {
             viewModel.importProject(it)
             chosenPattern = 0
-            page = 0
+            row = 0
         }
     }
     val exportMod = rememberLauncherForActivityResult(
@@ -80,11 +102,35 @@ fun ComposerScreen(
     val filename = project.name.ifBlank { "Untitled" }.replace(Regex("[\\\\/:*?\"<>|]"), "_")
     val previewActive = playerState.currentModule?.filePath
         ?.endsWith("/composer-preview.mod") == true
+    val playing = previewActive && playerState.status == PlaybackStatus.PLAYING
+    val playRow = if (previewActive && frame.pattern == patternIndex) frame.row else -1
 
-    val updateNote: (Int, Int, Int) -> Unit = { row, col, pitch ->
-        val next = if (pattern.note(row, col) == pitch) EMPTY_NOTE else pitch
-        viewModel.edit { it.withNote(patternIndex, row, col, next) }
-        if (next != EMPTY_NOTE) viewModel.audition(col, next)
+    fun selectCell(r: Int, c: Int) {
+        row = r
+        if (channel != c || pattern.note(r, c) >= 0) sample = pattern.sample(r, c)
+        channel = c
+    }
+
+    fun enterNote(pitch: Int) {
+        if (state.busy || !state.ready) return
+        viewModel.audition(sample - 1, pitch)
+        if (record) {
+            viewModel.edit { it.withNote(patternIndex, row, channel, pitch, sample) }
+            row = (row + step).coerceAtMost(TRACK_ROWS - 1)
+        }
+    }
+
+    LaunchedEffect(row, patternIndex) {
+        val visible = listState.layoutInfo.visibleItemsInfo
+        if (visible.none { it.index == row }) listState.scrollToItem(row)
+    }
+
+    LaunchedEffect(playRow, playing) {
+        if (playing && playRow in 0 until TRACK_ROWS &&
+            listState.layoutInfo.visibleItemsInfo.none { it.index == playRow }
+        ) {
+            listState.scrollToItem(playRow)
+        }
     }
 
     if (newProject) {
@@ -96,7 +142,7 @@ fun ComposerScreen(
                 TextButton(onClick = {
                     viewModel.edit { TrackerProject.starter() }
                     chosenPattern = 0
-                    page = 0
+                    row = 0
                     newProject = false
                 }) { Text(stringResource(R.string.composer_template)) }
             },
@@ -106,9 +152,9 @@ fun ComposerScreen(
                         Text(stringResource(R.string.cancel))
                     }
                     TextButton(onClick = {
-                        viewModel.edit { TrackerProject() }
+                        viewModel.edit { TrackerProject(sustainEmptyRows = true) }
                         chosenPattern = 0
-                        page = 0
+                        row = 0
                         newProject = false
                     }) { Text(stringResource(R.string.composer_empty)) }
                 }
@@ -134,401 +180,556 @@ fun ComposerScreen(
         )
     }
 
-    Column(
-        modifier = modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    if (showSettings) {
+        ProjectSettings(
+            project = project,
+            onEdit = viewModel::edit,
+            onDismiss = { showSettings = false },
+        )
+    }
+
+    if (showEffect) {
+        EffectDialog(
+            initial = pattern.effect(row, channel),
+            onApply = { command ->
+                viewModel.edit { p ->
+                    p.editPattern(patternIndex) { it.withEffect(row, channel, command) }
+                }
+                showEffect = false
+            },
+            onDismiss = { showEffect = false },
+        )
+    }
+
+    Column(modifier = modifier.fillMaxSize().padding(horizontal = 6.dp)) {
         if (!state.ready) {
-            CircularProgressIndicator(modifier = Modifier.padding(24.dp))
+            CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
             return@Column
         }
-        Column(
-            modifier = Modifier
-                .widthIn(max = 760.dp)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        Row(
+            modifier = Modifier.height(42.dp).fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = stringResource(R.string.composer_title),
-                style = MaterialTheme.typography.headlineSmall,
-            )
-            Text(
-                text = stringResource(R.string.composer_hint),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            OutlinedTextField(
-                modifier = Modifier.fillMaxWidth(),
-                value = project.name,
-                onValueChange = { value -> viewModel.edit { it.copy(name = value.take(80)) } },
-                label = { Text(stringResource(R.string.composer_name)) },
-                singleLine = true,
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.desc_back_button))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    project.name.ifBlank { stringResource(R.string.untitled) },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    "MOD · 4 CH  |  ${project.bpm} BPM",
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+            IconButton(
                 enabled = !state.busy,
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TextButton(onClick = { newProject = true }, enabled = !state.busy) {
-                    Text(stringResource(R.string.composer_new))
-                }
-                TextButton(
-                    onClick = { openProject.launch(arrayOf("application/json", "text/plain")) },
-                    enabled = !state.busy,
-                ) { Text(stringResource(R.string.composer_open)) }
-                TextButton(
-                    onClick = { saveProject.launch("$filename.draktrack.json") },
-                    enabled = !state.busy,
-                ) { Text(stringResource(R.string.composer_save)) }
-                TextButton(onClick = viewModel::undo, enabled = state.canUndo && !state.busy) {
-                    Text(stringResource(R.string.composer_undo))
-                }
-                TextButton(onClick = viewModel::redo, enabled = state.canRedo && !state.busy) {
-                    Text(stringResource(R.string.composer_redo))
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        viewModel.playPreview { module, loop ->
-                            player.playAll(
-                                persistentListOf(module),
-                                startAt = 0,
-                                isShuffle = false,
-                                repeatMode = if (loop) {
-                                    Player.REPEAT_MODE_ONE
-                                } else {
-                                    Player.REPEAT_MODE_OFF
-                                },
-                            )
-                        }
-                    },
-                    enabled = !state.busy,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null)
-                    Text(stringResource(R.string.composer_play))
-                }
-                FilledTonalButton(
-                    onClick = { exportMod.launch("$filename.mod") },
-                    enabled = !state.busy,
-                    modifier = Modifier.weight(1f),
-                ) { Text(stringResource(R.string.composer_export)) }
-            }
-            if (previewActive) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = player::togglePlayPause) {
-                        Text(
-                            stringResource(
-                                if (playerState.status == PlaybackStatus.PLAYING) {
-                                    R.string.composer_pause
-                                } else {
-                                    R.string.composer_resume
-                                }
-                            )
+                onClick = {
+                    viewModel.playPreview { module, loop ->
+                        player.playAll(
+                            persistentListOf(module),
+                            startAt = 0,
+                            isShuffle = false,
+                            repeatMode = if (loop) {
+                                Player.REPEAT_MODE_ONE
+                            } else {
+                                Player.REPEAT_MODE_OFF
+                            },
                         )
                     }
-                    TextButton(onClick = player::stop) {
-                        Text(stringResource(R.string.composer_stop))
-                    }
-                    TextButton(onClick = onNavigateToPlayer) {
-                        Text(stringResource(R.string.composer_view_player))
-                    }
-                }
-            }
-            if (state.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            state.message?.let {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(it, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { viewModel.message(null) }) { Text("OK") }
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.composer_bpm, project.bpm),
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = { showMixer = true }) {
-                    Text(stringResource(R.string.composer_mixer))
-                }
-                Text(stringResource(R.string.composer_loop))
-                Switch(
-                    checked = project.loop,
-                    onCheckedChange = { value -> viewModel.edit { it.copy(loop = value) } },
-                )
-            }
-            Slider(
-                value = project.bpm.toFloat(),
-                valueRange = 32f..255f,
-                onValueChange = { value -> viewModel.edit { it.copy(bpm = value.toInt()) } },
-            )
-
-            Text(
-                stringResource(R.string.composer_patterns),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                },
             ) {
-                project.patterns.indices.forEach { index ->
-                    FilterChip(
-                        selected = patternIndex == index,
-                        onClick = { chosenPattern = index },
-                        label = { Text((index + 1).toString()) },
+                Icon(Icons.Default.PlayArrow, stringResource(R.string.composer_play))
+            }
+            IconButton(enabled = previewActive, onClick = player::togglePlayPause) {
+                Icon(
+                    if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    stringResource(
+                        if (playing) R.string.composer_pause else R.string.composer_resume
+                    ),
+                )
+            }
+            IconButton(enabled = previewActive, onClick = player::stop) {
+                Icon(Icons.Default.Stop, stringResource(R.string.composer_stop))
+            }
+            IconButton(enabled = state.canUndo && !state.busy, onClick = viewModel::undo) {
+                Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.composer_undo))
+            }
+            IconButton(enabled = state.canRedo && !state.busy, onClick = viewModel::redo) {
+                Icon(Icons.AutoMirrored.Filled.Redo, stringResource(R.string.composer_redo))
+            }
+            Box {
+                IconButton(onClick = { showMenu = true }) {
+                    Icon(Icons.Default.MoreVert, stringResource(R.string.composer_menu))
+                }
+                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                    fun close(action: () -> Unit): () -> Unit = {
+                        showMenu = false
+                        action()
+                    }
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_new)) },
+                        onClick = close { newProject = true },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_open)) },
+                        onClick = close { openProject.launch(arrayOf("application/json")) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_save)) },
+                        onClick = close { saveProject.launch("$filename.draktrack.json") },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_export)) },
+                        onClick = close { exportMod.launch("$filename.mod") },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_project_settings)) },
+                        onClick = close { showSettings = true },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_mixer)) },
+                        onClick = close { showMixer = true },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_arrangement)) },
+                        onClick = close { showArrangement = true },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_duplicate_pattern)) },
+                        enabled = project.patterns.size < MAX_PATTERNS && project.order.size < 128,
+                        onClick = close {
+                            viewModel.edit { it.duplicatePattern(patternIndex) }
+                            chosenPattern = project.patterns.size
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_view_player)) },
+                        enabled = previewActive,
+                        onClick = close(onNavigateToPlayer),
                     )
                 }
-                AssistChip(
-                    enabled = project.patterns.size < MAX_PATTERNS && project.order.size < 128,
-                    onClick = {
-                        viewModel.edit { it.addPattern() }
-                        chosenPattern = project.patterns.size
-                    },
-                    label = { Text("+") },
-                )
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TextButton(
-                    enabled = project.patterns.size < MAX_PATTERNS && project.order.size < 128,
-                    onClick = {
-                        viewModel.edit { it.duplicatePattern(patternIndex) }
-                        chosenPattern = project.patterns.size
-                    },
-                ) {
-                    Text(stringResource(R.string.composer_duplicate_pattern))
-                }
-                FilledTonalButton(onClick = { showArrangement = true }) {
-                    Text(stringResource(R.string.composer_arrangement))
-                }
+        }
+
+        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        state.message?.let { message ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(message, Modifier.weight(1f), maxLines = 1)
+                TextButton(onClick = { viewModel.message(null) }) { Text("OK") }
             }
-            Text(
-                stringResource(
-                    R.string.composer_order,
-                    project.order.joinToString(" · ") { (it + 1).toString() },
-                ),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                channelLabels.forEachIndexed { index, label ->
-                    FilterChip(
-                        modifier = Modifier.weight(1f),
-                        selected = channel == index,
-                        onClick = { channel = index },
-                        label = {
-                            Text(
-                                stringResource(label),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().height(40.dp)
+                .horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box {
+                TextButton(onClick = { patternMenu = true }) {
+                    Text("PAT ${hex(patternIndex, 2)} ▾")
+                }
+                DropdownMenu(expanded = patternMenu, onDismissRequest = { patternMenu = false }) {
+                    project.patterns.indices.forEach { index ->
+                        DropdownMenuItem(
+                            text = { Text("Pattern ${hex(index, 2)}") },
+                            onClick = {
+                                chosenPattern = index
+                                row = 0
+                                patternMenu = false
+                            },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("+ Pattern") },
+                        enabled = project.patterns.size < MAX_PATTERNS && project.order.size < 128,
+                        onClick = {
+                            viewModel.edit { it.addPattern() }
+                            chosenPattern = project.patterns.size
+                            row = 0
+                            patternMenu = false
                         },
                     )
                 }
             }
-
-            Keyboard(
-                octave = octave,
-                note = note,
-                onOctave = { octave = it },
-                onNote = {
-                    note = it
-                    viewModel.audition(channel, it)
-                },
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                repeat(4) { index ->
-                    FilterChip(
-                        modifier = Modifier.weight(1f),
-                        selected = page == index,
-                        onClick = { page = index },
-                        label = { Text("${index * 16 + 1}–${index * 16 + 16}") },
-                    )
+            Box {
+                TextButton(onClick = { sampleMenu = true }) {
+                    Text("${hex(sample, 2)} ${stringResource(channelLabels[sample - 1])} ▾")
                 }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = !showPiano,
-                    onClick = { showPiano = false },
-                    label = { Text(stringResource(R.string.composer_steps)) },
-                )
-                FilterChip(
-                    selected = showPiano,
-                    onClick = { showPiano = true },
-                    label = { Text(stringResource(R.string.composer_piano_roll)) },
-                )
-            }
-            if (showPiano) {
-                PianoRoll(
-                    pattern = pattern,
-                    page = page,
-                    channel = channel,
-                    octave = octave,
-                    onNote = { row, pitch -> updateNote(row, channel, pitch) },
-                )
-            } else {
-                StepGrid(
-                    pattern = pattern,
-                    page = page,
-                    onStep = { row, col ->
-                        channel = col
-                        updateNote(row, col, if (col < 2) 12 else note)
-                    },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun Keyboard(
-    octave: Int,
-    note: Int,
-    onOctave: (Int) -> Unit,
-    onNote: (Int) -> Unit
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            stringResource(R.string.composer_keyboard, noteName(note)),
-            modifier = Modifier.weight(1f),
-        )
-        TextButton(onClick = { onOctave(octave - 1) }, enabled = octave > 0) { Text("−") }
-        Text((octave + 2).toString())
-        TextButton(onClick = { onOctave(octave + 1) }, enabled = octave < 2) { Text("+") }
-    }
-    repeat(2) { half ->
-        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            repeat(6) { index ->
-                val pitch = octave * 12 + half * 6 + index
-                val selected = note == pitch
-                Surface(
-                    modifier = Modifier.weight(1f).height(42.dp).clickable { onNote(pitch) },
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(noteName(pitch), style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-        }
-        Spacer(modifier = Modifier.height(3.dp))
-    }
-}
-
-@Composable
-private fun StepGrid(
-    pattern: TrackerPattern,
-    page: Int,
-    onStep: (Int, Int) -> Unit
-) {
-    repeat(16) { step ->
-        val row = page * 16 + step
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                (row + 1).toString().padStart(2, '0'),
-                modifier = Modifier.width(28.dp),
-                style = MaterialTheme.typography.labelMedium,
-            )
-            repeat(TRACK_CHANNELS) { column ->
-                val note = pattern.note(row, column)
-                NoteCell(
-                    modifier = Modifier.weight(1f),
-                    occupied = note != EMPTY_NOTE,
-                    label = if (column < 2 && note != EMPTY_NOTE) "●" else noteName(note),
-                    description = stringResource(
-                        R.string.composer_cell,
-                        row + 1,
-                        stringResource(channelLabels[column]),
-                        noteName(note),
-                    ),
-                    onClick = { onStep(row, column) },
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(3.dp))
-    }
-}
-
-@Composable
-private fun PianoRoll(
-    pattern: TrackerPattern,
-    page: Int,
-    channel: Int,
-    octave: Int,
-    onNote: (Int, Int) -> Unit
-) {
-    val scroll = rememberScrollState()
-    Row {
-        Column {
-            repeat(12) { index ->
-                Box(
-                    modifier = Modifier.width(40.dp).height(32.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) { Text(noteName(octave * 12 + 11 - index)) }
-            }
-        }
-        Column(modifier = Modifier.horizontalScroll(scroll)) {
-            repeat(12) { index ->
-                val pitch = octave * 12 + 11 - index
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    repeat(16) { step ->
-                        val row = page * 16 + step
-                        NoteCell(
-                            modifier = Modifier.width(34.dp),
-                            occupied = pattern.note(row, channel) == pitch,
-                            label = "",
-                            description = stringResource(
-                                R.string.composer_cell,
-                                row + 1,
-                                stringResource(channelLabels[channel]),
-                                noteName(pitch),
-                            ),
-                            onClick = { onNote(row, pitch) },
-                            height = 30.dp,
+                DropdownMenu(expanded = sampleMenu, onDismissRequest = { sampleMenu = false }) {
+                    channelLabels.forEachIndexed { index, label ->
+                        DropdownMenuItem(
+                            text = { Text("${hex(index + 1, 2)} ${stringResource(label)}") },
+                            onClick = {
+                                sample = index + 1
+                                sampleMenu = false
+                                val pitch = pattern.note(row, channel)
+                                if (pitch >= 0) {
+                                    viewModel.edit {
+                                        it.withNote(patternIndex, row, channel, pitch, sample)
+                                    }
+                                }
+                            },
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(2.dp))
+            }
+            FilterChip(
+                selected = record,
+                onClick = { record = !record },
+                label = { Text(stringResource(R.string.composer_record)) },
+            )
+            TextButton(onClick = { step = if (step == 4) 0 else step + 1 }) {
+                Text(stringResource(R.string.composer_step_size, step))
+            }
+            TextButton(
+                enabled = row != 0 || channel != 0,
+                onClick = { showEffect = true },
+            ) { Text("FX") }
+            TextButton(onClick = {
+                viewModel.edit { it.withNote(patternIndex, row, channel, HOLD_NOTE) }
+                row = (row + step).coerceAtMost(TRACK_ROWS - 1)
+            }) { Text(stringResource(R.string.composer_hold)) }
+            TextButton(onClick = {
+                viewModel.edit { p ->
+                    p.editPattern(patternIndex) { it.clearCell(row, channel) }
+                }
+            }) { Text(stringResource(R.string.delete)) }
+        }
+
+        TrackerGrid(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            project = project,
+            pattern = pattern,
+            selectedRow = row,
+            selectedChannel = channel,
+            playRow = playRow,
+            listState = listState,
+            onSelect = ::selectCell,
+            onEffect = { r, c ->
+                selectCell(r, c)
+                if (r != 0 || c != 0) showEffect = true
+            },
+        )
+
+        Row(
+            modifier = Modifier.height(30.dp).fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val selectedNote = trackerNoteName(pattern.note(row, channel))
+            Text(
+                "CH ${channel + 1} · ${hex(row, 2)} · $selectedNote",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.labelMedium,
+            )
+            TextButton(onClick = { pianoVisible = !pianoVisible }) {
+                Text(stringResource(R.string.composer_piano))
+            }
+            TextButton(enabled = octave > 0, onClick = { octave-- }) { Text("−") }
+            Text("C${octave + 2}–B${octave + 3}", style = MaterialTheme.typography.labelMedium)
+            TextButton(enabled = octave < 1, onClick = { octave++ }) { Text("+") }
+        }
+        if (pianoVisible) {
+            PianoKeyboard(
+                octave = octave,
+                onNote = ::enterNote,
+                modifier = Modifier.fillMaxWidth().height(88.dp),
+            )
+        }
+    }
+}
+
+private fun hex(value: Int, length: Int): String =
+    value.toString(16).uppercase().padStart(length, '0')
+
+@Composable
+private fun TrackerGrid(
+    project: TrackerProject,
+    pattern: TrackerPattern,
+    selectedRow: Int,
+    selectedChannel: Int,
+    playRow: Int,
+    listState: LazyListState,
+    onSelect: (Int, Int) -> Unit,
+    onEffect: (Int, Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier = modifier.clip(RoundedCornerShape(6.dp)).background(colors.surface)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().background(colors.surfaceContainerHigh),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("#", Modifier.width(30.dp), textAlign = TextAlign.Center, fontSize = 10.sp)
+            repeat(TRACK_CHANNELS) { channel ->
+                Text(
+                    text = "CH ${channel + 1}   NOTE  INS  FX",
+                    modifier = Modifier.weight(1f),
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                    color = if (channel == selectedChannel) colors.primary else colors.onSurface,
+                )
+            }
+        }
+        LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
+            items(TRACK_ROWS) { row ->
+                val background = when {
+                    row == playRow -> colors.primaryContainer.copy(alpha = 0.7f)
+                    row == selectedRow -> colors.secondaryContainer.copy(alpha = 0.5f)
+                    row % 4 == 0 -> colors.surfaceContainer
+                    else -> colors.surface
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(22.dp).background(background),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        hex(row, 2),
+                        modifier = Modifier.width(30.dp),
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        textAlign = TextAlign.Center,
+                        color = colors.onSurfaceVariant,
+                    )
+                    repeat(TRACK_CHANNELS) { channel ->
+                        val note = pattern.note(row, channel)
+                        val instrument = if (note >= 0) {
+                            hex(pattern.sample(row, channel), 2)
+                        } else {
+                            ".."
+                        }
+                        val command = pattern.effect(row, channel)
+                        val effect = when {
+                            row == 0 && channel == 0 -> "F${hex(project.bpm, 2)}"
+                            command == NO_EFFECT -> "..."
+                            else -> hex(command, 3)
+                        }
+                        val selected = row == selectedRow && channel == selectedChannel
+                        Row(
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                                .background(
+                                    if (selected) colors.primaryContainer else Color.Transparent
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (selected) colors.primary else Color.Transparent,
+                                )
+                                .combinedClickable(
+                                    onClick = { onSelect(row, channel) },
+                                    onLongClick = { onEffect(row, channel) },
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            TrackerText(trackerNoteName(note), colors.onSurface)
+                            TrackerText(" $instrument ", colors.secondary)
+                            TrackerText(effect, colors.tertiary)
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun NoteCell(
-    occupied: Boolean,
-    label: String,
-    description: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    height: Dp = 38.dp
+private fun TrackerText(text: String, color: Color) {
+    Text(text, color = color, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
+}
+
+@Composable
+private fun PianoKeyboard(
+    octave: Int,
+    onNote: (Int) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier
-            .height(height)
-            .semantics {
-                contentDescription = description
-                selected = occupied
+    val whites = listOf(0, 2, 4, 5, 7, 9, 11)
+    val blacks = listOf(0 to 1, 1 to 3, 3 to 6, 4 to 8, 5 to 10)
+    BoxWithConstraints(modifier) {
+        val width = maxWidth / 14
+        val blackWidth = width * 0.62f
+        Row(Modifier.fillMaxSize()) {
+            repeat(14) { index ->
+                val pitch = octave * 12 + index / 7 * 12 + whites[index % 7]
+                PianoKey(
+                    pitch = pitch,
+                    black = false,
+                    modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 1.dp),
+                    onNote = onNote,
+                )
             }
-            .clickable(role = Role.Button, onClick = onClick),
-        shape = RoundedCornerShape(6.dp),
-        color = if (occupied) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest
-        },
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(label, style = MaterialTheme.typography.labelMedium)
+        }
+        repeat(2) { group ->
+            blacks.forEach { (white, semitone) ->
+                val pitch = octave * 12 + group * 12 + semitone
+                PianoKey(
+                    pitch = pitch,
+                    black = true,
+                    modifier = Modifier
+                        .offset(x = width * (group * 7 + white + 1) - blackWidth / 2)
+                        .width(blackWidth)
+                        .fillMaxHeight(0.62f),
+                    onNote = onNote,
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun PianoKey(
+    pitch: Int,
+    black: Boolean,
+    modifier: Modifier,
+    onNote: (Int) -> Unit
+) {
+    val latestOnNote by rememberUpdatedState(onNote)
+    var pressed by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp)
+    val color = when {
+        pressed -> MaterialTheme.colorScheme.primary
+        black -> Color(0xff181818)
+        else -> Color(0xfffaf7f2)
+    }
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(color)
+            .border(1.dp, Color(0xff555555), shape)
+            .semantics {
+                role = Role.Button
+                contentDescription = noteName(pitch)
+                onClick {
+                    latestOnNote(pitch)
+                    true
+                }
+            }
+            .pointerInput(pitch) {
+                detectTapGestures(onPress = {
+                    pressed = true
+                    latestOnNote(pitch)
+                    try {
+                        tryAwaitRelease()
+                    } finally {
+                        pressed = false
+                    }
+                })
+            },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Text(
+            noteName(pitch),
+            modifier = Modifier.padding(bottom = 5.dp),
+            color = if (black || pressed) Color.White else Color.Black,
+            fontSize = if (black) 10.sp else 12.sp,
+        )
+    }
+}
+
+@Composable
+private fun EffectDialog(initial: Int, onApply: (Int) -> Unit, onDismiss: () -> Unit) {
+    var value by rememberSaveable(initial) {
+        mutableStateOf(if (initial == NO_EFFECT) "" else hex(initial, 3))
+    }
+    val command = value.toIntOrNull(16)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.composer_effect_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(stringResource(R.string.composer_effect_hint))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(
+                        "C20" to R.string.composer_fx_volume,
+                        "103" to R.string.composer_fx_slide_up,
+                        "203" to R.string.composer_fx_slide_down,
+                        "447" to R.string.composer_fx_vibrato,
+                        "037" to R.string.composer_fx_arpeggio,
+                        "A03" to R.string.composer_fx_fade,
+                        "C00" to R.string.composer_fx_cut,
+                    ).forEach { (code, label) ->
+                        AssistChip(
+                            onClick = { value = code },
+                            label = { Text(stringResource(label)) },
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = {
+                        value = it.uppercase().filter { char -> char in "0123456789ABCDEF" }.take(3)
+                    },
+                    label = { Text("FX (000–FFF)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = command != null && value.length == 3,
+                onClick = { command?.let(onApply) },
+            ) { Text("OK") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { onApply(NO_EFFECT) }) {
+                    Text(stringResource(R.string.delete))
+                }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            }
+        },
+    )
+}
+
+@Composable
+private fun ProjectSettings(
+    project: TrackerProject,
+    onEdit: ((TrackerProject) -> TrackerProject) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.composer_project_settings)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value = project.name,
+                    onValueChange = { name -> onEdit { it.copy(name = name.take(80)) } },
+                    label = { Text(stringResource(R.string.composer_name)) },
+                    singleLine = true,
+                )
+                Text(stringResource(R.string.composer_bpm, project.bpm))
+                Slider(
+                    value = project.bpm.toFloat(),
+                    valueRange = 32f..255f,
+                    onValueChange = { bpm -> onEdit { it.copy(bpm = bpm.toInt()) } },
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.composer_sustain), Modifier.weight(1f))
+                    Switch(
+                        checked = project.sustainEmptyRows,
+                        onCheckedChange = { sustain ->
+                            onEdit { it.copy(sustainEmptyRows = sustain) }
+                        },
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.composer_loop), Modifier.weight(1f))
+                    Switch(
+                        checked = project.loop,
+                        onCheckedChange = { loop -> onEdit { it.copy(loop = loop) } },
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
+    )
 }
 
 @Composable
@@ -570,7 +771,6 @@ private fun MixerDialog(
         confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
     )
 }
-
 
 @Composable
 private fun ArrangementDialog(
