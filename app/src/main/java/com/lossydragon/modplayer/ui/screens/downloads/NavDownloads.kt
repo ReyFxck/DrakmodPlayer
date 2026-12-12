@@ -31,6 +31,7 @@ private sealed interface NavKeyDownload : NavKey {
     @Serializable data class Artist(val id: Int, val alias: String) : NavKeyDownload
 
     @Serializable data class Module(val moduleId: Int) : NavKeyDownload
+    @Serializable data class Random(val type: SearchType) : NavKeyDownload
 
     @Serializable data class PublicModule(
         val module: com.lossydragon.modplayer.model.Module
@@ -90,7 +91,7 @@ fun NavDownloads(
                     onSearch = { query, type ->
                         backStack.add(NavKeyDownload.SearchResult(query, type))
                     },
-                    onRandom = { backStack.add(NavKeyDownload.Module(-1)) },
+                    onRandom = { backStack.add(NavKeyDownload.Random(it)) },
                     onHistory = { backStack.add(NavKeyDownload.History) },
                 )
             }
@@ -110,6 +111,25 @@ fun NavDownloads(
 
             entry<NavKeyDownload.Artist> {
                 results(ResultRequest.Artist(it.id, it.alias))
+            }
+
+            entry<NavKeyDownload.Random> { key ->
+                DownloadModuleScreen(
+                    modifier = modifier,
+                    viewModel = downloadsViewModel,
+                    snackbarHostState = snackbarHostState,
+                    moduleId = -1,
+                    randomType = key.type,
+                    onBack = { backStack.removeLastOrNull() },
+                    onPlay = { module ->
+                        scope.launch {
+                            downloadsViewModel.findDownloaded(module)?.let {
+                                playerViewModel.play(it)
+                                onNavigateToPlayer()
+                            }
+                        }
+                    },
+                )
             }
 
             entry<NavKeyDownload.PublicModule> { key ->

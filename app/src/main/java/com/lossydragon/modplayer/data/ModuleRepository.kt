@@ -51,6 +51,8 @@ class ModuleRepository(
 
     private var indexJob: Job? = null
 
+    fun openSingleModule(uri: Uri) = saf.openSingleModule(uri)
+
     fun getChildren(parentPath: String): Flow<List<ModuleEntity>> = dao.getChildren(parentPath)
 
     suspend fun getDescendantModules(rootPath: String): List<ModuleEntity> =

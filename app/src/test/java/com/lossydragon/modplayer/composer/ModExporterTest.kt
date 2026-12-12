@@ -59,6 +59,17 @@ class ModExporterTest {
     }
 
     @Test
+    fun arrangementCanRepeatMoveAndRemovePatterns() {
+        val project = TrackerProject().withNote(0, 4, 2, 19).duplicatePattern(0)
+        assertEquals(project.patterns[0], project.patterns[1])
+        val arranged = project.appendOrder(0).moveOrder(1, -1).removeOrder(2)
+        assertEquals(listOf(1, 0), arranged.order)
+        val bytes = ModExporter.encode(arranged)
+        assertArrayEquals(byteArrayOf(1, 0), bytes.copyOfRange(952, 954))
+        assertEquals(listOf(0), TrackerProject().removeOrder(0).order)
+    }
+
+    @Test
     fun invalidProjectsAreRejected() {
         assertThrows(IllegalArgumentException::class.java) { TrackerProject(bpm = 1) }
         assertThrows(IllegalArgumentException::class.java) { TrackerPattern(listOf(1)) }

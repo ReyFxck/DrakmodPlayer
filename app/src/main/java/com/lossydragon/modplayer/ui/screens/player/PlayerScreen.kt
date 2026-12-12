@@ -3,6 +3,7 @@ package com.lossydragon.modplayer.ui.screens.player
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
@@ -413,17 +414,25 @@ private fun PlayerScreenContent(
                             R.string.desc_collapse_player_controls
                         },
                     )
+                    val handleInteraction = remember { MutableInteractionSource() }
+                    val handlePressed by handleInteraction.collectIsPressedAsState()
+                    val handleDragging by handleInteraction.collectIsDraggedAsState()
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(32.dp)
                             .semantics { contentDescription = handleDescription }
-                            .clickable(role = Role.Button) {
+                            .clickable(
+                                interactionSource = handleInteraction,
+                                indication = null,
+                                role = Role.Button,
+                            ) {
                                 controlsCollapsed = !controlsCollapsed
                             }
                             .draggable(
                                 state = rememberDraggableState { delta -> controlsDrag += delta },
                                 orientation = Orientation.Vertical,
+                                interactionSource = handleInteraction,
                                 onDragStarted = { controlsDrag = 0f },
                                 onDragStopped = {
                                     if (controlsDrag >= dragThreshold) controlsCollapsed = true
@@ -437,8 +446,12 @@ private fun PlayerScreenContent(
                             modifier = Modifier
                                 .size(width = 64.dp, height = 4.dp)
                                 .background(
-                                    MaterialTheme.colorScheme.onSurfaceVariant,
-                                    CircleShape,
+                                    if (handlePressed || handleDragging) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    RoundedCornerShape(50),
                                 ),
                         )
                     }

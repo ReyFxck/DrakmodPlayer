@@ -150,7 +150,8 @@ private fun Context.getDownloadDir(
     val rootDoc = DocumentsContract.getTreeDocumentId(rootUri)
     val cr = contentResolver
     val tmaDoc = cr.findOrCreateChildDir(rootUri, rootDoc, module.downloadRoot) ?: return null
-    val artistDoc = cr.findOrCreateChildDir(rootUri, tmaDoc, module.artist) ?: tmaDoc
+    val artistDoc = cr.findOrCreateChildDir(rootUri, tmaDoc, safeDownloadName(module.artist))
+        ?: return null
     DocumentsContract.buildDocumentUriUsingTree(rootUri, artistDoc)
 }
 
@@ -167,9 +168,21 @@ internal fun Context.findDownloadedModule(
     val rootDocId = DocumentsContract.getTreeDocumentId(rootUri)
     val cr = contentResolver
     val tmaDocId = cr.findChild(rootUri, rootDocId, downloadRoot, dirOnly = true)
-    val dirDocId = tmaDocId?.let { cr.findChild(rootUri, it, artist, dirOnly = true) ?: it }
-    dirDocId?.let { cr.findChild(rootUri, it, filename) }
-        ?.let { DocumentsContract.buildDocumentUriUsingTree(rootUri, it) }
+    val source = tmaDocId ?: return null
+    val directories = cr.queryDirectoryEntries(rootUri, source)
+        .filter { it.isDirectory }
+    val safeArtist = safeDownloadName(artist)
+    val safeFilename = safeDownloadName(filename)
+    val candidates = directories
+        .filter { it.name == artist || safeDownloadName(it.name) == safeArtist }
+        .sortedBy { it.name != artist }
+        .map { it.docId } + source
+    candidates.firstNotNullOfOrNull { id ->
+        val files = cr.queryDirectoryEntries(rootUri, id).filterNot { it.isDirectory }
+        val exact = files.firstOrNull { it.name == filename }
+        val normalized = files.firstOrNull { safeDownloadName(it.name) == safeFilename }
+        (exact ?: normalized)?.childUri
+    }
 }
 
 /** An in-progress download: bytes go to [partUri]; [finalName] is applied by [finalizeDownload]. */
@@ -196,7 +209,7 @@ fun Context.createPartialDownload(
     module: Module
 ): PartialDownload? = orNullLogged {
     val dirUri = getDownloadDir(rootUri, module) ?: return null
-    val finalName = module.downloadFilename
+    val finalName = safeDownloadName(module.downloadFilename)
     val partName = finalName + PART_SUFFIX
     val cr = contentResolver
 

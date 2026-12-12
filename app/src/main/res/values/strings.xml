@@ -383,4 +383,14 @@
     <string name="composer_mute">Mute</string>
     <string name="composer_unmute">Unmute</string>
     <string name="composer_cell">Row %1$d, %2$s, %3$s</string>
+    <string name="search_source_modarchive">The Mod Archive</string>
+    <string name="search_other_sources">Other sources</string>
+    <string name="open_single_module">Open a tracker file</string>
+    <string name="open_module_error">Could not open this tracker file</string>
+    <string name="composer_duplicate_pattern">Duplicate pattern</string>
+    <string name="composer_arrangement">Song arrangement</string>
+    <string name="composer_append_pattern">Add pattern %1$d to order</string>
+    <string name="composer_move_up">Move up</string>
+    <string name="composer_move_down">Move down</string>
+    <string name="composer_remove_order">Remove from order</string>
 </resources>

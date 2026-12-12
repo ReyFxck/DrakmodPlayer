@@ -35,4 +35,14 @@
     <string name="composer_mute">Mudo</string>
     <string name="composer_unmute">Ativar</string>
     <string name="composer_cell">Linha %1$d, %2$s, %3$s</string>
+    <string name="composer_duplicate_pattern">Duplicar pattern</string>
+    <string name="composer_arrangement">Organizar música</string>
+    <string name="composer_append_pattern">Adicionar pattern %1$d à ordem</string>
+    <string name="composer_move_up">Mover para cima</string>
+    <string name="composer_move_down">Mover para baixo</string>
+    <string name="composer_remove_order">Remover da ordem</string>
+    <string name="search_source_modarchive">The Mod Archive</string>
+    <string name="search_other_sources">Outras fontes</string>
+    <string name="open_single_module">Abrir um arquivo tracker</string>
+    <string name="open_module_error">Não foi possível abrir este arquivo tracker</string>
 </resources>

@@ -85,6 +85,7 @@ sealed class DownloadStatus {
 /** One-shot notifications; the UI shows them as a snackbar. */
 sealed interface DownloadsEvent {
     data class Error(val message: UiText) : DownloadsEvent
+    data object PickDownloadFolder : DownloadsEvent
 }
 
 @Immutable
@@ -116,6 +117,16 @@ class DownloadsViewModel(
     }
 
     private var downloadJob: Job? = null
+    private var pendingDownload: Module? = null
+    private var randomSource = SearchType.TITLE
+    private var activeDetail: String? = null
+
+    /** A shared VM must not display another navigation entry's module on back navigation. */
+    fun claimDetail(key: String): Boolean {
+        val changed = activeDetail != key
+        activeDetail = key
+        return changed
+    }
     private val lastDirectory: Flow<String?> = prefs.getLastDirectoryFlow()
     private val activeRequest = MutableStateFlow<ResultRequest?>(null)
     private val pagingConfig = PagingConfig(pageSize = 25, enablePlaceholders = false)
@@ -171,8 +182,11 @@ class DownloadsViewModel(
     /** A negative [id] fetches a random module. */
     fun getModuleById(id: Int) {
         val isRandom = id < 0
+        randomSource = SearchType.TITLE
         viewModelScope.launch {
-            moduleResultState.update { it.copy(isLoading = true, isRandom = isRandom) }
+            moduleResultState.update {
+                it.copy(isLoading = true, isRandom = isRandom, result = null, softError = null)
+            }
             val fetched = if (isRandom) service.getRandomModule() else service.getModuleById(id)
             fetched.fold(
                 onSuccess = { result ->
@@ -192,6 +206,11 @@ class DownloadsViewModel(
     }
 
     fun showPublicModule(module: Module) {
+        randomSource = if (module.downloadRoot == "Modland") {
+            SearchType.MODLAND
+        } else {
+            SearchType.SCENE
+        }
         viewModelScope.launch {
             moduleResultState.update {
                 it.copy(isLoading = true, isRandom = false, softError = null, result = null)
@@ -207,7 +226,65 @@ class DownloadsViewModel(
         }
     }
 
-    fun getRandomModule() = getModuleById(-1)
+    fun getRandomModule(type: SearchType = randomSource) {
+        randomSource = type
+        if (type != SearchType.MODLAND && type != SearchType.SCENE) {
+            getModuleById(-1)
+            return
+        }
+        viewModelScope.launch {
+            moduleResultState.update {
+                it.copy(isLoading = true, isRandom = true, result = null, softError = null)
+            }
+            val fetched = if (type == SearchType.MODLAND) {
+                publicCatalog.randomModland()
+            } else {
+                publicCatalog.randomScene()
+            }
+            fetched.fold(
+                onSuccess = { list ->
+                    val module = list.module.firstOrNull()
+                    if (module == null) {
+                        handleFailure(IllegalStateException("No playable modules found"))
+                    } else {
+                        moduleResultState.update {
+                            it.copy(
+                                result = ModuleResult(module = module),
+                                moduleExists = checkExists(module),
+                                isLoading = false,
+                            )
+                        }
+                    }
+                },
+                onFailure = ::handleFailure,
+            )
+        }
+    }
+
+    fun randomFromCurrentSource() = getRandomModule(
+        when (moduleResultState.value.result?.module?.downloadRoot) {
+            "Modland" -> SearchType.MODLAND
+            "Scene.org" -> SearchType.SCENE
+            "TheModArchive" -> SearchType.TITLE
+            else -> randomSource
+        }
+    )
+
+    fun onDownloadFolderPicked(uri: Uri?) {
+        val module = pendingDownload
+        pendingDownload = null
+        if (uri == null || module == null) return
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { moduleRepo.setRootFolder(uri) }
+                downloadModule(module)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                setDownloadError(R.string.download_error_no_folder, e.message)
+            }
+        }
+    }
 
     fun downloadModule(module: Module) {
         val previous = downloadJob
@@ -216,8 +293,11 @@ class DownloadsViewModel(
             previous?.cancelAndJoin()
             moduleResultState.update { it.copy(downloadStatus = DownloadStatus.Loading) }
 
-            val rootUri = lastDirectory.firstOrNull()?.toUri() ?: run {
-                setDownloadError(R.string.download_error_no_folder)
+            val rootUri = lastDirectory.firstOrNull()?.takeIf { it.isNotBlank() }?.toUri()
+            if (rootUri == null || !saf.hasWritableGrant(rootUri)) {
+                pendingDownload = module
+                moduleResultState.update { it.copy(downloadStatus = DownloadStatus.None) }
+                _events.send(DownloadsEvent.PickDownloadFolder)
                 return@launch
             }
             val download = saf.createPartialDownload(rootUri, module) ?: run {
@@ -266,10 +346,8 @@ class DownloadsViewModel(
                     }
                 }
 
-                if (isPublicModule) {
-                    require(saf.testModule(download.partUri, ModInfo())) {
-                        "The source did not return a playable tracker module"
-                    }
+                require(saf.testModule(download.partUri, ModInfo())) {
+                    "The source did not return a playable tracker module"
                 }
 
                 if (saf.finalizeDownload(rootUri, download) == null) {

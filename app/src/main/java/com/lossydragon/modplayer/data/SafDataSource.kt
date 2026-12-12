@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
+import com.lossydragon.modplayer.db.entity.ModuleEntity
 import com.lossydragon.modplayer.model.Module
 import com.lossydragon.modplayer.util.DirectoryEntry
 import com.lossydragon.modplayer.util.PartialDownload
@@ -15,6 +16,7 @@ import com.lossydragon.modplayer.util.isAccessible
 import com.lossydragon.modplayer.util.openPartialDownload
 import com.lossydragon.modplayer.util.queryDirectoryEntries
 import com.lossydragon.modplayer.util.resolveDocId
+import com.lossydragon.modplayer.util.toModuleEntity
 import com.lossydragon.renderer.Player
 import com.lossydragon.renderer.model.ModInfo
 import java.io.OutputStream
@@ -35,6 +37,11 @@ class SafDataSource(private val context: Context) {
 
     fun hasPersistedGrant(uri: Uri): Boolean =
         resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+
+    fun hasWritableGrant(uri: Uri): Boolean =
+        resolver.persistedUriPermissions.any {
+            it.uri == uri && it.isReadPermission && it.isWritePermission
+        }
 
     /** Persists read/write access to [root]; drops the grant on [previousRoot] if it differs. */
     fun replaceRootGrant(root: Uri, previousRoot: Uri?) {
@@ -76,6 +83,22 @@ class SafDataSource(private val context: Context) {
     fun testModule(uri: Uri, modInfo: ModInfo): Boolean = Player.testFromFd(context, uri, modInfo)
 
     fun deleteDocument(uri: Uri): Boolean = DocumentsContract.deleteDocument(resolver, uri)
+
+    fun openSingleModule(uri: Uri): ModuleEntity? {
+        val module = uri.toModuleEntity(context) ?: return null
+        val info = ModInfo()
+        if (!testModule(uri, info)) return null
+        try {
+            persistFileGrant(uri)
+        } catch (e: SecurityException) {
+            Timber.w(e, "Could not persist grant for $uri")
+        }
+        return module.copy(
+            isValidModule = true,
+            moduleName = info.name.trim(),
+            moduleType = info.type.trim(),
+        )
+    }
 
     /* Downloads */
 

@@ -6,6 +6,7 @@ import com.lossydragon.modplayer.model.ArtistResult
 import com.lossydragon.modplayer.model.ModuleResult
 import com.lossydragon.modplayer.model.SearchListResult
 import com.lossydragon.modplayer.model.TypeResult
+import com.lossydragon.modplayer.util.artistSearchFallback
 import io.ktor.client.HttpClient
 import io.ktor.client.request.accept
 import io.ktor.client.request.get
@@ -38,8 +39,18 @@ class ModArchiveService(private val client: HttpClient, private val prefs: AppPr
     suspend fun getArtistById(id: Int, page: Int? = null): Result<SearchListResult> =
         executeRequest("view_modules_by_artistid", "query" to id, "page" to page)
 
-    suspend fun getArtistSearch(query: String, page: Int? = null): Result<ArtistResult> =
-        executeRequest("search_artist", "query" to query, "page" to page)
+    suspend fun getArtistSearch(query: String, page: Int? = null): Result<ArtistResult> {
+        val exact = executeRequest<ArtistResult>("search_artist", "query" to query, "page" to page)
+        val fallback = artistSearchFallback(query)
+        val artistResult = exact.getOrNull()
+        if (artistResult != null && artistResult.total_results == 0 &&
+            artistResult.listItems.isEmpty() &&
+            fallback.isNotBlank() && !fallback.equals(query, ignoreCase = true)
+        ) {
+            return executeRequest("search_artist", "query" to fallback, "page" to page)
+        }
+        return exact
+    }
 
     suspend fun getModuleById(id: Int): Result<ModuleResult> =
         executeRequest("view_by_moduleid", "query" to id)

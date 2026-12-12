@@ -108,7 +108,11 @@ data class Module(
             else -> "TheModArchive"
         }
     val downloadFilename: String
-        get() = if ('#' in url) url.substringAfterLast('#') else filename
+        get() = if (downloadRoot == "TheModArchive" && '#' in url) {
+            url.substringAfterLast('#')
+        } else {
+            filename
+        }
     val artist: String
         get() = artistInfo.artist.firstOrNull()
             ?.alias

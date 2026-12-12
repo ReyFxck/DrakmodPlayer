@@ -72,6 +72,22 @@ fun FileBrowserScreen(
         onResult = { uri -> uri?.let(browserViewModel::onRootFolderPicked) }
     )
 
+    val filePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val module = runCatching { browserViewModel.openSingleModule(uri) }.getOrNull()
+                if (module != null) {
+                    playerViewModel.play(module)
+                    onNavigateToPlayer()
+                } else {
+                    snackbarHostState.showSnackbar(resources.getString(R.string.open_module_error))
+                }
+            }
+        }
+    }
+
     LaunchedEffect(browserViewModel) {
         browserViewModel.events.collect { event ->
             val text = when (event) {
@@ -125,6 +141,7 @@ fun FileBrowserScreen(
         onShuffle = browserViewModel::setShuffle,
         onRepeatMode = playerViewModel::toggleLoop,
         onFolderPick = { folderPicker.launch(null) },
+        onFilePick = { filePicker.launch(arrayOf("*/*")) },
         onSortOrder = browserViewModel::setSortOrder,
         onBreadcrumb = browserViewModel::navigateToBreadcrumb,
         onPlayAll = {
@@ -173,6 +190,7 @@ private fun FileBrowserScreenContent(
     onShuffle: () -> Unit,
     onRepeatMode: () -> Unit,
     onFolderPick: () -> Unit,
+    onFilePick: () -> Unit = {},
     onSortOrder: (BrowserSortOrder) -> Unit,
     onBreadcrumb: (Int) -> Unit,
     onPlayAll: () -> Unit,
@@ -211,6 +229,7 @@ private fun FileBrowserScreenContent(
             sortOrder = browserState.sortOrder,
             onSortOrder = onSortOrder,
             onFolderPick = onFolderPick,
+            onFilePick = onFilePick,
         )
     }
 

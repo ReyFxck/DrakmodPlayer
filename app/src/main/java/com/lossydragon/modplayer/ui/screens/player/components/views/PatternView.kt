@@ -14,6 +14,7 @@ import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.tooling.preview.*
 import androidx.compose.ui.unit.*
 import com.lossydragon.modplayer.db.entity.ModuleEntity
@@ -93,33 +94,40 @@ fun PatternView(
     val baseColumnGap = with(density) { 6.dp.toPx() }
     val rowNumberWidth = with(density) { 26.dp.toPx() }
 
-    val fontSize = 12.sp * zoom
-    val rowHeight = baseRowHeight * zoom
+    val verticalZoom = zoom.coerceAtMost(3f)
+    val horizontalScale = zoom / verticalZoom
+    val fontSize = 12.sp * verticalZoom
+    val rowHeight = baseRowHeight * verticalZoom
     val columnGap = baseColumnGap * zoom
     val scaledRowNumWidth = rowNumberWidth * zoom
     val headerHeight = rowHeight * 1.5f
 
     val textMeasurer = rememberTextMeasurer()
-    val textCache = remember(fontSize) { TextCache(128) }
+    val textCache = remember(fontSize, horizontalScale) { TextCache(128) }
 
-    val baseStyle = remember(fontSize) {
-        TextStyle(fontSize = fontSize, fontFamily = FontFamily.Monospace)
-    }
-    val headerStyle = remember(fontSize) {
+    val baseStyle = remember(fontSize, horizontalScale) {
         TextStyle(
             fontSize = fontSize,
             fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold
+            textGeometricTransform = TextGeometricTransform(scaleX = horizontalScale),
         )
     }
-    val rowLayouts = remember(pattern.numRows, fontSize, showRowNumbers) {
+    val headerStyle = remember(fontSize, horizontalScale) {
+        TextStyle(
+            fontSize = fontSize,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            textGeometricTransform = TextGeometricTransform(scaleX = horizontalScale),
+        )
+    }
+    val rowLayouts = remember(pattern.numRows, fontSize, horizontalScale, showRowNumbers) {
         LayoutTable(pattern.numRows)
     }
-    val headerLayouts = remember(pattern.numChannels, fontSize) {
+    val headerLayouts = remember(pattern.numChannels, fontSize, horizontalScale) {
         LayoutTable(pattern.numChannels)
     }
 
-    val channelWidth = remember(fontSize, textMeasurer) {
+    val channelWidth = remember(fontSize, horizontalScale, textMeasurer) {
         textMeasurer.measure("C-3 01 F00", baseStyle).size.width.toFloat() + columnGap
     }
 
@@ -132,7 +140,7 @@ fun PatternView(
             .clipToBounds()
             .pointerInput(pattern.numChannels) {
                 detectTransformGestures { _, pan, gestureZoom, _ ->
-                    zoom = (zoom * gestureZoom).coerceIn(0.5f, 3f)
+                    zoom = (zoom * gestureZoom).coerceIn(0.5f, 4f)
                     val cw = channelWidthState.value
                     val rnw = rowNumWidthState.value
                     val minX = ((size.width - rnw) - pattern.numChannels * cw)

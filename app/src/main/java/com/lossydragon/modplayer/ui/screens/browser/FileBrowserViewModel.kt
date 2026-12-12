@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** UI state and domain models for the SAF file browser. */
 
@@ -159,6 +160,10 @@ class FileBrowserViewModel(
                 .onSuccess { _events.send(it) }
                 .onFailure { _events.send(BrowserEvent.Error(it.toUiText())) }
         }
+    }
+
+    suspend fun openSingleModule(uri: Uri): ModuleEntity? = withContext(Dispatchers.IO) {
+        db.openSingleModule(uri)
     }
 
     fun onRootFolderPicked(uri: Uri) {

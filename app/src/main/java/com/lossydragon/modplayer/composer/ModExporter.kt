@@ -80,7 +80,11 @@ object ModExporter {
                     out.write((sample and 0xf0) or (period shr 8))
                     out.write(period and 0xff)
                     val cut = note == EMPTY_NOTE && channel >= 2
-                    val effect = if (tempo) 0x0f else if (cut) 0x0c else 0
+                    val effect = when {
+                        tempo -> 0x0f
+                        cut -> 0x0c
+                        else -> 0
+                    }
                     out.write(((sample and 0x0f) shl 4) or effect)
                     out.write(if (tempo) project.bpm else 0)
                 }

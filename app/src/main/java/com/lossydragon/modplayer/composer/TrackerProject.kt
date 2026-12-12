@@ -47,13 +47,39 @@ data class TrackerProject(
     }
 
     fun withNote(pattern: Int, row: Int, channel: Int, note: Int): TrackerProject =
-        copy(patterns = patterns.toMutableList().apply {
-            set(pattern, get(pattern).withNote(row, channel, note))
-        })
+        copy(
+            patterns = patterns.toMutableList().apply {
+                set(pattern, get(pattern).withNote(row, channel, note))
+            }
+        )
 
     fun addPattern(): TrackerProject {
         if (patterns.size >= MAX_PATTERNS || order.size >= 128) return this
         return copy(patterns = patterns + TrackerPattern(), order = order + patterns.size)
+    }
+
+    fun duplicatePattern(index: Int): TrackerProject {
+        require(index in patterns.indices)
+        if (patterns.size >= MAX_PATTERNS || order.size >= 128) return this
+        return copy(patterns = patterns + patterns[index], order = order + patterns.size)
+    }
+
+    fun appendOrder(pattern: Int): TrackerProject {
+        require(pattern in patterns.indices)
+        return if (order.size >= 128) this else copy(order = order + pattern)
+    }
+
+    fun moveOrder(index: Int, delta: Int): TrackerProject {
+        if (index !in order.indices || index + delta !in order.indices) return this
+        val edited = order.toMutableList()
+        val pattern = edited.removeAt(index)
+        edited.add(index + delta, pattern)
+        return copy(order = edited)
+    }
+
+    fun removeOrder(index: Int): TrackerProject {
+        if (order.size <= 1 || index !in order.indices) return this
+        return copy(order = order.filterIndexed { position, _ -> position != index })
     }
 
     fun withVolume(channel: Int, volume: Int): TrackerProject =

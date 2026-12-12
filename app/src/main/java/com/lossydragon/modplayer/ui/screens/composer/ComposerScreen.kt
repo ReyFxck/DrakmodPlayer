@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.*
 import androidx.compose.material.icons.filled.*
@@ -54,6 +55,7 @@ fun ComposerScreen(
     var note by rememberSaveable { mutableIntStateOf(12) }
     var showPiano by rememberSaveable { mutableStateOf(false) }
     var showMixer by rememberSaveable { mutableStateOf(false) }
+    var showArrangement by rememberSaveable { mutableStateOf(false) }
     var newProject by rememberSaveable { mutableStateOf(false) }
 
     val patternIndex = chosenPattern.coerceIn(project.patterns.indices)
@@ -120,6 +122,15 @@ fun ComposerScreen(
             onVolume = { index, value -> viewModel.edit { it.withVolume(index, value) } },
             onMute = { index -> viewModel.edit { it.toggleMute(index) } },
             onDismiss = { showMixer = false },
+        )
+    }
+
+    if (showArrangement) {
+        ArrangementDialog(
+            project = project,
+            selectedPattern = patternIndex,
+            onEdit = viewModel::edit,
+            onDismiss = { showArrangement = false },
         )
     }
 
@@ -275,6 +286,20 @@ fun ComposerScreen(
                     },
                     label = { Text("+") },
                 )
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(
+                    enabled = project.patterns.size < MAX_PATTERNS && project.order.size < 128,
+                    onClick = {
+                        viewModel.edit { it.duplicatePattern(patternIndex) }
+                        chosenPattern = project.patterns.size
+                    },
+                ) {
+                    Text(stringResource(R.string.composer_duplicate_pattern))
+                }
+                FilledTonalButton(onClick = { showArrangement = true }) {
+                    Text(stringResource(R.string.composer_arrangement))
+                }
             }
             Text(
                 stringResource(
@@ -525,8 +550,11 @@ private fun MixerDialog(
                         TextButton(onClick = { onMute(index) }) {
                             Text(
                                 stringResource(
-                                    if (project.muted[index]) R.string.composer_unmute
-                                    else R.string.composer_mute
+                                    if (project.muted[index]) {
+                                        R.string.composer_unmute
+                                    } else {
+                                        R.string.composer_mute
+                                    }
                                 )
                             )
                         }
@@ -536,6 +564,68 @@ private fun MixerDialog(
                         onValueChange = { onVolume(index, it.toInt()) },
                         valueRange = 0f..64f,
                     )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
+    )
+}
+
+
+@Composable
+private fun ArrangementDialog(
+    project: TrackerProject,
+    selectedPattern: Int,
+    onEdit: ((TrackerProject) -> TrackerProject) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.composer_arrangement)) },
+        text = {
+            Column {
+                FilledTonalButton(
+                    onClick = { onEdit { it.appendOrder(selectedPattern) } },
+                    enabled = project.order.size < 128,
+                ) {
+                    Text(stringResource(R.string.composer_append_pattern, selectedPattern + 1))
+                }
+                LazyColumn(Modifier.heightIn(max = 350.dp)) {
+                    itemsIndexed(project.order) { index, pattern ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "${index + 1}.  #${pattern + 1}",
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                enabled = index > 0,
+                                onClick = { onEdit { it.moveOrder(index, -1) } },
+                            ) {
+                                Icon(
+                                    Icons.Default.KeyboardArrowUp,
+                                    stringResource(R.string.composer_move_up),
+                                )
+                            }
+                            IconButton(
+                                enabled = index < project.order.lastIndex,
+                                onClick = { onEdit { it.moveOrder(index, 1) } },
+                            ) {
+                                Icon(
+                                    Icons.Default.KeyboardArrowDown,
+                                    stringResource(R.string.composer_move_down),
+                                )
+                            }
+                            IconButton(
+                                enabled = project.order.size > 1,
+                                onClick = { onEdit { it.removeOrder(index) } },
+                            ) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    stringResource(R.string.composer_remove_order),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         },

@@ -4,6 +4,7 @@ import com.lossydragon.modplayer.model.ArtistInfo
 import com.lossydragon.modplayer.model.GuessedArtists
 import com.lossydragon.modplayer.model.Module
 import com.lossydragon.modplayer.model.SearchListResult
+import com.lossydragon.modplayer.util.catalogueSearchKey
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
@@ -14,6 +15,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URI
 import java.util.zip.ZipFile
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +41,8 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
                 require(entry.size in 1..MAX_TEXT_BYTES) { "Modland catalogue is too large" }
                 zip.getInputStream(entry).bufferedReader().use { reader ->
                     val matches = mutableListOf<Module>()
-                    val terms = query.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+                    val terms = catalogueSearchKey(query).split(Regex("\\s+"))
+                        .filter { it.isNotBlank() }
                     var total = 0
                     var readChars = 0L
                     while (true) {
@@ -48,7 +51,8 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
                         readChars += line.length + 1
                         require(readChars <= MAX_TEXT_BYTES) { "Modland catalogue is too large" }
                         val path = line.substringAfter('\t', "")
-                        if (!terms.all { path.contains(it, ignoreCase = true) }) continue
+                        val searchPath = catalogueSearchKey(path)
+                        if (!terms.all { searchPath.contains(it) }) continue
                         val module = modlandModule(line) ?: continue
                         if (total / PAGE_SIZE + 1 == page) matches.add(module)
                         total++
@@ -72,6 +76,50 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
         }.distinctBy { it.url }
         val offset = ((page - 1) * PAGE_SIZE).coerceAtLeast(0)
         pageResult(matches.drop(offset).take(PAGE_SIZE), matches.size)
+    }
+
+    suspend fun randomModland(): Result<SearchListResult> = search {
+        indexLock.withLock {
+            refreshIndex()
+            ZipFile(index).use { zip ->
+                val entry = zip.entries().asSequence().first { item ->
+                    !item.isDirectory &&
+                        item.name.substringAfterLast('/').equals("allmods.txt", true)
+                }
+                require(entry.size in 1..MAX_TEXT_BYTES)
+                zip.getInputStream(entry).bufferedReader().use { reader ->
+                    var selected: Module? = null
+                    var count = 0
+                    var readChars = 0L
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val line = reader.readLine() ?: break
+                        readChars += line.length + 1
+                        require(readChars <= MAX_TEXT_BYTES)
+                        val module = modlandModule(line) ?: continue
+                        if (Random.nextInt(++count) == 0) selected = module
+                    }
+                    pageResult(listOfNotNull(selected), if (selected == null) 0 else 1)
+                }
+            }
+        }
+    }
+
+    /** Scene.org has search, not a random endpoint. Sample supported search results. */
+    suspend fun randomScene(): Result<SearchListResult> {
+        for (extension in listOf("xm", "it", "s3m", "mod").shuffled()) {
+            val result = searchScene(".$extension", 1)
+            val first = result.getOrElse { return Result.failure(it) }
+            if (first.results == 0) continue
+            val page = Random.nextInt(1, first.totalpages + 1)
+            val candidates = if (page == 1) first else {
+                searchScene(".$extension", page).getOrElse { return Result.failure(it) }
+            }
+            candidates.module.randomOrNull()?.let {
+                return Result.success(pageResult(listOf(it), 1))
+            }
+        }
+        return Result.success(pageResult(emptyList(), 0))
     }
 
     private suspend fun refreshIndex() {

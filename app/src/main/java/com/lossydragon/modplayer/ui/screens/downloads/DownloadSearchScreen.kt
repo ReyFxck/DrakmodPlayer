@@ -39,7 +39,7 @@ fun DownloadSearchScreen(
     snackbarHostState: SnackbarHostState,
     onBack: () -> Unit,
     onSearch: (String, SearchType) -> Unit,
-    onRandom: () -> Unit,
+    onRandom: (SearchType) -> Unit,
     modifier: Modifier = Modifier,
     onHistory: () -> Unit
 ) {
@@ -52,17 +52,18 @@ fun DownloadSearchScreen(
     var selectedType by rememberSaveable { mutableStateOf<SearchType?>(null) }
     val type = selectedType ?: if (hasApiKey) SearchType.TITLE else SearchType.MODLAND
     val canSearch = hasApiKey || type == SearchType.MODLAND || type == SearchType.SCENE
+    val minQuery = if (type == SearchType.ARTIST) 1 else MIN_QUERY
     var hasInteracted by rememberSaveable { mutableStateOf(false) }
     var hasAutoFocused by rememberSaveable { mutableStateOf(false) }
 
     val submit: () -> Unit = {
         val error = when {
             !canSearch -> R.string.snack_no_api
-            query.length < MIN_QUERY -> R.string.snack_query_too_short
+            query.trim().length < minQuery -> R.string.snack_query_too_short
             else -> null
         }
         if (error == null) {
-            onSearch(query, type)
+            onSearch(query.trim(), type)
             focusManager.clearFocus()
         } else {
             scope.launch { snackbarHostState.showSnackbar(resource.getString(error)) }
@@ -74,7 +75,7 @@ fun DownloadSearchScreen(
         if (hasAutoFocused) return@LaunchedEffect
         hasAutoFocused = true
         delay(500L.milliseconds)
-        focusRequester.requestFocus()
+        if (canSearch) focusRequester.requestFocus()
     }
 
     Scaffold(
@@ -159,7 +160,7 @@ fun DownloadSearchScreen(
                             modifier = Modifier.focusRequester(focusRequester),
                             query = query,
                             enabled = canSearch,
-                            isError = hasInteracted && query.length < MIN_QUERY,
+                            isError = hasInteracted && query.trim().length < minQuery,
                             onQueryChange = {
                                 query = it
                                 hasInteracted = true
@@ -168,6 +169,19 @@ fun DownloadSearchScreen(
                         )
 
                         SectionLabel(text = stringResource(R.string.search_by))
+                        OutlinedButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { selectedType = SearchType.TITLE },
+                            colors = if (type == SearchType.TITLE || type == SearchType.ARTIST) {
+                                ButtonDefaults.outlinedButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                )
+                            } else {
+                                ButtonDefaults.outlinedButtonColors()
+                            },
+                        ) {
+                            Text(stringResource(R.string.search_source_modarchive))
+                        }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -179,7 +193,7 @@ fun DownloadSearchScreen(
                                     modifier = Modifier.weight(1f),
                                     label = stringResource(R.string.search_selection_title),
                                     checked = type == SearchType.TITLE,
-                                    enabled = hasApiKey,
+                                    enabled = true,
                                     shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
                                     onClick = { selectedType = SearchType.TITLE },
                                 )
@@ -187,13 +201,14 @@ fun DownloadSearchScreen(
                                     modifier = Modifier.weight(1f),
                                     label = stringResource(R.string.search_selection_artist),
                                     checked = type == SearchType.ARTIST,
-                                    enabled = hasApiKey,
+                                    enabled = true,
                                     shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
                                     onClick = { selectedType = SearchType.ARTIST },
                                 )
                             }
                         )
 
+                        SectionLabel(text = stringResource(R.string.search_other_sources))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -230,8 +245,18 @@ fun DownloadSearchScreen(
                                     modifier = Modifier.weight(1f),
                                     icon = Icons.Default.Shuffle,
                                     label = stringResource(R.string.random),
-                                    enabled = hasApiKey,
-                                    onClick = onRandom,
+                                    enabled = true,
+                                    onClick = {
+                                        if (canSearch) {
+                                            onRandom(type)
+                                        } else {
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar(
+                                                    resource.getString(R.string.snack_no_api)
+                                                )
+                                            }
+                                        }
+                                    },
                                 )
                                 DiscoverButton(
                                     modifier = Modifier.weight(1f),

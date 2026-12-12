@@ -143,7 +143,7 @@ Os limites de cada formato devem ser aplicados conforme suas especificações; n
 - Implementado em código: aba Criar independente do estado do player, modelo editável,
   rascunho local automático, arquivos de projeto JSON via SAF e undo/redo (40 estados).
 - Implementado em código: teclado de três oitavas com prévia PCM, grade de quatro canais,
-  piano roll de uma oitava por vez, até 16 patterns de 64 linhas, ordem sequencial,
+  piano roll de uma oitava por vez, até 16 patterns de 64 linhas, ordem editável,
   BPM, loop e mixer de volume/mute.
 - Implementado em código: quatro samples sintetizados pelo próprio projeto, exportação
   ProTracker MOD M.K. e reprodução de uma cópia do projeto pelo motor existente.
@@ -153,6 +153,22 @@ Os limites de cada formato devem ser aplicados conforme suas especificações; n
   edição durante a reprodução, importação de módulos e XM/S3M/IT ainda pendentes.
   A prévia é atualizada ao pressionar Play novamente. O rascunho não modifica músicas
   existentes; o cabeçalho MOD usa apenas 20 caracteres ASCII no título.
+
+### Atualização — downloads, player e arranjo
+
+- Downloads: seletor explícito The Mod Archive, Random por fonte (Modland por catálogo;
+  Scene.org por resultados disponíveis), sem chave nas duas fontes públicas.
+- Nomes: mantém Unicode; substitui caracteres inválidos de forma consistente em pastas e
+  arquivos, procura nomes antigos normalizados e tenta busca de artista sem acentos/pontuação
+  quando a pesquisa exata do ModArchive não retorna resultados.
+- Ao baixar sem pasta autorizada, abre o seletor Android e retoma o download após a escolha.
+  O navegador também abre módulos avulsos de qualquer pasta sem trocar a biblioteca.
+- Player: faixa de gesto arredondada, sem ripple, com cor primária ao tocar/arrastar;
+  limite de zoom da largura dos patterns passa de 3× a 4× sem aumentar o limite das linhas.
+- Editor: duplicar patterns e organizar a ordem (repetir, mover e remover entradas),
+  com undo/redo e exportação MOD. Testes adicionados para nomes e arranjo.
+- Validação: compilação anterior passou, mas a CI parou no estilo Kotlin; correções
+  incorporadas nesta atualização. As novas mudanças ainda precisam de CI e aparelho real.
 
 ## 7. Critérios de aceitação
 

@@ -24,7 +24,8 @@ internal fun BrowserInputField(
     colors: TextFieldColors,
     sortOrder: BrowserSortOrder,
     onSortOrder: (BrowserSortOrder) -> Unit,
-    onFolderPick: () -> Unit
+    onFolderPick: () -> Unit,
+    onFilePick: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
 
@@ -61,6 +62,12 @@ internal fun BrowserInputField(
                 )
             } else {
                 Row {
+                    IconButton(onClick = onFilePick) {
+                        Icon(
+                            imageVector = Icons.Default.AudioFile,
+                            contentDescription = stringResource(R.string.open_single_module),
+                        )
+                    }
                     IconButton(
                         onClick = onFolderPick,
                         content = {

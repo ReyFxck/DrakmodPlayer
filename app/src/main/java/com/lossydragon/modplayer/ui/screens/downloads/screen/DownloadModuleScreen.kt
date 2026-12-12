@@ -1,5 +1,7 @@
 package com.lossydragon.modplayer.ui.screens.downloads.screen
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.*
@@ -25,10 +27,12 @@ import com.lossydragon.modplayer.ui.screens.downloads.DownloadStatus
 import com.lossydragon.modplayer.ui.screens.downloads.DownloadsEvent
 import com.lossydragon.modplayer.ui.screens.downloads.DownloadsViewModel
 import com.lossydragon.modplayer.ui.screens.downloads.ModuleResultState
+import com.lossydragon.modplayer.ui.screens.downloads.SearchType
 import com.lossydragon.modplayer.ui.screens.downloads.components.ModuleDetailLayout
 import com.lossydragon.modplayer.ui.theme.AppTheme
 import com.lossydragon.modplayer.util.asString
 import com.lossydragon.modplayer.util.shareLink
+import java.util.UUID
 
 @Composable
 internal fun DownloadModuleScreen(
@@ -38,22 +42,28 @@ internal fun DownloadModuleScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onPlay: (Module) -> Unit,
-    publicModule: Module? = null
+    publicModule: Module? = null,
+    randomType: SearchType? = null
 ) {
     val context = LocalContext.current
     val state by viewModel.moduleResultState.collectAsStateWithLifecycle()
 
     var showDeleteDialog by remember { mutableStateOf(false) }
+    val folderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+        viewModel::onDownloadFolderPicked,
+    )
 
     // Once per entry (the ViewModel is shared, so its result may be another entry's),
     // and again if the result was lost with the process.
-    var requested by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(moduleId, publicModule) {
-        if (publicModule != null) {
-            if (state.result?.module != publicModule) viewModel.showPublicModule(publicModule)
-        } else if (!requested || state.result == null) {
-            requested = true
-            viewModel.getModuleById(moduleId)
+    val detailKey = rememberSaveable { UUID.randomUUID().toString() }
+    LaunchedEffect(moduleId, publicModule, randomType) {
+        if (viewModel.claimDetail(detailKey) || state.result == null) {
+            when {
+                publicModule != null -> viewModel.showPublicModule(publicModule)
+                randomType != null -> viewModel.getRandomModule(randomType)
+                else -> viewModel.getModuleById(moduleId)
+            }
         }
     }
 
@@ -63,6 +73,8 @@ internal fun DownloadModuleScreen(
                 is DownloadsEvent.Error -> snackbarHostState.showSnackbar(
                     event.message.asString(context)
                 )
+
+                DownloadsEvent.PickDownloadFolder -> folderPicker.launch(null)
             }
         }
     }
@@ -88,7 +100,7 @@ internal fun DownloadModuleScreen(
         onShowDialog = { showDeleteDialog = it },
         onPlay = onPlay,
         onDownloadModule = viewModel::downloadModule,
-        onRandomModule = viewModel::getRandomModule,
+        onRandomModule = viewModel::randomFromCurrentSource,
     )
 }
 
@@ -231,7 +243,7 @@ private fun DownloadModuleContent(
                                     hasStartIcon = buttonIcon != null,
                                 ),
                                 enabled = !state.isLoading && !isDownloading &&
-                                    module?.isSupported != false,
+                                    module?.isSupported == true,
                                 onClick = {
                                     if (state.moduleExists) {
                                         module?.let { onPlay(it) }
