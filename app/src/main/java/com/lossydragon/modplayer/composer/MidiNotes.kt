@@ -21,7 +21,7 @@ internal class MidiNotes(private val event: (Int, Boolean) -> Unit) {
             } else {
                 if (type == 0x80 || type == 0x90) {
                     val note = first - 48
-                    if (note in 0 until NOTE_COUNT) event(note, type == 0x90 && byte > 0)
+                    if (note in -48..79) event(encodePitch(note), type == 0x90 && byte > 0)
                 }
                 first = -1
             }

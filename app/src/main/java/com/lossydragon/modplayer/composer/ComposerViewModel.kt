@@ -289,6 +289,7 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
                 data,
                 filename.substringBeforeLast('.'),
                 if (old.format == TrackerFormat.MOD) 8 else 16,
+                preserveStereo = old.format in listOf(TrackerFormat.S3M, TrackerFormat.IT),
             )
         }
         val next = if (replaceIndex == null) {

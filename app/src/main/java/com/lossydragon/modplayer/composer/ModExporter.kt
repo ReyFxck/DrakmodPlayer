@@ -25,7 +25,8 @@ object ModExporter {
         val loopEnd: Int = data.size,
         val finetune: Int = 0,
         val nativeData: ByteArray = data,
-        val bitsPerSample: Int = 8
+        val bitsPerSample: Int = 8,
+        val channels: Int = 1
     )
 
     internal val instruments: List<Instrument> by lazy {
@@ -68,6 +69,7 @@ object ModExporter {
                 finetune = sample.finetune,
                 nativeData = if (sample.emptySlot) ByteArray(0) else sample.nativePcm,
                 bitsPerSample = sample.bitsPerSample,
+                channels = sample.channels,
             )
         }
 
@@ -75,6 +77,13 @@ object ModExporter {
         allInstruments(project)[index]
 
     fun encode(project: TrackerProject, includeVolumes: Boolean = true): ByteArray {
+        require(project.patterns.all { pattern ->
+            pattern.rowCount == TRACK_ROWS && pattern.notes.all(TrackerFormat.MOD::supportsNote) &&
+                pattern.effects.all(TrackerFormat.MOD::supportsEffect)
+        }) { "MOD requires 64 rows and notes in its three-octave range" }
+        require(project.customSamples.all { it.channels == 1 && it.xmSettings == XmInstrumentSettings() }) {
+            "MOD cannot preserve stereo or XM instrument settings"
+        }
         val instruments = allInstruments(project)
         val channels = project.channelCount
         val out = ByteArrayOutputStream(
@@ -194,9 +203,14 @@ object ModExporter {
         volume: Int,
         frames: Int
     ): ShortArray {
-        require(note in periods.indices)
+        require(note in 0 until NOTE_COUNT)
         val tuning = 2.0.pow(sample.finetune / 96.0)
-        val rate = 3_546_895.0 / periods[note] / 22_050 * tuning
+        val period = if (note in periods.indices) {
+            periods[note].toDouble()
+        } else {
+            periods[0] / 2.0.pow(pitchSemitone(note) / 12.0)
+        }
+        val rate = 3_546_895.0 / period / 22_050 * tuning
         return ShortArray(frames) { i ->
             val index = (i * rate).toInt()
             val sampleIndex = if (sample.loop && index >= sample.loopEnd) {
@@ -208,9 +222,12 @@ object ModExporter {
                 sampleIndex !in sample.data.indices -> 0
 
                 sample.bitsPerSample == 16 -> {
-                    val low = sample.nativeData[sampleIndex * 2].toInt() and 255
-                    val high = sample.nativeData[sampleIndex * 2 + 1].toInt() shl 8
-                    low or high
+                    (0 until sample.channels).sumOf { ch ->
+                        val offset = (sampleIndex * sample.channels + ch) * 2
+                        val low = sample.nativeData[offset].toInt() and 255
+                        val high = sample.nativeData[offset + 1].toInt() shl 8
+                        low or high
+                    } / sample.channels
                 }
 
                 else -> sample.data[sampleIndex].toInt() * 256

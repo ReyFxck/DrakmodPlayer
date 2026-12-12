@@ -125,4 +125,9 @@
     <string name="composer_initial_speed">Velocidade inicial: %1$d</string>
     <string name="composer_linear_frequency">Frequências lineares</string>
     <string name="composer_clear_volume">Remover volume</string>
+    <string name="composer_pattern_rows">Linhas do pattern: %1$d</string>
+    <string name="composer_volume_envelope">Envelope de volume</string>
+    <string name="composer_pan_envelope">Envelope de panorâmica</string>
+    <string name="composer_fadeout">Atenuação</string>
+    <string name="composer_envelope_tick">Tick</string>
 </resources>

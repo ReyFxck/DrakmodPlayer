@@ -32,6 +32,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import timber.log.Timber
@@ -788,18 +790,22 @@ class ModPlayer(
         positionUpdateJob = null
     }
 
+    private val persistenceMutex = Mutex()
+
     /** Persists the queue contents (or clears them) plus the playback state. Only on queue changes. */
     private fun persistQueueList() {
         if (queue.isEmpty) {
-            scope.launch { prefs.clearQueueState() }
+            scope.launch { persistenceMutex.withLock { prefs.clearQueueState() } }
             return
         }
         val snapshot = queue.originalItems.toList()
         val state = capturePlaybackState(null)
         scope.launch {
-            val json = withContext(Dispatchers.Default) { Json.encodeToString(snapshot) }
-            prefs.saveQueueList(json)
-            prefs.savePlaybackState(state)
+            persistenceMutex.withLock {
+                val json = withContext(Dispatchers.Default) { Json.encodeToString(snapshot) }
+                prefs.saveQueueList(json)
+                prefs.savePlaybackState(state)
+            }
         }
     }
 
@@ -807,7 +813,7 @@ class ModPlayer(
     private fun persistPlaybackState(positionOverride: Long? = null) {
         if (queue.isEmpty) return
         val state = capturePlaybackState(positionOverride)
-        scope.launch { prefs.savePlaybackState(state) }
+        scope.launch { persistenceMutex.withLock { prefs.savePlaybackState(state) } }
     }
 
     private fun capturePlaybackState(positionOverride: Long?) = PlaybackState(

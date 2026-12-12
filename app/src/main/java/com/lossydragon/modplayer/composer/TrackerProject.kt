@@ -4,10 +4,46 @@ import kotlinx.serialization.Serializable
 
 const val TRACK_CHANNELS = 4
 const val TRACK_ROWS = 64
+const val KEY_OFF_NOTE = -3
 const val HOLD_NOTE = -2
 const val EMPTY_NOTE = -1
 const val NO_EFFECT = -1
-const val NOTE_COUNT = 36
+private const val NATIVE_EFFECT_BASE = 0x10000
+
+fun nativeEffect(format: TrackerFormat, command: Int, parameter: Int): Int {
+    require(format != TrackerFormat.MOD && parameter in 0..255)
+    require(command in if (format == TrackerFormat.XM) 0..35 else 1..26)
+    return NATIVE_EFFECT_BASE * format.ordinal + command * 256 + parameter
+}
+
+fun isNativeEffect(value: Int): Boolean = value >= NATIVE_EFFECT_BASE
+
+fun effectName(value: Int): String {
+    if (value == NO_EFFECT) return "..."
+    val parameter = (value and 255).toString(16).uppercase().padStart(2, '0')
+    if (!isNativeEffect(value)) return value.toString(16).uppercase().padStart(3, '0')
+    val command = (value shr 8) and 255
+    val letter = if (value / NATIVE_EFFECT_BASE == TrackerFormat.XM.ordinal) {
+        command.toString(36).uppercase()
+    } else {
+        ('A'.code + command - 1).toChar().toString()
+    }
+    return letter + parameter
+}
+
+private fun validEffect(value: Int): Boolean = value in NO_EFFECT..0xfff ||
+    TrackerFormat.entries.any { it != TrackerFormat.MOD && it.supportsEffect(value) }
+const val MOD_NOTE_COUNT = 36
+const val NOTE_COUNT = 132
+const val MAX_PATTERN_ROWS = 256
+
+// Keep legacy project pitches 0..83 unchanged; reserve 84..131 for lower octaves.
+fun encodePitch(semitone: Int): Int {
+    require(semitone in -48..83)
+    return if (semitone < 0) NOTE_COUNT + semitone else semitone
+}
+
+fun pitchSemitone(note: Int): Int = if (note >= 84) note - NOTE_COUNT else note
 const val MAX_PATTERNS = 128
 const val MAX_TRACK_CHANNELS = 32
 
@@ -19,7 +55,7 @@ data class TrackerRange(
     val lastChannel: Int
 ) {
     init {
-        require(firstRow in 0 until TRACK_ROWS && lastRow in firstRow until TRACK_ROWS)
+        require(firstRow in 0 until MAX_PATTERN_ROWS && lastRow in firstRow until MAX_PATTERN_ROWS)
         require(
             firstChannel in 0 until MAX_TRACK_CHANNELS &&
                 lastChannel in firstChannel until MAX_TRACK_CHANNELS
@@ -52,9 +88,10 @@ data class TrackerBlock(
         row: Int,
         channel: Int,
         instrumentCount: Int,
-        channelCount: Int = TRACK_CHANNELS
+        channelCount: Int = TRACK_CHANNELS,
+        rowCount: Int = TRACK_ROWS
     ): Boolean =
-        row >= 0 && channel >= 0 && row + rows <= TRACK_ROWS &&
+        row >= 0 && channel >= 0 && row + rows <= rowCount &&
             channel + channels <= channelCount && samples.all { it <= instrumentCount }
 }
 
@@ -69,12 +106,14 @@ data class TrackerPattern(
 ) {
     init {
         require(channelCount in TRACK_CHANNELS..MAX_TRACK_CHANNELS)
-        require(notes.size == TRACK_ROWS * channelCount)
-        require(notes.all { it in HOLD_NOTE until NOTE_COUNT })
+        require(notes.size % channelCount == 0 && rowCount in 1..MAX_PATTERN_ROWS)
+        require(notes.all { it in KEY_OFF_NOTE until NOTE_COUNT })
         require(samples.size == notes.size && samples.all { it in 0..MAX_INSTRUMENTS })
-        require(effects.size == notes.size && effects.all { it in NO_EFFECT..0xfff })
+        require(effects.size == notes.size && effects.all(::validEffect))
         require(noteVolumes.size == notes.size && noteVolumes.all { it in -1..64 })
     }
+
+    val rowCount: Int get() = notes.size / channelCount
 
     fun note(row: Int, channel: Int): Int = notes[row * channelCount + channel]
 
@@ -91,15 +130,15 @@ data class TrackerPattern(
     fun volume(row: Int, channel: Int): Int = noteVolumes[row * channelCount + channel]
 
     fun withVolume(row: Int, channel: Int, volume: Int): TrackerPattern {
-        require(row in 0 until TRACK_ROWS && channel in 0 until channelCount)
+        require(row in 0 until rowCount && channel in 0 until channelCount)
         require(volume in -1..64)
         val index = row * channelCount + channel
         return copy(noteVolumes = noteVolumes.toMutableList().apply { set(index, volume) })
     }
 
     fun withNote(row: Int, channel: Int, note: Int, sample: Int = 0): TrackerPattern {
-        require(row in 0 until TRACK_ROWS && channel in 0 until channelCount)
-        require(note in HOLD_NOTE until NOTE_COUNT && sample in 0..MAX_INSTRUMENTS)
+        require(row in 0 until rowCount && channel in 0 until channelCount)
+        require(note in KEY_OFF_NOTE until NOTE_COUNT && sample in 0..MAX_INSTRUMENTS)
         val index = row * channelCount + channel
         return copy(
             notes = notes.toMutableList().apply { set(index, note) },
@@ -108,9 +147,9 @@ data class TrackerPattern(
     }
 
     fun withEffect(row: Int, channel: Int, effect: Int): TrackerPattern {
-        require(row in 0 until TRACK_ROWS && channel in 0 until channelCount)
+        require(row in 0 until rowCount && channel in 0 until channelCount)
         val index = row * channelCount + channel
-        require(effect in NO_EFFECT..0xfff)
+        require(validEffect(effect))
         return copy(effects = effects.toMutableList().apply { set(index, effect) })
     }
 
@@ -119,7 +158,7 @@ data class TrackerPattern(
             .withVolume(row, channel, -1)
 
     fun copyBlock(range: TrackerRange): TrackerBlock {
-        require(range.lastChannel < channelCount)
+        require(range.lastChannel < channelCount && range.lastRow < rowCount)
         val indices = (range.firstRow..range.lastRow).flatMap { row ->
             (range.firstChannel..range.lastChannel).map { channel ->
                 row * channelCount + channel
@@ -144,7 +183,7 @@ data class TrackerPattern(
         block: TrackerBlock,
         instrumentCount: Int
     ): TrackerPattern {
-        require(block.fits(row, channel, instrumentCount, channelCount))
+        require(block.fits(row, channel, instrumentCount, channelCount, rowCount))
         val newNotes = notes.toMutableList()
         val newSamples = samples.toMutableList()
         val newEffects = effects.toMutableList()
@@ -186,16 +225,20 @@ data class TrackerPattern(
         },
     )
 
-    fun canTranspose(range: TrackerRange, semitones: Int): Boolean =
+    fun canTranspose(
+        range: TrackerRange,
+        semitones: Int,
+        allowed: IntRange = 0 until MOD_NOTE_COUNT
+    ): Boolean =
         notes.withIndex().all { (index, note) ->
             note < 0 || !range.contains(index / channelCount, index % channelCount) ||
-                note + semitones in 0 until NOTE_COUNT
+                pitchSemitone(note) + semitones in allowed
         }
 
     fun canResizeChannels(count: Int): Boolean {
         if (count !in TRACK_CHANNELS..MAX_TRACK_CHANNELS) return false
         if (count >= channelCount) return true
-        return (0 until TRACK_ROWS).all { row ->
+        return (0 until rowCount).all { row ->
             (count until channelCount).all { channel ->
                 note(row, channel) == EMPTY_NOTE && sample(row, channel) == 0 &&
                     effect(row, channel) == NO_EFFECT && volume(row, channel) == -1
@@ -205,7 +248,7 @@ data class TrackerPattern(
 
     fun resizeChannels(count: Int): TrackerPattern {
         require(canResizeChannels(count)) { "Removing channels would lose notes or effects" }
-        val size = TRACK_ROWS * count
+        val size = rowCount * count
         return copy(
             notes = List(size) { i ->
                 if (i % count < channelCount) note(i / count, i % count) else EMPTY_NOTE
@@ -223,12 +266,34 @@ data class TrackerPattern(
         )
     }
 
-    fun transpose(range: TrackerRange, semitones: Int): TrackerPattern {
-        require(canTranspose(range, semitones))
+    fun canResizeRows(count: Int): Boolean =
+        count in 1..MAX_PATTERN_ROWS && (count >= rowCount ||
+            (count * channelCount until notes.size).all { i ->
+                notes[i] == EMPTY_NOTE && samples[i] == 0 &&
+                    effects[i] == NO_EFFECT && noteVolumes[i] == -1
+            })
+
+    fun resizeRows(count: Int): TrackerPattern {
+        require(canResizeRows(count)) { "Removing rows would lose pattern data" }
+        val size = count * channelCount
+        return copy(
+            notes = List(size) { notes.getOrElse(it) { EMPTY_NOTE } },
+            samples = List(size) { samples.getOrElse(it) { 0 } },
+            effects = List(size) { effects.getOrElse(it) { NO_EFFECT } },
+            noteVolumes = List(size) { noteVolumes.getOrElse(it) { -1 } },
+        )
+    }
+
+    fun transpose(
+        range: TrackerRange,
+        semitones: Int,
+        allowed: IntRange = 0 until MOD_NOTE_COUNT
+    ): TrackerPattern {
+        require(canTranspose(range, semitones, allowed))
         return copy(
             notes = notes.mapIndexed { index, note ->
                 if (note >= 0 && range.contains(index / channelCount, index % channelCount)) {
-                    note + semitones
+                    encodePitch(pitchSemitone(note) + semitones)
                 } else {
                     note
                 }
@@ -243,6 +308,29 @@ enum class TrackerFormat(val extension: String, val description: String) {
     XM("xm", "FastTracker XM"),
     S3M("s3m", "Scream Tracker S3M"),
     IT("it", "Impulse Tracker IT");
+
+    val pitchRange: IntRange
+        get() = when (this) {
+            MOD -> 0..35
+            XM -> -36..59
+            S3M -> -36..83
+            IT -> -48..71
+        }
+
+    val variableRows: Boolean get() = this == XM || this == IT
+
+    fun supportsNote(note: Int): Boolean = when (note) {
+        KEY_OFF_NOTE -> this == XM
+        EMPTY_NOTE, HOLD_NOTE -> true
+        else -> note in 0 until NOTE_COUNT && pitchSemitone(note) in pitchRange
+    }
+
+    fun supportsEffect(effect: Int): Boolean {
+        if (effect in NO_EFFECT..0xfff) return true
+        if (this == MOD || effect / NATIVE_EFFECT_BASE != ordinal) return false
+        val command = (effect shr 8) and 255
+        return command in if (this == XM) 0..35 else 1..26
+    }
 
     fun encode(project: TrackerProject): ByteArray = when (this) {
         MOD -> {
@@ -341,7 +429,10 @@ data class TrackerProject(
         channel: Int,
         note: Int,
         sample: Int = 0
-    ): TrackerProject = editPattern(pattern) { it.withNote(row, channel, note, sample) }
+    ): TrackerProject {
+        require(format.supportsNote(note)) { "Note outside the selected format's range" }
+        return editPattern(pattern) { it.withNote(row, channel, note, sample) }
+    }
 
     fun editPattern(
         pattern: Int,
@@ -421,11 +512,13 @@ private val pitches = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A
 fun noteName(note: Int): String = when (note) {
     EMPTY_NOTE -> "—"
     HOLD_NOTE -> "==="
-    else -> pitches[note % 12] + (note / 12 + 2)
+    KEY_OFF_NOTE -> "OFF"
+    else -> pitches[note % 12] + (Math.floorDiv(pitchSemitone(note), 12) + 2)
 }
 
 fun trackerNoteName(note: Int): String = when (note) {
     EMPTY_NOTE -> "---"
     HOLD_NOTE -> "==="
-    else -> pitches[note % 12].padEnd(2, '-') + (note / 12 + 2)
+    KEY_OFF_NOTE -> "OFF"
+    else -> pitches[note % 12].padEnd(2, '-') + (Math.floorDiv(pitchSemitone(note), 12) + 2)
 }

@@ -8,7 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
-import com.lossydragon.modplayer.composer.TRACK_ROWS
+import com.lossydragon.modplayer.composer.encodePitch
 import com.lossydragon.modplayer.composer.TrackerPattern
 import com.lossydragon.modplayer.composer.noteName
 
@@ -26,7 +26,7 @@ internal fun ComposerVisualGrid(
     val colors = MaterialTheme.colorScheme
     val vertical = rememberScrollState()
     val horizontal = rememberScrollState()
-    val rows = if (steps) (0 until TRACK_ROWS step 4).toList() else (0 until TRACK_ROWS).toList()
+    val rows = if (steps) (0 until pattern.rowCount step 4).toList() else (0 until pattern.rowCount).toList()
     val lanes = if (steps) (0 until pattern.channelCount).toList() else (11 downTo 0).toList()
     Column(modifier.verticalScroll(vertical).horizontalScroll(horizontal)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -42,7 +42,7 @@ internal fun ComposerVisualGrid(
         }
         lanes.forEach { lane ->
             val selectedChannel = if (steps) lane else channel
-            val pitch = if (steps) 12 else octave * 12 + lane
+            val pitch = if (steps) 12 else encodePitch(octave * 12 + lane)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (steps) "CH ${lane + 1}" else noteName(pitch),

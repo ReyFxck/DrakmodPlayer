@@ -5,7 +5,7 @@ import kotlin.math.roundToInt
 
 /** RIFF/WAVE PCM (8/16/24/32 bits) or IEEE float32, mono/stereo -> Amiga C3 rate. */
 object WavImporter {
-    fun decode(bytes: ByteArray, name: String, outputBits: Int = 8): SampleAsset {
+    fun decode(bytes: ByteArray, name: String, outputBits: Int = 8, preserveStereo: Boolean = false): SampleAsset {
         require(outputBits == 8 || outputBits == 16)
         require(bytes.size in 44..MAX_WAV_BYTES) { "Invalid WAV size" }
         require(bytes.tag(0) == "RIFF" && bytes.tag(8) == "WAVE") { "Not a RIFF WAV file" }
@@ -64,10 +64,13 @@ object WavImporter {
         require(outputFrames <= MAX_SAMPLE_BYTES) { "WAV exceeds the MOD sample length limit" }
         val length = (outputFrames.toInt() + 1) and -2
 
-        fun readFrame(frame: Int): Double {
+        val outputChannels = if (preserveStereo) channels else 1
+
+        fun readFrame(frame: Int, targetChannel: Int): Double {
             val offset = dataOffset + frame.coerceIn(0, frames - 1) * align
             var sum = 0.0
             repeat(channels) { channel ->
+                if (outputChannels == 2 && channel != targetChannel) return@repeat
                 val index = offset + channel * (bits / 8)
                 val value = when {
                     format == 3 -> Float.fromBits(bytes.u32(index).toInt()).toDouble()
@@ -86,23 +89,24 @@ object WavImporter {
                 }
                 sum += if (value.isFinite()) value.coerceIn(-1.0, 1.0) else 0.0
             }
-            return sum / channels
+            return sum / if (outputChannels == 2) 1 else channels
         }
 
         val ratio = rate.toDouble() / MOD_SAMPLE_RATE
-        val output = ByteArray(length * (outputBits / 8))
-        repeat(length) { index ->
-            val source = index * ratio
+        val output = ByteArray(length * outputChannels * (outputBits / 8))
+        repeat(length * outputChannels) { index ->
+            val channel = index % outputChannels
+            val source = (index / outputChannels) * ratio
             val i = floor(source).toInt()
             val value = if (ratio >= 1.0) {
                 // Average source frames over each downsampled interval to reduce aliasing.
                 val last = floor(source + ratio).toInt().coerceIn(i + 1, maxOf(i + 1, frames))
                 var sum = 0.0
-                for (frame in i until last) sum += readFrame(frame)
+                for (frame in i until last) sum += readFrame(frame, channel)
                 sum / (last - i)
             } else {
                 val fraction = source - i
-                readFrame(i) * (1.0 - fraction) + readFrame(i + 1) * fraction
+                readFrame(i, channel) * (1.0 - fraction) + readFrame(i + 1, channel) * fraction
             }
             if (outputBits == 8) {
                 output[index] = (value * 128).roundToInt().coerceIn(-128, 127).toByte()
@@ -112,7 +116,7 @@ object WavImporter {
                 output[index * 2 + 1] = (sample shr 8).toByte()
             }
         }
-        return SampleAsset.fromPcm(name, output, outputBits)
+        return SampleAsset.fromPcm(name, output, outputBits, outputChannels)
     }
 
     private fun ByteArray.tag(offset: Int): String =

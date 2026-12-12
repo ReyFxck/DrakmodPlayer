@@ -244,4 +244,70 @@ class ModuleFormatsTest {
         parser.accept(message, 2, message.size - 2)
         assertEquals(listOf(12 to true, 16 to true, 12 to false, 16 to false), events)
     }
+    @Test
+    fun nativePatternsKeepExtremePitchesAndVariableRows() {
+        for (format in listOf(TrackerFormat.XM, TrackerFormat.IT, TrackerFormat.S3M)) {
+            val rows = if (format.variableRows) 192 else 64
+            val project = TrackerProject(format = format, sustainEmptyRows = true)
+                .editPattern(0) { it.resizeRows(rows) }
+                .withNote(0, 0, 0, encodePitch(format.pitchRange.first), 1)
+                .withNote(0, rows - 1, 3, encodePitch(format.pitchRange.last), 4)
+            val bytes = format.encode(project)
+            val restored = ModuleImporter.decode(bytes)
+            val pattern = restored.patterns[0]
+            assertEquals(rows, pattern.rowCount)
+            assertEquals(encodePitch(format.pitchRange.first), pattern.note(0, 0))
+            assertEquals(encodePitch(format.pitchRange.last), pattern.note(rows - 1, 3))
+            assertFalse(pattern.canResizeRows(rows - 1))
+            assertArrayEquals(bytes, format.encode(restored))
+        }
+    }
+
+    @Test
+    fun xmEnvelopeAndNativeCommandRoundTrip() {
+        val envelope = XmEnvelope(
+            points = listOf(XmEnvelopePoint(0, 64), XmEnvelopePoint(12, 32), XmEnvelopePoint(24, 0)),
+            enabled = true,
+            sustain = 1,
+            loopStart = 0,
+            loopEnd = 1,
+        )
+        val settings = XmInstrumentSettings(volume = envelope, fadeout = 512, panning = 200)
+        val sample = SampleAsset.fromPcm("Envelope", byteArrayOf(1, 2, 3, 4))
+            .copy(xmSettings = settings)
+        val command = nativeEffect(TrackerFormat.XM, 16, 42)
+        val project = TrackerProject(format = TrackerFormat.XM, sustainEmptyRows = true)
+            .addSample(sample)
+            .withNote(0, 0, 0, 12, 5)
+            .withNote(0, 2, 0, KEY_OFF_NOTE)
+            .editPattern(0) { it.withEffect(1, 0, command) }
+        val bytes = TrackerFormat.XM.encode(project)
+        val imported = ModuleImporter.decode(bytes)
+        assertEquals(settings, imported.customSamples[4].xmSettings)
+        assertEquals(KEY_OFF_NOTE, imported.patterns[0].note(2, 0))
+        assertEquals(command, imported.patterns[0].effect(1, 0))
+        assertArrayEquals(bytes, TrackerFormat.XM.encode(imported))
+    }
+
+    @Test
+    fun stereoPcmAndNativeEffectsArePreservedInScreamAndImpulse() {
+        val data = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8)
+        val sample = SampleAsset.fromPcm("Stereo", data, 16, 2)
+        for (format in listOf(TrackerFormat.S3M, TrackerFormat.IT)) {
+            val command = nativeEffect(format, 9, 35)
+            val project = TrackerProject(format = format, sustainEmptyRows = true)
+                .addSample(sample)
+                .withNote(0, 0, 0, 12, 5)
+                .editPattern(0) { it.withEffect(1, 0, command) }
+            val bytes = format.encode(project)
+            val imported = ModuleImporter.decode(bytes)
+            assertEquals(2, imported.customSamples[4].channels)
+            assertArrayEquals(data, imported.customSamples[4].nativePcm)
+            assertEquals(command, imported.patterns[0].effect(1, 0))
+            assertArrayEquals(bytes, format.encode(imported))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            TrackerFormat.XM.encode(TrackerProject().addSample(sample))
+        }
+    }
 }

@@ -32,6 +32,8 @@ import com.lossydragon.modplayer.R
 import com.lossydragon.modplayer.composer.ComposerViewModel
 import com.lossydragon.modplayer.composer.EMPTY_NOTE
 import com.lossydragon.modplayer.composer.HOLD_NOTE
+import com.lossydragon.modplayer.composer.KEY_OFF_NOTE
+import com.lossydragon.modplayer.composer.MAX_PATTERN_ROWS
 import com.lossydragon.modplayer.composer.MAX_PATTERNS
 import com.lossydragon.modplayer.composer.MAX_TRACK_CHANNELS
 import com.lossydragon.modplayer.composer.MidiKeyboard
@@ -43,6 +45,11 @@ import com.lossydragon.modplayer.composer.TrackerFormat
 import com.lossydragon.modplayer.composer.TrackerPattern
 import com.lossydragon.modplayer.composer.TrackerProject
 import com.lossydragon.modplayer.composer.TrackerRange
+import com.lossydragon.modplayer.composer.XmInstrumentSettings
+import com.lossydragon.modplayer.composer.effectName
+import com.lossydragon.modplayer.composer.encodePitch
+import com.lossydragon.modplayer.composer.isNativeEffect
+import com.lossydragon.modplayer.composer.nativeEffect
 import com.lossydragon.modplayer.composer.noteName
 import com.lossydragon.modplayer.composer.trackerNoteName
 import com.lossydragon.modplayer.player.PlaybackStatus
@@ -85,7 +92,7 @@ fun ComposerScreen(
     val frame by player.frameInfo.collectAsStateWithLifecycle()
     val project = state.project
     var chosenPattern by rememberSaveable { mutableIntStateOf(0) }
-    var row by rememberSaveable { mutableIntStateOf(0) }
+    var chosenRow by rememberSaveable { mutableIntStateOf(0) }
     var chosenChannel by rememberSaveable { mutableIntStateOf(2) }
     val channel = chosenChannel.coerceIn(0, project.channelCount - 1)
     val heldKeys = remember { mutableStateListOf<Int>() }
@@ -97,7 +104,7 @@ fun ComposerScreen(
     val midi = remember(context) { MidiKeyboard(context) }
     var midiConnected by remember { mutableStateOf(false) }
     val midiUnavailable = stringResource(R.string.composer_midi_unavailable)
-    var octave by rememberSaveable { mutableIntStateOf(0) }
+    var chosenOctave by rememberSaveable { mutableIntStateOf(0) }
     var selectedSample by rememberSaveable { mutableIntStateOf(3) }
     val sample = selectedSample.coerceIn(1, project.instrumentCount)
     var instrumentEditorIndex by rememberSaveable { mutableIntStateOf(2) }
@@ -133,9 +140,13 @@ fun ComposerScreen(
 
     val patternIndex = chosenPattern.coerceIn(project.patterns.indices)
     val pattern = project.patterns[patternIndex]
+    val row = chosenRow.coerceIn(0, pattern.rowCount - 1)
+    val minOctave = project.format.pitchRange.first / 12
+    val maxOctave = project.format.pitchRange.last / 12 - 1
+    val octave = chosenOctave.coerceIn(minOctave, maxOctave)
     val selection = if (selectingBlock) {
         TrackerRange.between(
-            anchorRow,
+            anchorRow.coerceIn(0, pattern.rowCount - 1),
             anchorChannel.coerceIn(0, project.channelCount - 1),
             row,
             channel,
@@ -157,7 +168,7 @@ fun ComposerScreen(
             clipboard = null
             selectingBlock = false
             chosenPattern = 0
-            row = 0
+            chosenRow = 0
         }
     }
     val exportMod = rememberLauncherForActivityResult(
@@ -172,7 +183,7 @@ fun ComposerScreen(
             selectingBlock = false
             chosenPattern = 0
             chosenChannel = 0
-            row = 0
+            chosenRow = 0
         }
     }
     val exportXm = rememberLauncherForActivityResult(
@@ -216,7 +227,7 @@ fun ComposerScreen(
     val playRow = if (previewActive && frame.pattern == patternIndex) frame.row else -1
 
     fun selectCell(r: Int, c: Int) {
-        row = r
+        chosenRow = r
         chosenChannel = c
     }
 
@@ -229,7 +240,7 @@ fun ComposerScreen(
     }
 
     fun enterNote(pitch: Int) {
-        if (state.busy || !state.ready || pitch in heldKeys) return
+        if (state.busy || !state.ready || pitch in heldKeys || !project.format.supportsNote(pitch)) return
         val instrument = selectedSample.coerceIn(1, project.instrumentCount)
         if (heldKeys.isEmpty()) {
             chordRow = row
@@ -241,7 +252,7 @@ fun ComposerScreen(
         if (record && chordChannel + chordNotes < project.channelCount) {
             selectingBlock = false
             val target = chordChannel + chordNotes
-            viewModel.edit { it.withNote(patternIndex, chordRow, target, pitch, instrument) }
+            viewModel.edit { it.withNote(patternIndex, chordRow.coerceAtMost(pattern.rowCount - 1), target, pitch, instrument) }
             chordNotes++
         }
     }
@@ -250,7 +261,7 @@ fun ComposerScreen(
         viewModel.releaseKey(pitch)
         heldKeys.remove(pitch)
         if (heldKeys.isEmpty() && chordNotes > 0) {
-            row = (chordRow + step).coerceAtMost(TRACK_ROWS - 1)
+            chosenRow = (chordRow + step).coerceAtMost(pattern.rowCount - 1)
             chordNotes = 0
         }
     }
@@ -295,8 +306,10 @@ fun ComposerScreen(
         }
     }
 
-    LaunchedEffect(patternIndex) {
+    LaunchedEffect(patternIndex, pattern.rowCount) {
+        chosenRow = row
         selectingBlock = false
+        showEffect = false
     }
 
     LaunchedEffect(project.instrumentCount) {
@@ -309,7 +322,7 @@ fun ComposerScreen(
     }
 
     LaunchedEffect(playRow, playing) {
-        if (playing && playRow in 0 until TRACK_ROWS &&
+        if (playing && playRow in 0 until pattern.rowCount &&
             listState.layoutInfo.visibleItemsInfo.none { it.index == playRow }
         ) {
             listState.scrollToItem(playRow)
@@ -391,7 +404,7 @@ fun ComposerScreen(
                     clipboard = null
                     selectingBlock = false
                     chosenPattern = 0
-                    row = 0
+                    chosenRow = 0
                     newProject = false
                 }) { Text(stringResource(R.string.composer_template)) }
             },
@@ -405,7 +418,7 @@ fun ComposerScreen(
                         clipboard = null
                         selectingBlock = false
                         chosenPattern = 0
-                        row = 0
+                        chosenRow = 0
                         newProject = false
                     }) { Text(stringResource(R.string.composer_empty)) }
                 }
@@ -484,6 +497,7 @@ fun ComposerScreen(
     if (showSettings) {
         ProjectSettings(
             project = project,
+            selectedPattern = patternIndex,
             onEdit = viewModel::edit,
             onDismiss = { showSettings = false },
         )
@@ -544,18 +558,20 @@ fun ComposerScreen(
 
     if (showEffect) {
         val targetChannel = effectChannel.coerceIn(0, project.channelCount - 1)
+        val targetRow = effectRow.coerceIn(0, pattern.rowCount - 1)
         EffectDialog(
-            initial = pattern.effect(effectRow, targetChannel),
+            initial = pattern.effect(targetRow, targetChannel),
+            format = project.format,
             onApply = { command ->
                 viewModel.edit { p ->
                     p.editPattern(patternIndex) {
                         if (p.format in listOf(TrackerFormat.S3M, TrackerFormat.IT) &&
                             command in 0xc00..0xc40
                         ) {
-                            it.withEffect(effectRow, targetChannel, NO_EFFECT)
-                                .withVolume(effectRow, targetChannel, command and 255)
+                            it.withEffect(targetRow, targetChannel, NO_EFFECT)
+                                .withVolume(targetRow, targetChannel, command and 255)
                         } else {
-                            it.withEffect(effectRow, targetChannel, command)
+                            it.withEffect(targetRow, targetChannel, command)
                         }
                     }
                 }
@@ -672,7 +688,7 @@ fun ComposerScreen(
                                 selectingBlock = false
                                 chosenPattern = 0
                                 chosenChannel = 0
-                                row = 0
+                                chosenRow = 0
                             }
                         },
                     )
@@ -795,7 +811,7 @@ fun ComposerScreen(
                             text = { Text("Pattern ${hex(index, 2)}") },
                             onClick = {
                                 chosenPattern = index
-                                row = 0
+                                chosenRow = 0
                                 patternMenu = false
                             },
                         )
@@ -806,7 +822,7 @@ fun ComposerScreen(
                         onClick = {
                             viewModel.edit { it.addPattern() }
                             chosenPattern = project.patterns.size
-                            row = 0
+                            chosenRow = 0
                             patternMenu = false
                         },
                     )
@@ -916,7 +932,9 @@ fun ComposerScreen(
                             channel,
                             project.instrumentCount,
                             project.channelCount,
-                        ) == true,
+                            pattern.rowCount,
+                        ) == true && clipboard?.notes?.all(project.format::supportsNote) == true &&
+                            clipboard?.effects?.all(project.format::supportsEffect) == true,
                         onClick = {
                             clipboard?.let { block ->
                                 viewModel.edit { p ->
@@ -934,11 +952,11 @@ fun ComposerScreen(
                             text = {
                                 Text(stringResource(R.string.composer_transpose, semitones))
                             },
-                            enabled = pattern.canTranspose(editRange, semitones),
+                            enabled = pattern.canTranspose(editRange, semitones, project.format.pitchRange),
                             onClick = {
                                 viewModel.edit { p ->
                                     p.editPattern(patternIndex) {
-                                        it.transpose(editRange, semitones)
+                                        it.transpose(editRange, semitones, p.format.pitchRange)
                                     }
                                 }
                                 blockMenu = false
@@ -954,9 +972,15 @@ fun ComposerScreen(
                 onClick = { showNoteVolume = true },
             ) { Text("VOL") }
             TextButton(onClick = { openEffect(row, channel) }) { Text("FX") }
+            if (project.format == TrackerFormat.XM) {
+                TextButton(onClick = {
+                    viewModel.edit { it.withNote(patternIndex, row, channel, KEY_OFF_NOTE) }
+                    chosenRow = (row + step).coerceAtMost(pattern.rowCount - 1)
+                }) { Text("OFF") }
+            }
             TextButton(onClick = {
                 viewModel.edit { it.withNote(patternIndex, row, channel, HOLD_NOTE) }
-                row = (row + step).coerceAtMost(TRACK_ROWS - 1)
+                chosenRow = (row + step).coerceAtMost(pattern.rowCount - 1)
             }) { Text(stringResource(R.string.composer_hold)) }
             TextButton(onClick = {
                 viewModel.edit { p ->
@@ -1035,7 +1059,7 @@ fun ComposerScreen(
                             onClick = {
                                 chordMenu = false
                                 val notes = listOf(root, root + third, root + 7)
-                                    .map { octave * 12 + it }
+                                    .map { encodePitch(octave * 12 + it) }
                                 notes.forEach(::enterNote)
                                 composerScope.launch {
                                     kotlinx.coroutines.delay(350)
@@ -1061,9 +1085,9 @@ fun ComposerScreen(
             TextButton(onClick = { pianoVisible = !pianoVisible }) {
                 Text(stringResource(R.string.composer_piano))
             }
-            TextButton(enabled = octave > 0, onClick = { octave-- }) { Text("−") }
+            TextButton(enabled = octave > minOctave, onClick = { chosenOctave = octave - 1 }) { Text("−") }
             Text("C${octave + 2}–B${octave + 3}", style = MaterialTheme.typography.labelMedium)
-            TextButton(enabled = octave < 1, onClick = { octave++ }) { Text("+") }
+            TextButton(enabled = octave < maxOctave, onClick = { chosenOctave = octave + 1 }) { Text("+") }
         }
         if (pianoVisible) {
             PianoKeyboard(
@@ -1148,7 +1172,7 @@ private fun TrackerGrid(
                     )
                 },
             ) {
-                items(TRACK_ROWS) { row ->
+                items(pattern.rowCount) { row ->
                     val background = when {
                         row == playRow -> colors.primaryContainer.copy(alpha = 0.7f)
                         row == selectedRow -> colors.secondaryContainer.copy(alpha = 0.5f)
@@ -1176,7 +1200,7 @@ private fun TrackerGrid(
                                 ".."
                             }
                             val command = pattern.effect(row, channel)
-                            val effect = if (command == NO_EFFECT) "..." else hex(command, 3)
+                            val effect = effectName(command)
                             val selected = row == selectedRow && channel == selectedChannel
                             val inBlock = selection?.contains(row, channel) == true
                             Row(
@@ -1281,13 +1305,13 @@ private fun PianoKeyboard(
                         for ((position, semitone) in blacks) {
                             val center = keyWidth * (group * 7 + position + 1)
                             if (abs(center - x) <= keyWidth * 0.31f) {
-                                return octave * 12 + group * 12 + semitone
+                                return encodePitch(octave * 12 + group * 12 + semitone)
                             }
                         }
                     }
                 }
                 val index = (x / keyWidth).toInt().coerceIn(0, 13)
-                return octave * 12 + index / 7 * 12 + whites[index % 7]
+                return encodePitch(octave * 12 + index / 7 * 12 + whites[index % 7])
             }
             awaitEachGesture {
                 val touches = mutableMapOf<PointerId, Int>()
@@ -1323,7 +1347,7 @@ private fun PianoKeyboard(
         val blackWidth = width * 0.62f
         Row(Modifier.fillMaxSize()) {
             repeat(14) { index ->
-                val pitch = octave * 12 + index / 7 * 12 + whites[index % 7]
+                val pitch = encodePitch(octave * 12 + index / 7 * 12 + whites[index % 7])
                 PianoKey(
                     pitch = pitch,
                     black = false,
@@ -1337,7 +1361,7 @@ private fun PianoKeyboard(
         }
         repeat(2) { group ->
             blacks.forEach { (white, semitone) ->
-                val pitch = octave * 12 + group * 12 + semitone
+                val pitch = encodePitch(octave * 12 + group * 12 + semitone)
                 PianoKey(
                     pitch = pitch,
                     black = true,
@@ -1409,17 +1433,45 @@ private fun PianoKey(
 }
 
 @Composable
-private fun EffectDialog(initial: Int, onApply: (Int) -> Unit, onDismiss: () -> Unit) {
+private fun EffectDialog(
+    initial: Int,
+    format: TrackerFormat,
+    onApply: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var native by rememberSaveable(initial) { mutableStateOf(isNativeEffect(initial)) }
     var value by rememberSaveable(initial) {
-        mutableStateOf(if (initial == NO_EFFECT) "" else hex(initial, 3))
+        mutableStateOf(if (initial == NO_EFFECT) "" else effectName(initial))
     }
-    val command = value.toIntOrNull(16)
+    val command = if (native && value.length == 3) {
+        val parameter = value.takeLast(2).toIntOrNull(16)
+        val code = if (format == TrackerFormat.XM) {
+            value.first().digitToIntOrNull(36)
+        } else {
+            value.first().takeIf { it in 'A'..'Z' }?.let { it - 'A' + 1 }
+        }
+        if (parameter == null || code == null) null else {
+            runCatching { nativeEffect(format, code, parameter) }.getOrNull()
+        }
+    } else {
+        value.toIntOrNull(16)
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.composer_effect_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(stringResource(R.string.composer_effect_hint))
+                if (format != TrackerFormat.MOD) {
+                    FilterChip(
+                        selected = native,
+                        onClick = {
+                            native = !native
+                            value = ""
+                        },
+                        label = { Text("FX ${format.name}") },
+                    )
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf(
                         "C20" to R.string.composer_fx_volume,
@@ -1434,7 +1486,10 @@ private fun EffectDialog(initial: Int, onApply: (Int) -> Unit, onDismiss: () -> 
                         "C00" to R.string.composer_fx_cut,
                     ).forEach { (code, label) ->
                         AssistChip(
-                            onClick = { value = code },
+                            onClick = {
+                                native = false
+                                value = code
+                            },
                             label = { Text(stringResource(label)) },
                         )
                     }
@@ -1442,9 +1497,14 @@ private fun EffectDialog(initial: Int, onApply: (Int) -> Unit, onDismiss: () -> 
                 OutlinedTextField(
                     value = value,
                     onValueChange = {
-                        value = it.uppercase().filter { char -> char in "0123456789ABCDEF" }.take(3)
+                        val chars = if (native) {
+                            "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                        } else {
+                            "0123456789ABCDEF"
+                        }
+                        value = it.uppercase().filter { char -> char in chars }.take(3)
                     },
-                    label = { Text("FX (000–FFF)") },
+                    label = { Text(if (native) "FX ${format.name} (A00–ZFF)" else "FX (000–FFF)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                 )
@@ -1470,6 +1530,7 @@ private fun EffectDialog(initial: Int, onApply: (Int) -> Unit, onDismiss: () -> 
 @Composable
 private fun ProjectSettings(
     project: TrackerProject,
+    selectedPattern: Int,
     onEdit: ((TrackerProject) -> TrackerProject) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1497,7 +1558,14 @@ private fun ProjectSettings(
                             selected = project.format == format,
                             enabled = (format != TrackerFormat.S3M || project.channelCount <= 16) &&
                                 (format != TrackerFormat.MOD || canConvertToMod) &&
-                                (format == TrackerFormat.XM || !project.xmLinearFrequency),
+                                (format in listOf(TrackerFormat.S3M, TrackerFormat.IT) ||
+                                    project.customSamples.all { it.channels == 1 }) &&
+                                (format == TrackerFormat.XM || (!project.xmLinearFrequency &&
+                                    project.customSamples.all { it.xmSettings == XmInstrumentSettings() })) &&
+                                project.patterns.all { pattern ->
+                                    (format.variableRows || pattern.rowCount == TRACK_ROWS) &&
+                                        pattern.notes.all(format::supportsNote) && pattern.effects.all(format::supportsEffect)
+                                },
                             onClick = {
                                 if (format != project.format) {
                                     onEdit { current ->
@@ -1541,6 +1609,22 @@ private fun ProjectSettings(
                             if (project.format == TrackerFormat.S3M) 16 else MAX_TRACK_CHANNELS,
                         onClick = { onEdit { it.resizeChannels(it.channelCount + 1) } },
                     ) { Text("+") }
+                }
+                if (project.format.variableRows) {
+                    val pattern = project.patterns[selectedPattern]
+                    Text(stringResource(R.string.composer_pattern_rows, pattern.rowCount))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(16, 32, 48, 64, 96, 128, 192, MAX_PATTERN_ROWS).forEach { rows ->
+                            FilterChip(
+                                selected = pattern.rowCount == rows,
+                                enabled = pattern.canResizeRows(rows),
+                                onClick = {
+                                    onEdit { it.editPattern(selectedPattern) { p -> p.resizeRows(rows) } }
+                                },
+                                label = { Text(rows.toString()) },
+                            )
+                        }
+                    }
                 }
                 Text(stringResource(R.string.composer_bpm, project.bpm))
                 Slider(

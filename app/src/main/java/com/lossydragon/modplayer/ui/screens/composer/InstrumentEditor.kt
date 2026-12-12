@@ -20,7 +20,10 @@ import com.lossydragon.modplayer.composer.MOD_SAMPLE_RATE
 import com.lossydragon.modplayer.composer.ModExporter
 import com.lossydragon.modplayer.composer.SampleAsset
 import com.lossydragon.modplayer.composer.SampleLibrary
+import com.lossydragon.modplayer.composer.TrackerFormat
 import com.lossydragon.modplayer.composer.TrackerProject
+import com.lossydragon.modplayer.composer.XmEnvelope
+import com.lossydragon.modplayer.composer.XmEnvelopePoint
 
 @Composable
 internal fun InstrumentEditor(
@@ -166,7 +169,7 @@ internal fun InstrumentEditor(
                                 instrument.nativeData.size,
                                 instrument.data.size * 1000 / MOD_SAMPLE_RATE,
                                 instrument.bitsPerSample,
-                            ),
+                            ) + if (instrument.channels == 2) " · Stereo" else "",
                             style = MaterialTheme.typography.labelSmall,
                         )
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -233,6 +236,48 @@ internal fun InstrumentEditor(
                             )
                         }
                         if (sample != null) {
+                            if (project.format == TrackerFormat.XM && !sample.emptySlot) {
+                                val settings = sample.xmSettings
+                                listOf(false, true).forEach { pan ->
+                                    XmEnvelopeEditor(
+                                        envelope = if (pan) settings.pan else settings.volume,
+                                        label = stringResource(
+                                            if (pan) {
+                                                R.string.composer_pan_envelope
+                                            } else {
+                                                R.string.composer_volume_envelope
+                                            }
+                                        ),
+                                        enabled = !busy,
+                                        onChange = { envelope ->
+                                            onEdit { p ->
+                                                p.editSample(index) {
+                                                    val old = it.xmSettings
+                                                    val settings = if (pan) {
+                                                        old.copy(pan = envelope)
+                                                    } else {
+                                                        old.copy(volume = envelope)
+                                                    }
+                                                    it.copy(xmSettings = settings)
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                                CommitSlider(
+                                    label = stringResource(R.string.composer_fadeout),
+                                    value = settings.fadeout,
+                                    range = 0..65535,
+                                    enabled = !busy,
+                                    onCommit = { value ->
+                                        onEdit { p ->
+                                            p.editSample(index) {
+                                                it.copy(xmSettings = it.xmSettings.copy(fadeout = value))
+                                            }
+                                        }
+                                    },
+                                )
+                            }
                             CommitSlider(
                                 label = stringResource(R.string.composer_finetune),
                                 value = sample.finetune,
@@ -316,6 +361,97 @@ internal fun InstrumentEditor(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun XmEnvelopeEditor(
+    envelope: XmEnvelope,
+    label: String,
+    enabled: Boolean,
+    onChange: (XmEnvelope) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { expanded = !expanded }) {
+            Text(label + if (expanded) " ▴" else " ▾")
+        }
+        Spacer(Modifier.weight(1f))
+        Switch(
+            checked = envelope.enabled,
+            enabled = enabled,
+            onCheckedChange = { active ->
+                onChange(
+                    envelope.copy(
+                        enabled = active,
+                        points = envelope.points.ifEmpty { listOf(XmEnvelopePoint(0, 64)) },
+                    ),
+                )
+            },
+        )
+    }
+    if (expanded) {
+        envelope.points.forEachIndexed { index, point ->
+            Text("#${index + 1}")
+            CommitSlider(
+                label = stringResource(R.string.composer_envelope_tick),
+                value = point.tick,
+                range = (envelope.points.getOrNull(index - 1)?.tick?.plus(1) ?: 0)..
+                    (envelope.points.getOrNull(index + 1)?.tick?.minus(1) ?: 65535),
+                enabled = enabled,
+                onCommit = { tick ->
+                    val points = envelope.points.mapIndexed { i, old ->
+                        if (index == i) old.copy(tick = tick) else old
+                    }
+                    onChange(envelope.copy(points = points))
+                },
+            )
+            CommitSlider(
+                label = stringResource(R.string.composer_fx_volume),
+                value = point.value,
+                range = 0..64,
+                enabled = enabled,
+                onCommit = { value ->
+                    val points = envelope.points.mapIndexed { i, old ->
+                        if (index == i) old.copy(value = value) else old
+                    }
+                    onChange(envelope.copy(points = points))
+                },
+            )
+            FilterChip(
+                selected = envelope.sustain == index,
+                enabled = enabled,
+                onClick = {
+                    onChange(envelope.copy(sustain = if (envelope.sustain == index) -1 else index))
+                },
+                label = { Text(stringResource(R.string.composer_sustain)) },
+            )
+        }
+        Row {
+            TextButton(
+                enabled = enabled && envelope.points.size < 12 &&
+                    (envelope.points.lastOrNull()?.tick ?: -1) < 65535,
+                onClick = {
+                    val tick = envelope.points.lastOrNull()?.tick?.plus(12)?.coerceAtMost(65535) ?: 0
+                    onChange(envelope.copy(points = envelope.points + XmEnvelopePoint(tick, 32)))
+                },
+            ) { Text("+") }
+            TextButton(
+                enabled = enabled && envelope.points.isNotEmpty(),
+                onClick = {
+                    val points = envelope.points.dropLast(1)
+                    onChange(
+                        envelope.copy(
+                            points = points,
+                            enabled = envelope.enabled && points.isNotEmpty(),
+                            sustain = envelope.sustain.takeIf { it in points.indices } ?: -1,
+                            loopStart = -1,
+                            loopEnd = -1,
+                        ),
+                    )
+                },
+            ) { Text("−") }
         }
     }
 }

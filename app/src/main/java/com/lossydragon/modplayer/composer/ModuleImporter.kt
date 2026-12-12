@@ -35,13 +35,13 @@ object ModuleImporter {
         val rows = List(patterns) {
             val header = b.dword(pos)
             require(header >= 9 && b.u8(pos + 4) == 0)
-            require(b.word(pos + 5) == TRACK_ROWS) { "Only 64-row patterns are editable" }
+            val rowCount = b.word(pos + 5).also { require(it in 1..MAX_PATTERN_ROWS) }
             val packed = b.word(pos + 7)
             pos = b.advance(pos, header)
             val end = b.advance(pos, packed)
-            val grid = Grid(channels)
+            val grid = Grid(channels, rowCount)
             if (packed > 0) {
-                repeat(TRACK_ROWS * channels) { cell ->
+                repeat(rowCount * channels) { cell ->
                     require(pos < end)
                     val first = b.u8(pos++)
                     val values = IntArray(5)
@@ -56,24 +56,27 @@ object ModuleImporter {
                     }
                     require(pos <= end)
                     val note = values[0]
-                    require(note == 0 || note in 37..72) { "XM note outside editable range" }
+                    require(note == 0 || note in 1..97) { "XM note outside editable range" }
                     val volume = values[2]
                     require(volume == 0 || volume in 0x10..0x50) {
                         "Unsupported XM volume-column command"
                     }
                     val effect = values[3]
                     val parameter = values[4]
-                    require(effect in 0..15 && !(effect == 14 && parameter shr 4 == 5)) {
-                        "Unsupported XM effect"
-                    }
-                    val fx = if (effect == 0 && parameter == 0) {
-                        NO_EFFECT
-                    } else {
-                        effect * 256 + parameter
+                    require(effect in 0..35) { "Unsupported XM effect" }
+                    val fx = when {
+                        effect == 0 && parameter == 0 -> NO_EFFECT
+                        effect <= 15 && !(effect == 14 && parameter shr 4 == 5) ->
+                            effect * 256 + parameter
+                        else -> nativeEffect(TrackerFormat.XM, effect, parameter)
                     }
                     grid.set(
                         cell,
-                        if (note == 0) EMPTY_NOTE else note - 37,
+                        when (note) {
+                            0 -> EMPTY_NOTE
+                            97 -> KEY_OFF_NOTE
+                            else -> encodePitch(note - 37)
+                        },
                         values[1],
                         fx,
                         if (volume == 0) -1 else volume - 0x10,
@@ -95,8 +98,25 @@ object ModuleImporter {
                 sample(name, ByteArray(0), 0, 0, false, 0, 0)
             } else {
                 require(header >= 243 && b.dword(pos + 29) >= 40)
-                require((pos + 33..pos + 242).all { b.u8(it) == 0 }) {
-                    "XM envelopes, vibrato and instrument fadeout are not editable yet"
+                require((pos + 33..pos + 128).all { b.u8(it) == 0 }) {
+                    "Multisample XM keymaps are not editable yet"
+                }
+                fun envelope(pan: Boolean): XmEnvelope {
+                    val count = b.u8(pos + if (pan) 226 else 225)
+                    require(count in 0..12)
+                    val start = pos + if (pan) 177 else 129
+                    val flags = b.u8(pos + if (pan) 234 else 233)
+                    require(flags in 0..7)
+                    val indices = pos + if (pan) 230 else 227
+                    return XmEnvelope(
+                        points = List(count) { i ->
+                            XmEnvelopePoint(b.word(start + i * 4), b.word(start + i * 4 + 2))
+                        },
+                        enabled = flags and 1 != 0,
+                        sustain = if (flags and 2 != 0) b.u8(indices) else -1,
+                        loopStart = if (flags and 4 != 0) b.u8(indices + 1) else -1,
+                        loopEnd = if (flags and 4 != 0) b.u8(indices + 2) else -1,
+                    )
                 }
                 val sh = next
                 val data = b.advance(sh, b.dword(pos + 29))
@@ -105,8 +125,7 @@ object ModuleImporter {
                 val type = b.u8(sh + 14)
                 val tune = b.u8(sh + 13).toByte().toInt()
                 require(
-                    type in listOf(0, 1, 16, 17) && tune % 16 == 0 && b.u8(sh + 15) == 128 &&
-                        b.u8(sh + 16) == 0 && b.u8(sh + 17) == 0
+                    type in listOf(0, 1, 16, 17) && tune % 16 == 0 && b.u8(sh + 17) == 0
                 ) { "Unsupported XM sample type, tuning or pan" }
                 val bits = if (type and 16 != 0) 16 else 8
                 val stride = bits / 8
@@ -120,6 +139,17 @@ object ModuleImporter {
                     pcm[index] = last.toByte()
                     if (stride == 2) pcm[index + 1] = (last shr 8).toByte()
                 }
+                val settings = XmInstrumentSettings(
+                    volume = envelope(false),
+                    pan = envelope(true),
+                    fadeout = b.word(pos + 239),
+                    vibratoType = b.u8(pos + 235),
+                    vibratoSweep = b.u8(pos + 236),
+                    vibratoDepth = b.u8(pos + 237),
+                    vibratoRate = b.u8(pos + 238),
+                    panning = b.u8(sh + 15),
+                    relativeNote = b.u8(sh + 16).toByte().toInt(),
+                )
                 pos = end
                 val loopStart = b.dword(sh + 4)
                 val loopLength = b.dword(sh + 8)
@@ -133,7 +163,7 @@ object ModuleImporter {
                     loopStart / stride,
                     loopLength / stride,
                     bits,
-                )
+                ).copy(xmSettings = settings)
             }
         }
         require(pos == b.size) { "Unsupported trailing XM data" }
@@ -198,6 +228,7 @@ object ModuleImporter {
             val looping = flags and (if (it) 16 else 1) != 0
             val bits = if (flags and (if (it) 2 else 4) != 0) 16 else 8
             val stride = bits / 8
+            val sampleChannels = if (flags and (if (it) 4 else 2) != 0) 2 else 1
             require(length <= MAX_SAMPLE_BYTES)
             val offset = if (it) {
                 b.dword(h + 72)
@@ -205,19 +236,19 @@ object ModuleImporter {
                 (b.u8(h + 13) shl 16 or b.word(h + 14)) * 16
             }
             if (it) {
-                require(b.matches(h, "IMPS") && flags in listOf(0, 1, 3, 17, 19))
+                require(b.matches(h, "IMPS") && flags in listOf(0, 1, 3, 5, 7, 17, 19, 21, 23))
                 require(b.u8(h + 17) == 64 && b.u8(h + 46) == 1 && b.u8(h + 47) == 32)
                 require((h + 64..h + 71).all { b.u8(it) == 0 })
                 require((h + 76..h + 79).all { b.u8(it) == 0 })
             } else {
-                require(b.u8(h) == 1 && b.matches(h + 76, "SCRS") && flags in listOf(0, 1, 4, 5))
+                require(b.u8(h) == 1 && b.matches(h + 76, "SCRS") && flags in 0..7)
                 require(b.u8(h + 30) == 0)
             }
             val rate = b.dword(h + if (it) 60 else 32)
             val tune = (-8..7).firstOrNull {
                 (8363 * 2.0.pow(it / 96.0)).roundToInt() == rate
             } ?: error("Unsupported sample tuning: $rate")
-            val pcm = b.slice(offset, length * stride)
+            val pcm = b.slice(offset, length * stride * sampleChannels)
             if (!it && b.word(42) == 2) {
                 for (p in stride - 1 until pcm.size step stride) {
                     pcm[p] = (pcm[p].toInt() xor 128).toByte()
@@ -227,27 +258,29 @@ object ModuleImporter {
             val loopEnd = b.dword(h + if (it) 56 else 24)
             sample(
                 b.text(h + if (it) 20 else 48, if (it) 26 else 28),
-                pcm,
+                pcmPlanar(pcm, bits, sampleChannels, true),
                 b.u8(h + if (it) 19 else 28),
                 tune,
                 looping,
                 loopStart,
                 loopEnd - loopStart,
                 bits,
+                sampleChannels,
             )
         }
         val patterns = List(patternCount) { p ->
             val offset = pointer(patternTable + p * pointerSize)
-            val grid = Grid(channels)
+            val rowCount = if (it && offset != 0) b.word(offset + 2) else TRACK_ROWS
+            require(rowCount in 1..MAX_PATTERN_ROWS)
+            val grid = Grid(channels, rowCount)
             if (offset != 0) {
                 val size = b.word(offset)
                 val end = b.advance(offset, if (it) size + 8 else size)
-                if (it) require(b.word(offset + 2) == TRACK_ROWS)
                 var pos = offset + if (it) 8 else 2
                 val masks = IntArray(channels)
                 val previous = Array(channels) { intArrayOf(255, 0, -1, 0, 0) }
                 var row = 0
-                while (row < TRACK_ROWS) {
+                while (row < rowCount) {
                     require(pos < end)
                     val tag = b.u8(pos++)
                     if (tag == 0) {
@@ -285,18 +318,29 @@ object ModuleImporter {
                     val raw = values[0]
                     val note = when {
                         raw == 255 -> EMPTY_NOTE
-                        it -> raw - 48
-                        else -> (raw shr 4) * 12 + (raw and 15) - 36
-                    }
-                    require(raw == 255 || note in 0 until NOTE_COUNT) {
-                        "Note or key-off outside editable range"
+                        it -> {
+                            require(raw in 0..119) { "Unsupported IT note or key-off" }
+                            encodePitch(raw - 48)
+                        }
+                        else -> {
+                            require(raw shr 4 <= 9 && raw and 15 <= 11) {
+                                "Unsupported S3M note or key-off"
+                            }
+                            encodePitch((raw shr 4) * 12 + (raw and 15) - 36)
+                        }
                     }
                     require(values[2] in -1..64) { "Unsupported volume command" }
                     grid.set(
                         row * channels + channel,
                         note,
                         values[1],
-                        effect(values[3], values[4], it),
+                        runCatching { effect(values[3], values[4], it) }.getOrElse {
+                            nativeEffect(
+                                if (it) TrackerFormat.IT else TrackerFormat.S3M,
+                                values[3],
+                                values[4],
+                            )
+                        },
                         values[2],
                     )
                     require(pos <= end)
@@ -424,14 +468,15 @@ object ModuleImporter {
         loop: Boolean,
         start: Int,
         length: Int,
-        bits: Int = 8
+        bits: Int = 8,
+        channels: Int = 1
     ): SampleAsset {
-        val stride = bits / 8
+        val stride = bits / 8 * channels
         val frames = pcm.size / stride
         require(pcm.size % stride == 0 && frames <= MAX_SAMPLE_BYTES && frames % 2 == 0)
         require(!loop || (start >= 0 && length >= 4 && start <= frames - length))
         val data = if (pcm.isEmpty()) ByteArray(2 * stride) else pcm
-        return SampleAsset.fromPcm(name, data, bits).copy(
+        return SampleAsset.fromPcm(name, data, bits, channels).copy(
             volume = volume,
             finetune = tune,
             loopEnabled = loop,
@@ -441,8 +486,8 @@ object ModuleImporter {
         )
     }
 
-    private class Grid(private val channels: Int) {
-        private val notes = MutableList(TRACK_ROWS * channels) { EMPTY_NOTE }
+    private class Grid(private val channels: Int, rowCount: Int) {
+        private val notes = MutableList(rowCount * channels) { EMPTY_NOTE }
         private val samples = MutableList(notes.size) { 0 }
         private val effects = MutableList(notes.size) { NO_EFFECT }
         private val volumes = MutableList(notes.size) { -1 }

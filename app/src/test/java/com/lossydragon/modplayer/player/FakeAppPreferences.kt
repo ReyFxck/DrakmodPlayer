@@ -34,8 +34,8 @@ class FakeAppPreferences(context: Context) : AppPreferences(context) {
     }
 
     override suspend fun clearQueueState() {
-        clearCount++
         savedQueueJson = null
         savedState = null
+        clearCount++
     }
 }

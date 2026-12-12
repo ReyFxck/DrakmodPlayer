@@ -10,36 +10,30 @@ object ScreamExporter {
         val sample: Int,
         val volume: Int,
         val fx: Int,
-        val p: Int
+        val p: Int,
+        val raw: Boolean
     )
 
-    private fun events(project: TrackerProject): List<List<Event>> {
-        val bytes = ModExporter.encode(project, includeVolumes = false)
-        val cells = TRACK_ROWS * project.channelCount
-        return List(project.order.max() + 1) { pattern ->
-            List(cells) { index ->
-                val offset = 1084 + (pattern * cells + index) * 4
-                val a = bytes[offset].toInt() and 255
-                val b = bytes[offset + 1].toInt() and 255
-                val c = bytes[offset + 2].toInt() and 255
-                val p = bytes[offset + 3].toInt() and 255
-                val period = ((a and 15) shl 8) or b
-                val note = if (period == 0) -1 else ModExporter.periods.indexOf(period)
-                val sample = (a and 0xf0) or (c shr 4)
-                val effect = c and 15
-                val (fx, param) = convert(effect, p)
-                val volume = project.patterns[pattern].volume(
-                    index / project.channelCount,
-                    index % project.channelCount,
-                )
-                require(volume < 0 || effect != 12) {
+    private fun events(project: TrackerProject, format: TrackerFormat): List<List<Event>> =
+        nativeEvents(project, format).map { pattern ->
+            pattern.map { event ->
+                val raw = event.effect >= 256
+                val (fx, param) = if (raw) {
+                    (event.effect and 255) to event.parameter
+                } else {
+                    convert(event.effect, event.parameter)
+                }
+                require(event.volume < 0 || event.effect != 12) {
                     "S3M/IT cannot store both Cxx translation and a separate volume"
                 }
-                val outVolume = if (effect == 12) p.coerceAtMost(64) else volume
-                Event(note, sample, outVolume, fx, param)
+                val volume = if (event.effect == 12) {
+                    event.parameter.coerceAtMost(64)
+                } else {
+                    event.volume
+                }
+                Event(event.note, event.sample, volume, fx, param, raw)
             }
         }
-    }
 
     private fun convert(effect: Int, p: Int): Pair<Int, Int> {
         val low = p and 15
@@ -96,9 +90,12 @@ object ScreamExporter {
     }
 
     fun s3m(project: TrackerProject): ByteArray {
+        require(project.customSamples.all { it.xmSettings == XmInstrumentSettings() }) {
+            "Cannot preserve XM instrument settings in this format"
+        }
         require(!project.xmLinearFrequency) { "Cannot preserve XM linear frequencies in S3M" }
         require(project.channelCount <= 16) { "S3M supports up to 16 PCM channels here" }
-        val patterns = events(project)
+        val patterns = events(project, TrackerFormat.S3M)
         val samples = ModExporter.allInstruments(project)
         val orders = project.order + 255
         val packed = patterns.map { pattern -> pack(pattern, project.channelCount, false) }
@@ -149,7 +146,8 @@ object ScreamExporter {
             out.dword(h + 20, if (sample.loop) sample.loopStart else 0)
             out.dword(h + 24, if (sample.loop) sample.loopEnd else 0)
             out.put(h + 28, volume(project, index))
-            val flags = (if (sample.loop) 1 else 0) or (if (sample.bitsPerSample == 16) 4 else 0)
+            val flags = (if (sample.loop) 1 else 0) or (if (sample.bitsPerSample == 16) 4 else 0) or
+                (if (sample.channels == 2) 2 else 0)
             out.put(h + 31, flags)
             out.dword(h + 32, rate(sample.finetune))
             out.text(h + 48, sample.name, 28)
@@ -159,15 +157,18 @@ object ScreamExporter {
                 val para = out.size / 16
                 out.put(h + 13, para shr 16)
                 out.word(h + 14, para and 65535)
-                out.append(sample.nativeData)
+                out.append(pcmPlanar(sample.nativeData, sample.bitsPerSample, sample.channels, false))
             }
         }
         return out.bytes()
     }
 
     fun it(project: TrackerProject): ByteArray {
+        require(project.customSamples.all { it.xmSettings == XmInstrumentSettings() }) {
+            "Cannot preserve XM instrument settings in this format"
+        }
         require(!project.xmLinearFrequency) { "Cannot preserve XM linear frequencies in IT" }
-        val patterns = events(project)
+        val patterns = events(project, TrackerFormat.IT)
         val samples = ModExporter.allInstruments(project)
         val orders = project.order + 255
         val packed = patterns.map { pattern -> pack(pattern, project.channelCount, true) }
@@ -206,7 +207,7 @@ object ScreamExporter {
         packed.forEachIndexed { index, data ->
             out.dword(patternTable + index * 4, out.size)
             out.appendWord(data.size)
-            out.appendWord(TRACK_ROWS)
+            out.appendWord(project.patterns[index].rowCount)
             out.zeros(4)
             out.append(data)
         }
@@ -220,7 +221,7 @@ object ScreamExporter {
                 else -> 1
             }
             val pcm16 = sample.bitsPerSample == 16 && sample.data.isNotEmpty()
-            out.put(h + 18, flags or (if (pcm16) 2 else 0))
+            out.put(h + 18, flags or (if (pcm16) 2 else 0) or (if (sample.channels == 2) 4 else 0))
             out.put(h + 19, volume(project, index))
             out.text(h + 20, sample.name, 26)
             out.put(h + 46, 1) // signed PCM
@@ -231,7 +232,7 @@ object ScreamExporter {
             out.dword(h + 60, rate(sample.finetune))
             if (sample.data.isNotEmpty()) {
                 out.dword(h + 72, out.size)
-                out.append(sample.nativeData)
+                out.append(pcmPlanar(sample.nativeData, sample.bitsPerSample, sample.channels, false))
             }
         }
         return out.bytes()
@@ -239,7 +240,7 @@ object ScreamExporter {
 
     private fun pack(events: List<Event>, channels: Int, it: Boolean): ByteArray {
         val out = BinaryBuffer()
-        repeat(TRACK_ROWS) { row ->
+        repeat(events.size / channels) { row ->
             repeat(channels) channelLoop@{ channel ->
                 val event = events[row * channels + channel]
                 val note = event.note >= 0
@@ -252,14 +253,14 @@ object ScreamExporter {
                     val mask = (if (note) 1 else 0) or (if (sample) 2 else 0) or
                         (if (vol) 4 else 0) or (if (fx) 8 else 0)
                     out.push(mask)
-                    if (note) out.push(event.note + 48)
+                    if (note) out.push(pitchSemitone(event.note) + 48)
                     if (sample) out.push(event.sample)
                 } else {
                     val flags = (if (note || sample) 32 else 0) or
                         (if (vol) 64 else 0) or (if (fx) 128 else 0)
                     out.push(channel or flags)
                     if (note || sample) {
-                        val pitch = event.note + 36
+                        val pitch = if (note) pitchSemitone(event.note) + 36 else 0
                         out.push(if (note) (pitch / 12 shl 4) or (pitch % 12) else 255)
                         out.push(event.sample)
                     }
@@ -268,8 +269,8 @@ object ScreamExporter {
                 if (fx) {
                     out.push(event.fx)
                     val param = when {
-                        !it && event.fx == 24 -> (event.p + 1) / 2
-                        !it && event.fx == 3 -> (event.p / 10 shl 4) or (event.p % 10)
+                        !event.raw && !it && event.fx == 24 -> (event.p + 1) / 2
+                        !event.raw && !it && event.fx == 3 -> (event.p / 10 shl 4) or (event.p % 10)
                         else -> event.p
                     }
                     out.push(param)

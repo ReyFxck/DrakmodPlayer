@@ -2,11 +2,11 @@ package com.lossydragon.modplayer.composer
 
 import java.io.ByteArrayOutputStream
 
-/** FastTracker II XM 1.04 with 64-row patterns and one signed 8-bit sample per instrument. */
+/** FastTracker II XM 1.04 with variable-length patterns and one PCM sample per instrument. */
 object XmExporter {
     fun encode(project: TrackerProject): ByteArray {
-        // Reuse validated MOD event semantics, including tempo, sample memory and empty-row cuts.
-        val mod = ModExporter.encode(project, includeVolumes = false)
+        require(project.customSamples.all { it.channels == 1 }) { "XM cannot preserve stereo PCM" }
+        val events = nativeEvents(project, TrackerFormat.XM)
         val channels = project.channelCount
         val patternCount = project.order.max() + 1
         val instruments = ModExporter.allInstruments(project)
@@ -27,25 +27,24 @@ object XmExporter {
         out.le(project.bpm, 2)
         repeat(256) { out.write(project.order.getOrElse(it) { 0 }) }
         repeat(patternCount) { pattern ->
-            val cells = TRACK_ROWS * channels
+            val rows = project.patterns[pattern].rowCount
+            val cells = events[pattern]
             out.le(9, 4)
             out.write(0)
-            out.le(TRACK_ROWS, 2)
-            out.le(cells * 5, 2)
-            repeat(cells) { cell ->
-                val offset = 1084 + (pattern * cells + cell) * 4
-                val a = mod[offset].toInt() and 255
-                val b = mod[offset + 1].toInt() and 255
-                val c = mod[offset + 2].toInt() and 255
-                val d = mod[offset + 3].toInt() and 255
-                val period = ((a and 15) shl 8) or b
-                val note = if (period == 0) 0 else ModExporter.periods.indexOf(period) + 37
-                out.write(note)
-                out.write((a and 0xf0) or (c shr 4))
-                val volume = project.patterns[pattern].volume(cell / channels, cell % channels)
-                out.write(if (volume >= 0) 0x10 + volume else 0)
-                out.write(c and 15)
-                out.write(d)
+            out.le(rows, 2)
+            out.le(cells.size * 5, 2)
+            cells.forEach { event ->
+                out.write(
+                    when {
+                        event.note == KEY_OFF_NOTE -> 97
+                        event.note < 0 -> 0
+                        else -> pitchSemitone(event.note) + 37
+                    }
+                )
+                out.write(event.sample)
+                out.write(if (event.volume >= 0) 0x10 + event.volume else 0)
+                out.write(event.effect and 255)
+                out.write(event.parameter)
             }
         }
         instruments.forEachIndexed { index, sample ->
@@ -60,7 +59,31 @@ object XmExporter {
                 out.write(0)
                 out.le(1, 2)
                 out.le(40, 4)
-                repeat(230) { out.write(0) }
+                val settings = project.customSamples.getOrNull(index - project.factoryCount)
+                    ?.xmSettings ?: XmInstrumentSettings()
+                repeat(96) { out.write(0) }
+                listOf(settings.volume, settings.pan).forEach { envelope ->
+                    repeat(12) { point ->
+                        val value = envelope.points.getOrNull(point)
+                        out.le(value?.tick ?: 0, 2)
+                        out.le(value?.value ?: 0, 2)
+                    }
+                }
+                out.write(settings.volume.points.size)
+                out.write(settings.pan.points.size)
+                listOf(settings.volume, settings.pan).forEach { envelope ->
+                    out.write(envelope.sustain.coerceAtLeast(0))
+                    out.write(envelope.loopStart.coerceAtLeast(0))
+                    out.write(envelope.loopEnd.coerceAtLeast(0))
+                }
+                out.write(settings.volume.flags)
+                out.write(settings.pan.flags)
+                out.write(settings.vibratoType)
+                out.write(settings.vibratoSweep)
+                out.write(settings.vibratoDepth)
+                out.write(settings.vibratoRate)
+                out.le(settings.fadeout, 2)
+                repeat(22) { out.write(0) }
                 val stride = sample.bitsPerSample / 8
                 out.le(sample.nativeData.size, 4)
                 out.le(if (sample.loop) sample.loopStart * stride else 0, 4)
@@ -70,8 +93,8 @@ object XmExporter {
                 )
                 out.write((sample.finetune * 16) and 255)
                 out.write((if (sample.loop) 1 else 0) or (if (stride == 2) 16 else 0))
-                out.write(128)
-                out.write(0)
+                out.write(settings.panning)
+                out.write(settings.relativeNote and 255)
                 out.write(0)
                 out.ascii(sample.name, 22)
                 var previous = 0
