@@ -145,4 +145,23 @@
     <string name="composer_stems_saved">Arquivos WAV dos canais exportados</string>
     <string name="composer_remix">Remixar módulo como cópia</string>
     <string name="composer_envelope_graph">Toque perto de um ponto para alterar seu valor</string>
+    <string name="composer_live_eq">Equalizador em tempo real</string>
+    <string name="composer_live_eq_hint">Afeta apenas o áudio do player, não o WAV exportado. Ganhos positivos reservam margem.</string>
+    <string name="composer_eq_low">Graves</string>
+    <string name="composer_eq_mid">Médios</string>
+    <string name="composer_eq_high">Agudos</string>
+    <string name="composer_eq_reset">Zerar</string>
+    <string name="composer_spectrogram">Espectrograma do sample: tempo →</string>
+    <string name="composer_fade_in">Aumentar volume gradualmente</string>
+    <string name="composer_fade_out">Diminuir volume gradualmente</string>
+    <string name="composer_ramp_conflict">A seleção contém efeitos MOD. Limpe-os antes para não sobrescrever.</string>
+    <string name="composer_envelope_loop_start">Início do loop</string>
+    <string name="composer_envelope_loop_end">Fim do loop</string>
+    <string name="composer_envelope_loop_clear">Desativar loop do envelope</string>
+    <string name="composer_major">Maior</string>
+    <string name="composer_minor">Menor</string>
+    <string name="composer_rhythm_simple">Simples</string>
+    <string name="composer_rhythm_syncopated">Sincopado</string>
+    <string name="composer_rhythm_dance">Dançante</string>
+    <string name="composer_echo">Eco</string>
 </resources>

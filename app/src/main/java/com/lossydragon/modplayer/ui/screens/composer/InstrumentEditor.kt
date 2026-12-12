@@ -47,7 +47,7 @@ internal fun InstrumentEditor(
     onUse: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val instrument = ModExporter.instrument(project, index)
+    val instrument = remember(project, index) { ModExporter.instrument(project, index) }
     val sample = project.customSamples.getOrNull(index - project.factoryCount)
     val canAdd = project.instrumentCount < MAX_INSTRUMENTS && !busy
     var libraryOpen by remember { mutableStateOf(false) }
@@ -197,6 +197,14 @@ internal fun InstrumentEditor(
                                 sample?.pcm ?: instrument.data,
                                 Modifier.fillMaxWidth().height(64.dp),
                             )
+                            Text(
+                                stringResource(R.string.composer_spectrogram),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                            SampleSpectrogram(
+                                sample?.pcm ?: instrument.data,
+                                Modifier.fillMaxWidth().height(72.dp),
+                            )
                         }
                         Text(
                             stringResource(
@@ -307,6 +315,33 @@ internal fun InstrumentEditor(
                                                         old.copy(volume = envelope)
                                                     }
                                                     it.copy(xmSettings = settings)
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                                listOf(
+                                    Triple("Vibrato type", settings.vibratoType, 0..3),
+                                    Triple("Vibrato sweep", settings.vibratoSweep, 0..255),
+                                    Triple("Vibrato depth", settings.vibratoDepth, 0..15),
+                                    Triple("Vibrato rate", settings.vibratoRate, 0..63),
+                                ).forEachIndexed { field, (label, value, range) ->
+                                    CommitSlider(
+                                        label = label,
+                                        value = value,
+                                        range = range,
+                                        enabled = !busy,
+                                        onCommit = { new ->
+                                            onEdit { p ->
+                                                p.editSample(index) { asset ->
+                                                    val old = asset.xmSettings
+                                                    val updated = when (field) {
+                                                        0 -> old.copy(vibratoType = new)
+                                                        1 -> old.copy(vibratoSweep = new)
+                                                        2 -> old.copy(vibratoDepth = new)
+                                                        else -> old.copy(vibratoRate = new)
+                                                    }
+                                                    asset.copy(xmSettings = updated)
                                                 }
                                             }
                                         },
@@ -655,6 +690,32 @@ private fun XmEnvelopeEditor(
                 },
                 label = { Text(stringResource(R.string.composer_sustain)) },
             )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilterChip(
+                    selected = envelope.loopStart == index,
+                    enabled = enabled,
+                    onClick = {
+                        val end = maxOf(index, envelope.loopEnd)
+                        onChange(envelope.copy(loopStart = index, loopEnd = end))
+                    },
+                    label = { Text(stringResource(R.string.composer_envelope_loop_start)) },
+                )
+                FilterChip(
+                    selected = envelope.loopEnd == index,
+                    enabled = enabled,
+                    onClick = {
+                        val start = envelope.loopStart.coerceIn(0, index)
+                        onChange(envelope.copy(loopStart = start, loopEnd = index))
+                    },
+                    label = { Text(stringResource(R.string.composer_envelope_loop_end)) },
+                )
+            }
+        }
+        if (envelope.loopStart >= 0) {
+            TextButton(
+                enabled = enabled,
+                onClick = { onChange(envelope.copy(loopStart = -1, loopEnd = -1)) },
+            ) { Text(stringResource(R.string.composer_envelope_loop_clear)) }
         }
         Row {
             TextButton(

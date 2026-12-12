@@ -443,3 +443,17 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
 - Ainda não equivale a um DAW completo: equalizador em tempo real,
   espectrograma temporal, automação e AHX/HVL playback, assim como modo
   instrumento IT, continuam pendentes. Validação física e CI necessárias.
+
+### Ferramentas adicionais
+
+- EQ de graves/médios/agudos no callback de áudio (OpenMPT e libxmp),
+  com bypass exato em 0 dB, margem de ganho, e suporte PCM16/32 mono/estéreo.
+  Eco de 180 ms com mix ajustável (0–30%). Teste DSP no host cobre
+  bypass, atenuação, isolamento entre canais e a posição do eco.
+- Fade volume por bloco, sem sobrescrever efeitos MOD incompatíveis;
+  XM/S3M/IT usam a coluna de volume independente.
+- Espectrograma temporal de samples, edição de loops de envelope e
+  parâmetros de vibrato XM.
+- Ainda pendentes: backend HivelyTracker completo, modo instrumento IT,
+  espectrograma do mix ao vivo, outros efeitos temporais e validação no
+  dispositivo. EQ durante playback não entra na renderização offline.

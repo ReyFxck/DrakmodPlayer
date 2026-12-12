@@ -73,7 +73,10 @@ internal object ComposerTools {
                         pattern = pattern.withNote(start + offset, 0, encodePitch(0), 1)
                     }
                     pattern = pattern.withNote(
-                        start + offset, 2, encodePitch(bass % 12), instrument,
+                        start + offset,
+                        2,
+                        encodePitch(bass % 12),
+                        instrument,
                     )
                 }
                 if (drums) {
@@ -83,11 +86,66 @@ internal object ComposerTools {
                 listOf(0, third, 7, third).forEachIndexed { beat, interval ->
                     val note = 12 + (bass + interval) % 12
                     pattern = pattern.withNote(
-                        start + beat * 4, 3, encodePitch(note), instrument,
+                        start + beat * 4,
+                        3,
+                        encodePitch(note),
+                        instrument,
                     )
                 }
             }
             pattern
+        }
+    }
+
+    /** A volume automation curve; reject MOD cells that already contain another effect. */
+    fun volumeRamp(
+        project: TrackerProject,
+        patternIndex: Int,
+        range: TrackerRange,
+        start: Int,
+        end: Int
+    ): TrackerProject? {
+        require(start in 0..64 && end in 0..64)
+        val pattern = project.patterns[patternIndex]
+        if (project.format == TrackerFormat.MOD) {
+            val collision = (range.firstRow..range.lastRow).any { row ->
+                (range.firstChannel..range.lastChannel).any { ch ->
+                    val fx = pattern.effect(row, ch)
+                    fx != NO_EFFECT && fx shr 8 != 12
+                }
+            }
+            if (collision) return null
+        }
+        return project.editPattern(patternIndex) { source ->
+            val effects = source.effects.toMutableList()
+            val volumes = source.noteVolumes.toMutableList()
+            val duration = maxOf(1, range.lastRow - range.firstRow)
+            for (row in range.firstRow..range.lastRow) {
+                val delta = row - range.firstRow
+                val volume = start + (end - start) * delta / duration
+                for (ch in range.firstChannel..range.lastChannel) {
+                    val index = row * source.channelCount + ch
+                    if (project.format == TrackerFormat.MOD) {
+                        effects[index] = 0xc00 or volume
+                    } else {
+                        // Existing Cxx and the independent VOL column mean the same thing.
+                        if (effects[index] shr 8 == 12) effects[index] = NO_EFFECT
+                        volumes[index] = volume
+                    }
+                }
+            }
+            source.copy(effects = effects, noteVolumes = volumes)
+        }
+    }
+
+    /** A bounded time/frequency view of the original sample, not of the mixer output. */
+    fun spectrogram(data: ByteArray): List<List<Float>> {
+        val window = minOf(128, data.size)
+        if (window < 2) return emptyList()
+        val columns = minOf(48, maxOf(1, data.size / (window / 2)))
+        return List(columns) { column ->
+            val from = (data.size - window) * column / maxOf(1, columns - 1)
+            spectrum(data.copyOfRange(from, from + window))
         }
     }
 
@@ -101,10 +159,18 @@ internal object ComposerTools {
         return List(minOf(64, count / 2)) { bin ->
             var real = 0.0
             var imaginary = 0.0
+            val phase = 2 * PI * bin / count
+            val stepReal = cos(phase)
+            val stepImaginary = -sin(phase)
+            var oscillatorReal = 1.0
+            var oscillatorImaginary = 0.0
             for (i in 0 until count) {
-                val phase = 2 * PI * bin * i / count
-                real += windowed[i] * cos(phase)
-                imaginary -= windowed[i] * sin(phase)
+                real += windowed[i] * oscillatorReal
+                imaginary += windowed[i] * oscillatorImaginary
+                val nextReal = oscillatorReal * stepReal - oscillatorImaginary * stepImaginary
+                oscillatorImaginary = oscillatorReal * stepImaginary +
+                    oscillatorImaginary * stepReal
+                oscillatorReal = nextReal
             }
             (sqrt(real * real + imaginary * imaginary) * 4 / count).toFloat().coerceIn(0f, 1f)
         }

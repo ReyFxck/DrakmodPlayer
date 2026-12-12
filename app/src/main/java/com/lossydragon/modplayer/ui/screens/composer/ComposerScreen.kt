@@ -41,6 +41,7 @@ import com.lossydragon.modplayer.composer.MAX_TRACK_CHANNELS
 import com.lossydragon.modplayer.composer.MidiKeyboard
 import com.lossydragon.modplayer.composer.NO_EFFECT
 import com.lossydragon.modplayer.composer.NoteEntrySession
+import com.lossydragon.modplayer.composer.PianoGeometry
 import com.lossydragon.modplayer.composer.TRACK_CHANNELS
 import com.lossydragon.modplayer.composer.TRACK_ROWS
 import com.lossydragon.modplayer.composer.TrackerBlock
@@ -62,7 +63,6 @@ import com.lossydragon.modplayer.ui.activityViewModel
 import com.lossydragon.modplayer.ui.screens.player.components.views.ChannelView
 import com.lossydragon.renderer.Player as NativePlayer
 import com.lossydragon.renderer.RenderingBackend
-import kotlin.math.abs
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 
@@ -118,6 +118,7 @@ fun ComposerScreen(
     var pianoVisible by rememberSaveable { mutableStateOf(true) }
     var autoRefresh by rememberSaveable { mutableStateOf(false) }
     var simpleMode by rememberSaveable { mutableIntStateOf(0) }
+    var showEq by remember { mutableStateOf(false) }
     var showGenerator by remember { mutableStateOf(false) }
     var showTutorial by remember { mutableStateOf(false) }
     var tutorialStep by rememberSaveable { mutableIntStateOf(0) }
@@ -362,6 +363,7 @@ fun ComposerScreen(
         }
     }
 
+    if (showEq) LiveEqDialog { showEq = false }
     if (showGenerator) {
         GenerateBaseDialog(
             onGenerate = { root, minor, groove ->
@@ -538,6 +540,11 @@ fun ComposerScreen(
             project = project,
             selectedPattern = patternIndex,
             onEdit = viewModel::edit,
+            onSelect = { next ->
+                chosenPattern = next
+                selectCell(0, channel)
+                showArrangement = false
+            },
             onDismiss = { showArrangement = false },
         )
     }
@@ -792,6 +799,10 @@ fun ComposerScreen(
                         },
                     )
                     DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_live_eq)) },
+                        onClick = close { showEq = true },
+                    )
+                    DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_mixer)) },
                         onClick = close { showMixer = true },
                     )
@@ -1010,6 +1021,35 @@ fun ComposerScreen(
                             blockMenu = false
                         },
                     )
+                    val conflictMessage = stringResource(R.string.composer_ramp_conflict)
+                    listOf(0 to 64, 64 to 0).forEach { (start, end) ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    stringResource(
+                                        if (start == 0) {
+                                            R.string.composer_fade_in
+                                        } else {
+                                            R.string.composer_fade_out
+                                        },
+                                    ),
+                                )
+                            },
+                            enabled = editRange.firstRow < editRange.lastRow && !state.busy,
+                            onClick = {
+                                viewModel.edit { current ->
+                                    ComposerTools.volumeRamp(
+                                        current,
+                                        patternIndex,
+                                        editRange,
+                                        start,
+                                        end,
+                                    ) ?: current.also { viewModel.message(conflictMessage) }
+                                }
+                                blockMenu = false
+                            },
+                        )
+                    }
                     listOf(-12, -1, 1, 12).forEach { semitones ->
                         DropdownMenuItem(
                             text = {
@@ -1085,18 +1125,22 @@ fun ComposerScreen(
                 steps = simpleMode == 2,
                 selectedRow = row,
                 onToggle = { r, c, pitch ->
-                    selectCell(r, c)
-                    val existing = pattern.note(r, c)
-                    viewModel.edit {
-                        it.withNote(
-                            patternIndex,
-                            r,
-                            c,
-                            if (existing == pitch) EMPTY_NOTE else pitch,
-                            sample,
-                        )
+                    val latest = viewModel.state.value
+                    val current = latest.project
+                    val p = chosenPattern.coerceIn(current.patterns.indices)
+                    val currentPattern = current.patterns[p]
+                    if (!latest.busy && latest.ready &&
+                        r in 0 until currentPattern.rowCount && c in 0 until current.channelCount
+                    ) {
+                        selectCell(r, c)
+                        val instrument = selectedSample.coerceIn(1, current.instrumentCount)
+                        val existing = currentPattern.note(r, c)
+                        val erase = if (simpleMode == 2) existing >= 0 else existing == pitch
+                        viewModel.edit {
+                            it.withNote(p, r, c, if (erase) EMPTY_NOTE else pitch, instrument)
+                        }
+                        if (!erase) viewModel.audition(instrument - 1, pitch)
                     }
-                    if (existing != pitch) viewModel.audition(sample - 1, pitch)
                 },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
@@ -1365,28 +1409,15 @@ private fun PianoKeyboard(
         3 -> setOf(0, 2, 4, 6, 7, 9, 11)
         else -> emptySet()
     }
-    val whites = listOf(0, 2, 4, 5, 7, 9, 11)
-    val blacks = listOf(0 to 1, 1 to 3, 3 to 6, 4 to 8, 5 to 10)
+    val whites = PianoGeometry.whites
+    val blacks = PianoGeometry.blacks
     val latestPress by rememberUpdatedState(onNote)
     val latestRelease by rememberUpdatedState(onRelease)
     BoxWithConstraints(
         modifier.pointerInput(octave) {
-            fun pitchAt(x: Float, y: Float): Int? {
-                if (x < 0f || y < 0f || x >= size.width || y >= size.height) return null
-                val keyWidth = size.width / 14f
-                if (y < size.height * 0.62f) {
-                    repeat(2) { group ->
-                        for ((position, semitone) in blacks) {
-                            val center = keyWidth * (group * 7 + position + 1)
-                            if (abs(center - x) <= keyWidth * 0.31f) {
-                                return encodePitch(octave * 12 + group * 12 + semitone)
-                            }
-                        }
-                    }
-                }
-                val index = (x / keyWidth).toInt().coerceIn(0, 13)
-                return encodePitch(octave * 12 + index / 7 * 12 + whites[index % 7])
-            }
+            fun pitchAt(x: Float, y: Float): Int? =
+                PianoGeometry.hit(x / size.width, y / size.height, octave)
+
             awaitEachGesture {
                 val touches = mutableMapOf<PointerId, Int?>()
                 try {
@@ -1414,10 +1445,10 @@ private fun PianoKeyboard(
             }
         },
     ) {
-        val width = maxWidth / 14
-        val blackWidth = width * 0.62f
+        val width = maxWidth / PianoGeometry.WHITE_COUNT
+        val blackWidth = width * PianoGeometry.BLACK_WIDTH
         Row(Modifier.fillMaxSize()) {
-            repeat(14) { index ->
+            repeat(PianoGeometry.WHITE_COUNT) { index ->
                 val pitch = encodePitch(octave * 12 + index / 7 * 12 + whites[index % 7])
                 PianoKey(
                     pitch = pitch,
@@ -1441,7 +1472,7 @@ private fun PianoKeyboard(
                     modifier = Modifier
                         .offset(x = width * (group * 7 + white + 1) - blackWidth / 2)
                         .width(blackWidth)
-                        .fillMaxHeight(0.62f),
+                        .fillMaxHeight(PianoGeometry.BLACK_HEIGHT),
                     onNote = onNote,
                     onRelease = onRelease,
                     pressed = pitch in pressedNotes,
@@ -1864,6 +1895,7 @@ private fun ArrangementDialog(
     project: TrackerProject,
     selectedPattern: Int,
     onEdit: ((TrackerProject) -> TrackerProject) -> Unit,
+    onSelect: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -1880,6 +1912,7 @@ private fun ArrangementDialog(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     itemsIndexed(project.order) { index, pattern ->
                         Surface(
+                            onClick = { onSelect(pattern) },
                             shape = RoundedCornerShape(5.dp),
                             color = if (pattern == selectedPattern) {
                                 MaterialTheme.colorScheme.primaryContainer

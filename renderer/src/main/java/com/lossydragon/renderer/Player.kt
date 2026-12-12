@@ -103,6 +103,9 @@ object Player {
     external fun patchModCells(cells: IntArray, channels: Int): Boolean
     external fun playAudio(): Int
     external fun releaseModule(): Int
+    external fun getAudioEq(): Int
+    external fun setAudioEq(low: Int, mid: Int, high: Int, echo: Int)
+
     external fun renderWavFd(inputFd: Int, outputFd: Int, soloChannel: Int = -1): Boolean
     external fun seek(time: Int, precise: Boolean): Int
     external fun setBackend(backend: Int)

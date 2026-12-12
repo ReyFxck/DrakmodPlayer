@@ -1,4 +1,5 @@
 #include "audio.h"
+#include "audio-eq.h"
 #include "log.h"
 #include <atomic>
 #include <cstring>
@@ -32,6 +33,16 @@ static std::atomic<bool> audio_disconnected(false);
 // installed by the active backend (render_xmp / renderOpenMpt); nullptr = silence
 static std::atomic<AudioRenderCallback> render_callback(nullptr);
 static std::atomic<int32_t> underrun_count(0);
+static std::atomic<uint32_t> eq_controls(AudioEq::flat);
+static AudioEq equalizer;
+
+uint32_t get_audio_eq() {
+  return eq_controls.load(std::memory_order_relaxed);
+}
+
+void set_audio_eq(int low, int mid, int high, int echo) {
+  eq_controls.store(AudioEq::pack(low, mid, high, echo), std::memory_order_relaxed);
+}
 
 // Never destroyed: callers lock it outside the open/close window.
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -93,6 +104,16 @@ public:
       timespec t0{};
       clock_gettime(CLOCK_MONOTONIC, &t0);
       int ret = callback(audioData, numFrames, numChannels, bytesPerSample);
+      if (ret >= 0) {
+        const uint32_t controls = get_audio_eq();
+        if (bytesPerSample == 4) {
+          equalizer.process(static_cast<int32_t*>(audioData), numFrames, numChannels,
+                            audioStream->getSampleRate(), controls);
+        } else {
+          equalizer.process(static_cast<int16_t*>(audioData), numFrames, numChannels,
+                            audioStream->getSampleRate(), controls);
+        }
+      }
       timespec t1{};
       clock_gettime(CLOCK_MONOTONIC, &t1);
       // Rendering that takes longer than the audio it produced can't keep up: an app-side glitch.
@@ -104,6 +125,7 @@ public:
         memset(audioData, 0, numBytes);
       }
     } else {
+      equalizer.reset();
       memset(audioData, 0, numBytes);
     }
 

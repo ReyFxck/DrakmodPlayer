@@ -57,8 +57,12 @@ internal fun ComposerVisualGrid(
                     style = MaterialTheme.typography.labelMedium,
                 )
                 rows.forEach { row ->
-                    val active = pattern.note(row, selectedChannel) == pitch
                     val occupied = pattern.note(row, selectedChannel) >= 0
+                    val active = if (steps) {
+                        occupied
+                    } else {
+                        pattern.note(row, selectedChannel) == pitch
+                    }
                     val color = when {
                         active -> colors.primaryContainer
                         occupied -> colors.secondaryContainer

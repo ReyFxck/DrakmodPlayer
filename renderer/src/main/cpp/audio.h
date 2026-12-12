@@ -25,6 +25,9 @@ typedef int (*AudioRenderCallback)(void* audioData, int32_t numFrames, int32_t n
 
 int get_audio_stats(struct AudioStats* stats);
 
+uint32_t get_audio_eq(void);
+void set_audio_eq(int low, int mid, int high, int echo);
+
 void note_underrun(void); // render callback could not produce audio in time (app-side glitch)
 
 int get_effective_format_flags(void); // XMP_FORMAT_* flags reconciled with the opened stream

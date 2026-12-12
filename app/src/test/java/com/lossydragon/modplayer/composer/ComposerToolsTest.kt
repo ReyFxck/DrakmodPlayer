@@ -2,6 +2,7 @@ package com.lossydragon.modplayer.composer
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -37,5 +38,25 @@ class ComposerToolsTest {
         assertTrue(ComposerTools.spectrum(ByteArray(64)).all { it == 0f })
         val wave = ComposerTools.synth(WaveShape.SINE, 50, 0, false)
         assertTrue(ComposerTools.spectrum(wave.pcm).max() > 0.5f)
+    }
+
+    @Test
+    fun automationPreservesEffectsAndRejectsModCollisions() {
+        val range = TrackerRange(0, 8, 0, 0)
+        val project = TrackerProject().editPattern(0) { it.withEffect(4, 0, 0x201) }
+        assertNull(ComposerTools.volumeRamp(project, 0, range, 0, 64))
+        val xm = project.copy(format = TrackerFormat.XM)
+        val result = ComposerTools.volumeRamp(xm, 0, range, 0, 64)!!
+        assertEquals(0x201, result.patterns[0].effect(4, 0))
+        assertEquals(32, result.patterns[0].volume(4, 0))
+        assertEquals(64, result.patterns[0].volume(8, 0))
+    }
+
+    @Test
+    fun spectrogramPreservesTimeAndFrequencyDimensions() {
+        val signal = ComposerTools.synth(WaveShape.NOISE, 50, 0, true)
+        val spectrum = ComposerTools.spectrogram(signal.pcm)
+        assertEquals(48, spectrum.size)
+        assertTrue(spectrum.all { it.size == 64 })
     }
 }

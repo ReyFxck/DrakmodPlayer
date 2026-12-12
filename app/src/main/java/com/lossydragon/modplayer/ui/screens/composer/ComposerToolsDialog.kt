@@ -13,6 +13,7 @@ import com.lossydragon.modplayer.R
 import com.lossydragon.modplayer.composer.ComposerTools
 import com.lossydragon.modplayer.composer.SampleAsset
 import com.lossydragon.modplayer.composer.WaveShape
+import com.lossydragon.renderer.Player
 
 @Composable
 internal fun SynthDialog(onCreate: (SampleAsset) -> Unit, onDismiss: () -> Unit) {
@@ -104,14 +105,24 @@ internal fun GenerateBaseDialog(onGenerate: (Int, Boolean, Int) -> Unit, onDismi
                 FilterChip(
                     selected = minor,
                     onClick = { minor = !minor },
-                    label = { Text(if (minor) "Minor" else "Major") },
+                    label = {
+                        Text(
+                            stringResource(
+                                if (minor) R.string.composer_minor else R.string.composer_major,
+                            ),
+                        )
+                    },
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("Simple", "Syncopated", "Dance").forEachIndexed { index, name ->
+                    listOf(
+                        R.string.composer_rhythm_simple,
+                        R.string.composer_rhythm_syncopated,
+                        R.string.composer_rhythm_dance,
+                    ).forEachIndexed { index, name ->
                         FilterChip(
                             selected = groove == index,
                             onClick = { groove = index },
-                            label = { Text(name) },
+                            label = { Text(stringResource(name)) },
                         )
                     }
                 }
@@ -141,6 +152,83 @@ internal fun SampleSpectrum(data: ByteArray, modifier: Modifier = Modifier) {
                 topLeft = Offset(index * width, size.height - height),
                 size = Size(width * 0.8f, height),
             )
+        }
+    }
+}
+
+@Composable
+internal fun LiveEqDialog(onDismiss: () -> Unit) {
+    val encoded = remember { Player.getAudioEq() }
+    val bands = remember {
+        mutableStateListOf(
+            (encoded and 31) - 12,
+            ((encoded shr 5) and 31) - 12,
+            ((encoded shr 10) and 31) - 12,
+        )
+    }
+    var echo by remember { mutableIntStateOf((encoded shr 15) and 31) }
+    fun apply() = Player.setAudioEq(bands[0], bands[1], bands[2], echo)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.composer_live_eq)) },
+        text = {
+            Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                Text(stringResource(R.string.composer_live_eq_hint))
+                listOf(
+                    R.string.composer_eq_low,
+                    R.string.composer_eq_mid,
+                    R.string.composer_eq_high,
+                ).forEachIndexed { index, label ->
+                    Text("${stringResource(label)}: ${bands[index]} dB")
+                    Slider(
+                        value = bands[index].toFloat(),
+                        onValueChange = {
+                            bands[index] = it.toInt()
+                            apply()
+                        },
+                        valueRange = -12f..6f,
+                        steps = 17,
+                    )
+                }
+                Text("${stringResource(R.string.composer_echo)}: $echo%")
+                Slider(
+                    value = echo.toFloat(),
+                    onValueChange = {
+                        echo = it.toInt()
+                        apply()
+                    },
+                    valueRange = 0f..30f,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
+        dismissButton = {
+            TextButton(onClick = {
+                repeat(3) { bands[it] = 0 }
+                echo = 0
+                apply()
+            }) { Text(stringResource(R.string.composer_eq_reset)) }
+        },
+    )
+}
+
+@Composable
+internal fun SampleSpectrogram(data: ByteArray, modifier: Modifier = Modifier) {
+    val columns = remember(data) { ComposerTools.spectrogram(data) }
+    val color = MaterialTheme.colorScheme.primary
+    Canvas(modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+        if (columns.isNotEmpty()) {
+            val width = size.width / columns.size
+            val height = size.height / columns[0].size
+            columns.forEachIndexed { x, bins ->
+                bins.forEachIndexed { y, magnitude ->
+                    drawRect(
+                        color.copy(alpha = kotlin.math.sqrt(magnitude)),
+                        topLeft = Offset(x * width, size.height - (y + 1) * height),
+                        size = Size(width, height),
+                    )
+                }
+            }
         }
     }
 }

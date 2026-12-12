@@ -145,6 +145,14 @@ METHOD(jboolean, testModuleFdForBackend)(JNIEnv* env, jobject, jint fd, jobject 
   });
 }
 
+METHOD(jint, getAudioEq)(JNIEnv*, jobject) {
+  return static_cast<jint>(get_audio_eq());
+}
+
+METHOD(void, setAudioEq)(JNIEnv*, jobject, jint low, jint mid, jint high, jint echo) {
+  set_audio_eq(low, mid, high, echo);
+}
+
 METHOD(jboolean, renderWavFd)(JNIEnv*, jobject, jint inputFd, jint outputFd, jint soloChannel) {
   return guarded("renderWavFd", JNI_FALSE, [&]() -> jboolean {
     return openmpt_renderWavFd(inputFd, outputFd, soloChannel);
