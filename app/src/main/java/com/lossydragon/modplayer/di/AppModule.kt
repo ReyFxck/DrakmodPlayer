@@ -34,6 +34,7 @@ import org.koin.dsl.module
 
 /** Qualifier of the process-wide [CoroutineScope] for work that must outlive a ViewModel. */
 const val APP_SCOPE = "appScope"
+private const val MODULE_HTTP = "moduleHttp"
 
 val appModule = module {
     // Core
@@ -46,7 +47,9 @@ val appModule = module {
     // ViewModels
     viewModel { ComposerViewModel(androidContext()) }
     viewModel { FileBrowserViewModel(get(), get(), get()) }
-    viewModel { DownloadsViewModel(get(), get(), get(), get(), get(), get(), get()) }
+    viewModel {
+        DownloadsViewModel(get(), get(named(MODULE_HTTP)), get(), get(), get(), get(), get())
+    }
     viewModel { PlayerViewModel(get(), get(), get()) }
     viewModel { PlaylistsViewModel(get()) }
 
@@ -91,7 +94,22 @@ val appModule = module {
         }
     }
     single { ModArchiveService(get(), get()) }
-    single { PublicModuleCatalog(get(), androidContext().cacheDir) }
+    single(named(MODULE_HTTP)) {
+        HttpClient(engineFactory = Android) {
+            expectSuccess = false
+            followRedirects = false
+            install(HttpTimeout) {
+                connectTimeoutMillis = 15_000
+                socketTimeoutMillis = 30_000
+                requestTimeoutMillis = 30_000
+            }
+            install(HttpRequestRetry) {
+                retryOnServerErrors(maxRetries = 2)
+                exponentialDelay()
+            }
+        }
+    }
+    single { PublicModuleCatalog(get(named(MODULE_HTTP)), androidContext().cacheDir) }
 
     // Media Player
     single<Engine> { PlayerEngine(androidContext(), get()) }

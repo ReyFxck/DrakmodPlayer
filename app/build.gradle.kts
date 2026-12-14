@@ -144,6 +144,7 @@ dependencies {
     implementation(libs.reorderable)
     implementation(libs.timber)
 
+    testImplementation(libs.ktor.client.mock)
     testImplementation(libs.junit.jupiter.api)
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)

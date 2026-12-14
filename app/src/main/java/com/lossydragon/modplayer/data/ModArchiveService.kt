@@ -8,11 +8,13 @@ import com.lossydragon.modplayer.model.SearchListResult
 import com.lossydragon.modplayer.model.TypeResult
 import com.lossydragon.modplayer.util.artistSearchFallback
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.ResponseException
 import io.ktor.client.request.accept
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import kotlinx.coroutines.CancellationException
 import nl.adaptivity.xmlutil.serialization.XML
 import timber.log.Timber
 
@@ -21,19 +23,37 @@ class ModArchiveService(private val client: HttpClient, private val prefs: AppPr
     private suspend inline fun <reified T : TypeResult> executeRequest(
         request: String,
         vararg params: Pair<String, Any?>
-    ): Result<T> = runCatching {
-        if (BuildConfig.DEBUG) Timber.d("request=$request ${params.toList()}")
+    ): Result<T> {
         val apiKey = prefs.getApiKey()
-        val response = client.get("/xml-tools.php") {
-            accept(ContentType.Application.Xml)
-            parameter("key", apiKey)
-            parameter("request", request)
-            params.forEach { (key, value) -> if (value != null) parameter(key, value) }
-        }.bodyAsText()
+        if (apiKey.isBlank()) {
+            return Result.failure(
+                IllegalStateException("Configure your Mod Archive API key in Downloads settings"),
+            )
+        }
+        return try {
+            if (BuildConfig.DEBUG) Timber.d("request=$request ${params.toList()}")
+            val response = client.get("/xml-tools.php") {
+                accept(ContentType.Application.Xml)
+                parameter("key", apiKey)
+                parameter("request", request)
+                params.forEach { (key, value) -> if (value != null) parameter(key, value) }
+            }.bodyAsText()
 
-        val data: T = XML.decodeFromString(response)
-        if (!data.error.isNullOrEmpty()) throw Exception(data.error)
-        data
+            val data: T = XML.decodeFromString(response)
+            val apiError = data.error
+            if (!apiError.isNullOrEmpty()) {
+                Result.failure(IllegalStateException(apiError.replace(apiKey, "[redacted]")))
+            } else {
+                Result.success(data)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ResponseException) {
+            // Ktor's exception text includes the request URL, including the API key.
+            Result.failure(IllegalStateException("Mod Archive HTTP ${e.response.status.value}"))
+        } catch (_: Exception) {
+            Result.failure(IllegalStateException("Could not complete the Mod Archive request"))
+        }
     }
 
     suspend fun getArtistById(id: Int, page: Int? = null): Result<SearchListResult> =

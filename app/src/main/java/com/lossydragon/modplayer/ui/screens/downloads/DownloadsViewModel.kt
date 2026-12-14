@@ -17,6 +17,8 @@ import com.lossydragon.modplayer.data.ModuleRepository
 import com.lossydragon.modplayer.data.PublicModuleCatalog
 import com.lossydragon.modplayer.data.ResultPagingSource
 import com.lossydragon.modplayer.data.SafDataSource
+import com.lossydragon.modplayer.data.unsupportedModuleMessage
+import com.lossydragon.modplayer.data.withModuleResponse
 import com.lossydragon.modplayer.db.AppPreferences
 import com.lossydragon.modplayer.db.entity.DownloadHistoryEntity
 import com.lossydragon.modplayer.db.entity.ModuleEntity
@@ -29,8 +31,6 @@ import com.lossydragon.modplayer.model.TypeResult
 import com.lossydragon.modplayer.util.UiText
 import com.lossydragon.renderer.model.ModInfo
 import io.ktor.client.HttpClient
-import io.ktor.client.plugins.timeout
-import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.contentLength
 import io.ktor.utils.io.readAvailable
@@ -306,48 +306,60 @@ class DownloadsViewModel(
             }
 
             try {
-                val response = httpClient.get(module.downloadUrl) {
-                    timeout {
-                        requestTimeoutMillis = DOWNLOAD_REQUEST_TIMEOUT_MS
-                        socketTimeoutMillis = DOWNLOAD_SOCKET_TIMEOUT_MS
+                val prefix = ByteArray(64)
+                var prefixSize = 0
+                httpClient.withModuleResponse(
+                    module.downloadUrl,
+                    requestTimeout = DOWNLOAD_REQUEST_TIMEOUT_MS,
+                    socketTimeout = DOWNLOAD_SOCKET_TIMEOUT_MS,
+                ) { response ->
+                    val isPublicModule = module.downloadRoot != "TheModArchive"
+                    val totalBytes = response.contentLength() ?: 0L
+                    if (isPublicModule) {
+                        require(totalBytes <= PUBLIC_MODULE_MAX_BYTES) { "Module is too large" }
                     }
-                }
-                val isPublicModule = module.downloadRoot != "TheModArchive"
-                val totalBytes = response.contentLength() ?: 0L
-                if (isPublicModule) {
-                    require(totalBytes <= PUBLIC_MODULE_MAX_BYTES) { "Module is too large" }
-                }
-                val channel = response.bodyAsChannel()
-                var bytesRead = 0L
-                var lastPercent = -1
-                val buf = ByteArray(DOWNLOAD_BUFFER_BYTES)
+                    val channel = response.bodyAsChannel()
+                    var bytesRead = 0L
+                    var lastPercent = -1
+                    val buf = ByteArray(DOWNLOAD_BUFFER_BYTES)
 
-                // Opened only once there is a body, so a failed request can't leak the stream.
-                val out = saf.openPartialDownload(download)
-                    ?: error("Could not open ${download.partUri}")
-                out.use {
-                    while (!channel.isClosedForRead) {
-                        val read = channel.readAvailable(buf, 0, buf.size)
-                        if (read < 0) break
-                        out.write(buf, 0, read)
-                        bytesRead += read
-                        if (isPublicModule) {
-                            require(bytesRead <= PUBLIC_MODULE_MAX_BYTES) { "Module is too large" }
-                        }
-                        if (totalBytes > 0) {
-                            // Whole-percent steps only; per-chunk updates recompose too often.
-                            val percent = (bytesRead * 100 / totalBytes).toInt()
-                            if (percent != lastPercent) {
-                                lastPercent = percent
-                                val status = DownloadStatus.Progress(percent.toFloat())
-                                moduleResultState.update { it.copy(downloadStatus = status) }
+                    val out = saf.openPartialDownload(download)
+                        ?: error("Could not open download")
+                    out.use {
+                        while (!channel.isClosedForRead) {
+                            val read = channel.readAvailable(buf, 0, buf.size)
+                            if (read < 0) break
+                            if (read == 0) continue
+                            bytesRead += read
+                            if (isPublicModule) {
+                                require(bytesRead <= PUBLIC_MODULE_MAX_BYTES) {
+                                    "Module is too large"
+                                }
+                            }
+                            if (prefixSize < prefix.size) {
+                                val count = minOf(read, prefix.size - prefixSize)
+                                buf.copyInto(prefix, prefixSize, 0, count)
+                                prefixSize += count
+                            }
+                            out.write(buf, 0, read)
+                            if (totalBytes > 0) {
+                                val percent = (bytesRead * 100 / totalBytes).toInt()
+                                    .coerceIn(0, 100)
+                                if (percent != lastPercent) {
+                                    lastPercent = percent
+                                    val progress = DownloadStatus.Progress(percent.toFloat())
+                                    moduleResultState.update {
+                                        it.copy(downloadStatus = progress)
+                                    }
+                                }
                             }
                         }
                     }
+                    require(bytesRead > 0) { "The download server returned an empty file" }
                 }
 
                 require(saf.testModule(download.partUri, ModInfo())) {
-                    "The source did not return a playable tracker module"
+                    unsupportedModuleMessage(module.downloadFilename, prefix.copyOf(prefixSize))
                 }
 
                 if (saf.finalizeDownload(rootUri, download) == null) {

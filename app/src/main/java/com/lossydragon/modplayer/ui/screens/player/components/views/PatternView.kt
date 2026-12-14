@@ -11,6 +11,7 @@ import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
@@ -79,10 +80,18 @@ fun PatternView(
     currentRow: () -> Int,
     showRowNumbers: Boolean,
     modifier: Modifier = Modifier,
-    colors: PatternColors = rememberDefaultPatternColors()
+    colors: PatternColors = rememberDefaultPatternColors(),
+    fitChannels: Boolean = false
 ) {
     var zoom by remember { mutableFloatStateOf(1f) }
     var userOffset by remember { mutableStateOf(Offset.Zero) }
+    var viewportWidth by remember { mutableIntStateOf(0) }
+    val landscape = LocalConfiguration.current.screenWidthDp >
+        LocalConfiguration.current.screenHeightDp
+    val fit = landscape && fitChannels && pattern.numChannels > 0
+    LaunchedEffect(fit) {
+        userOffset = Offset.Zero
+    }
 
     LaunchedEffect(module) {
         zoom = 1f
@@ -94,12 +103,21 @@ fun PatternView(
     val baseColumnGap = with(density) { 6.dp.toPx() }
     val rowNumberWidth = with(density) { 26.dp.toPx() }
 
-    val verticalZoom = zoom.coerceAtMost(3f)
-    val horizontalScale = zoom / verticalZoom
-    val fontSize = 12.sp * verticalZoom
+    val verticalZoom = if (fit) 0.85f else zoom.coerceIn(0.5f, 3f)
+    val horizontalScale = if (fit) 1f else zoom / verticalZoom
+    val scaledRowNumWidth = if (fit) rowNumberWidth else rowNumberWidth * zoom
+    val fitWidth = PatternViewport.channelWidth(
+        viewportWidth.toFloat(),
+        scaledRowNumWidth,
+        pattern.numChannels,
+    )
+    val fontSize = if (fit && viewportWidth > 0) {
+        with(density) { (fitWidth / 2.25f).toSp().value.coerceIn(3f, 10f).sp }
+    } else {
+        12.sp * verticalZoom
+    }
     val rowHeight = baseRowHeight * verticalZoom
-    val columnGap = baseColumnGap * zoom
-    val scaledRowNumWidth = rowNumberWidth * zoom
+    val columnGap = if (fit) 0f else baseColumnGap * zoom
     val headerHeight = rowHeight * 1.5f
 
     val textMeasurer = rememberTextMeasurer()
@@ -127,9 +145,15 @@ fun PatternView(
         LayoutTable(pattern.numChannels)
     }
 
-    val channelWidth = remember(fontSize, horizontalScale, textMeasurer) {
-        textMeasurer.measure("C-3 01 F00", baseStyle).size.width.toFloat() + columnGap
+    val fullChannelWidth = remember(
+        fontSize,
+        horizontalScale,
+        textMeasurer,
+        columnGap,
+    ) {
+        textMeasurer.measure("C-10 01 F00", baseStyle).size.width.toFloat() + columnGap
     }
+    val channelWidth = if (fit) fitWidth else fullChannelWidth
 
     val channelWidthState = rememberUpdatedState(channelWidth)
     val rowNumWidthState = rememberUpdatedState(scaledRowNumWidth)
@@ -138,16 +162,19 @@ fun PatternView(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
-            .pointerInput(pattern.numChannels) {
+            .onSizeChanged { viewportWidth = it.width }
+            .pointerInput(pattern.numChannels, fit, landscape) {
                 detectTransformGestures { _, pan, gestureZoom, _ ->
-                    zoom = (zoom * gestureZoom).coerceIn(0.5f, 4f)
+                    if (!fit) {
+                        val minZoom = if (landscape) 0.25f else 0.5f
+                        zoom = (zoom * gestureZoom).coerceIn(minZoom, 4f)
+                    }
                     val cw = channelWidthState.value
                     val rnw = rowNumWidthState.value
                     val minX = ((size.width - rnw) - pattern.numChannels * cw)
                         .coerceAtMost(0f)
                     userOffset = Offset(
-                        (userOffset.x + pan.x)
-                            .coerceIn(minX, 0f),
+                        if (fit) 0f else (userOffset.x + pan.x).coerceIn(minX, 0f),
                         userOffset.y + pan.y
                     )
                 }
@@ -161,9 +188,18 @@ fun PatternView(
                 )
             }
     ) {
-        if (pattern.numRows == 0 || pattern.numChannels == 0) return@Canvas
+        if (pattern.numRows == 0 || pattern.numChannels == 0 || channelWidth <= 0f ||
+            size.height <= headerHeight || size.width <= scaledRowNumWidth
+        ) return@Canvas
 
-        val row = currentRow()
+        val offsetX = if (fit) 0f else PatternViewport.clampOffset(
+            userOffset.x,
+            size.width,
+            scaledRowNumWidth,
+            channelWidth,
+            pattern.numChannels,
+        )
+        val row = currentRow().coerceIn(0, pattern.numRows - 1)
 
         drawRect(
             color = colors.background,
@@ -178,7 +214,7 @@ fun PatternView(
         // Channel header labels
         clipRect(left = scaledRowNumWidth, top = 0f, right = size.width, bottom = headerHeight) {
             for (ch in 0 until pattern.numChannels) {
-                val cellX = scaledRowNumWidth + ch * channelWidth + userOffset.x
+                val cellX = scaledRowNumWidth + ch * channelWidth + offsetX
                 if (cellX + channelWidth < 0 || cellX > size.width) continue
                 val layout = headerLayouts.get(ch) {
                     textMeasurer.measure((ch + 1).toString(), headerStyle)
@@ -257,17 +293,37 @@ fun PatternView(
                 val rowY = r * rowHeight + scrollY
                 val rowCells = pattern.cells[r]
                 for (ch in 0 until pattern.numChannels) {
-                    val cellX = scaledRowNumWidth + ch * channelWidth + userOffset.x
+                    val cellX = scaledRowNumWidth + ch * channelWidth + offsetX
                     if (cellX + channelWidth < 0 || cellX > size.width) continue
-                    drawCell(
-                        measurer = textMeasurer,
-                        cache = textCache,
-                        cell = rowCells[ch],
-                        style = baseStyle,
-                        colors = colors,
-                        x = cellX,
-                        y = rowY
-                    )
+                    if (fit) {
+                        val cell = rowCells[ch]
+                        val layout = cached(textMeasurer, textCache, cell.noteStr, baseStyle)
+                        clipRect(
+                            left = cellX,
+                            top = rowY,
+                            right = cellX + channelWidth,
+                            bottom = rowY + rowHeight,
+                        ) {
+                            drawText(
+                                textLayoutResult = layout,
+                                color = if (cell.note <= 0) colors.empty else colors.note,
+                                topLeft = Offset(
+                                    cellX + (channelWidth - layout.size.width) / 2f,
+                                    rowY + (rowHeight - layout.size.height) / 2f,
+                                ),
+                            )
+                        }
+                    } else {
+                        drawCell(
+                            measurer = textMeasurer,
+                            cache = textCache,
+                            cell = rowCells[ch],
+                            style = baseStyle,
+                            colors = colors,
+                            x = cellX,
+                            y = rowY,
+                        )
+                    }
                 }
             }
         }
@@ -283,7 +339,7 @@ private fun DrawScope.drawCell(
     x: Float,
     y: Float
 ) {
-    val gap = style.fontSize.toPx() * 0.25f
+    val gap = style.fontSize.toPx() * 0.25f * (style.textGeometricTransform?.scaleX ?: 1f)
 
     // note
     val noteLayout = cached(measurer, cache, cell.noteStr, style)

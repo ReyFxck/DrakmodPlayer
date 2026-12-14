@@ -344,6 +344,9 @@ private fun PlayerScreenContent(
     }
 
     var controlsCollapsed by rememberSaveable { mutableStateOf(false) }
+    var fitChannels by rememberSaveable { mutableStateOf(false) }
+    val configuration = LocalConfiguration.current
+    val landscape = configuration.screenWidthDp > configuration.screenHeightDp
     var controlsDrag by remember { mutableFloatStateOf(0f) }
     val dragThreshold = with(LocalDensity.current) { 20.dp.toPx() }
 
@@ -381,6 +384,20 @@ private fun PlayerScreenContent(
                 },
                 navigationIcon = { BackButton(onBack = { onAction(PlayerAction.OnBack) }) },
                 actions = {
+                    if (landscape && state.playerView == PlayerView.PATTERN &&
+                        patternData.numChannels > 0
+                    ) {
+                        val description = stringResource(
+                            if (fitChannels) R.string.desc_full_pattern
+                            else R.string.desc_fit_channels,
+                        )
+                        FilterChip(
+                            selected = fitChannels,
+                            onClick = { fitChannels = !fitChannels },
+                            label = { Text("${patternData.numChannels} CH") },
+                            modifier = Modifier.semantics { contentDescription = description },
+                        )
+                    }
                     IconButton(
                         onClick = { onAction(PlayerAction.OnPlayerView) },
                         content = {
@@ -533,6 +550,7 @@ private fun PlayerScreenContent(
                         pattern = patternData,
                         currentRow = { row.value },
                         showRowNumbers = state.showRowNumbers,
+                        fitChannels = fitChannels,
                     )
 
                     PlayerView.CHANNELS -> ChannelView(

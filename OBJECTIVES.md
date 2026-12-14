@@ -474,3 +474,21 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
 - Testes de geometria das duas orientações, limites de oitavas por formato
   e revelação do canal selecionado. Validação física de toque/rotação e
   desempenho continua necessária.
+
+### Player: downloads e visão geral de canais
+
+- Downloads e catálogos públicos usam um cliente sem credenciais do ModArchive,
+  com seguimento explícito de 301/302/303/307/308, limite de oito saltos,
+  detecção de ciclos, HTTPS e leitura limitada do corpo final. O arquivo parcial
+  continua sujeito à validação independente de OpenMPT e libxmp.
+- MUS é uma extensão ambígua: o catálogo a aceita, mas um arquivo Doom MUS
+  (assinatura MUS + 0x1A) necessita de outro tipo de decoder. O erro distingue
+  essa assinatura de HTML e de módulos que nenhum dos decoders reconhece.
+  A confirmação de uma variante MUS específica requer o arquivo original.
+- Na paisagem, o botão com a quantidade de canais alterna para uma visão de
+  notas compacta que cabe na largura disponível (inclusive 32 canais). O zoom
+  tradicional alcança 0,25 em paisagem; o modo completo continua exibindo FX e INS.
+- A configuração de chave ModArchive existente fica mascarada e as exceções
+  HTTP da API já não exibem a URL com a credencial. O fork continua exigindo
+  uma chave própria autorizada, sem reutilizar segredos do APK upstream.
+- Testes de redirecionamentos, ciclos, assinaturas e geometria foram adicionados.

@@ -7,9 +7,11 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.*
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.*
 import androidx.compose.ui.unit.*
 import com.alorma.compose.settings.ui.expressive.SettingsMenuLink
@@ -68,6 +70,7 @@ private fun ApiKeyDialog(
     onDismiss: () -> Unit
 ) {
     var key by remember { mutableStateOf(initialKey) }
+    val uriHandler = LocalUriHandler.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -76,11 +79,17 @@ private fun ApiKeyDialog(
         text = {
             Column {
                 Text(text = stringResource(R.string.pref_api_key_desc))
+                TextButton(
+                    onClick = {
+                        uriHandler.openUri("https://modarchive.org/forums/index.php?topic=1950.0")
+                    },
+                ) { Text(stringResource(R.string.pref_request_api_key)) }
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedTextField(
                     value = key,
                     onValueChange = { key = it },
                     singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
                     label = { Text(text = stringResource(R.string.pref_api_key_label)) },
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.None,

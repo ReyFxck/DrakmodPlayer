@@ -8,7 +8,6 @@ import com.lossydragon.modplayer.model.SearchListResult
 import com.lossydragon.modplayer.util.catalogueSearchKey
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestBuilder
-import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.utils.io.readAvailable
@@ -111,6 +110,7 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
         val randomFormats = listOf(
             "xm", "it", "s3m", "mod", "mptm", "mo3", "669", "mtm",
             "med", "okt", "far", "dbm", "dsm", "ult", "stm", "amf",
+            "sfx", "psm", "gdm", "ptm", "umx", "mdl", "dtm",
         )
         for (extension in randomFormats.shuffled()) {
             val result = searchScene(".$extension", 1)
@@ -159,8 +159,8 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
         url: String,
         maxBytes: Int,
         configure: HttpRequestBuilder.() -> Unit = {}
-    ): ByteArray {
-        val channel = client.get(url, configure).bodyAsChannel()
+    ): ByteArray = client.withModuleResponse(url, configure = configure) { response ->
+        val channel = response.bodyAsChannel()
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(16 * 1024)
         while (!channel.isClosedForRead) {
@@ -169,7 +169,7 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
             require(output.size() + count <= maxBytes) { "Catalogue response too large" }
             output.write(buffer, 0, count)
         }
-        return output.toByteArray()
+        output.toByteArray()
     }
 
     private suspend fun search(

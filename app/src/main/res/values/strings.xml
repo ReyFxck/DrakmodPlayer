@@ -47,6 +47,8 @@
     <string name="desc_next">Next</string>
     <string name="desc_open_queue">Open Queue</string>
     <string name="desc_pause">Pause</string>
+    <string name="desc_fit_channels">Fit all channels (notes only)</string>
+    <string name="desc_full_pattern">Show full tracker columns</string>
     <string name="desc_player_view">Switch view</string>
     <string name="desc_collapse_player_controls">Collapse player controls</string>
     <string name="desc_expand_player_controls">Expand player controls</string>
@@ -157,6 +159,7 @@
     <string name="pref_api_key_builtin">Using the built-in key</string>
     <string name="pref_api_key_custom">Using your own key</string>
     <string name="pref_api_key_desc">Search uses The Mod Archive\'s XML API, which needs a key. Keys are issued by The Mod Archive on request. Leave empty to use the built-in key, if this build has one.</string>
+    <string name="pref_request_api_key">Request an API key</string>
     <string name="pref_api_key_label">API key</string>
     <string name="pref_audio_api">Audio API</string>
     <string name="pref_audio_api_desc">Underlying audio system used for playback.</string>

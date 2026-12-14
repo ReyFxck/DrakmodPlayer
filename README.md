@@ -98,6 +98,7 @@ A spiritual successor to [cmatsuoka/xmp-android](https://github.com/cmatsuoka/xm
   `ORG_GRADLE_PROJECT_modArchiveApiKey` in the environment. Without one the app builds
   fine; only Mod Archive search and random discovery require the key (a key entered in the
   Downloads section of Preferences always takes precedence over the compiled-in one).
+  To obtain your own authorized key, see the [official request instructions](https://modarchive.org/forums/index.php?topic=1950.0).
   Modland and Scene.org remain available without a key. The first Modland search downloads
   a compressed catalogue, cached for seven days; Scene.org uses its public JSON search.
   These integrations were inspired by Authentic_Hell’s Aura Player.
