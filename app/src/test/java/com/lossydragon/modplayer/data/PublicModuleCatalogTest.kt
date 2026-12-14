@@ -23,7 +23,11 @@ class PublicModuleCatalogTest {
     @Test
     fun sceneResultsUseBinaryDownloadEndpoint() {
         val module = sceneModule("/music/artist/song.it", 1234)!!
-        assertEquals("https://files.scene.org/get/music/artist/song.it", module.downloadUrl)
+        assertEquals("https://files.scene.org/get/music/artist/song.it", module.url)
+        assertEquals(
+            "https://files.scene.org/get:fi-https/music/artist/song.it",
+            module.downloadUrl,
+        )
         assertEquals("song.it", module.downloadFilename)
         assertEquals("Scene.org", module.downloadRoot)
         assertNotNull(sceneModule("/music/artist/song.s3m", 1234))

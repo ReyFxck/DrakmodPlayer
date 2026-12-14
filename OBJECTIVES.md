@@ -479,7 +479,8 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
 
 - Downloads e catálogos públicos usam um cliente sem credenciais do ModArchive,
   com seguimento explícito de 301/302/303/307/308, limite de oito saltos,
-  detecção de ciclos, HTTPS e leitura limitada do corpo final. O arquivo parcial
+  detecção de ciclos, HTTPS e leitura limitada do corpo final. A Scene.org usa
+  o espelho oficial HTTPS (get:fi-https) sem alterar IDs/histórico. O arquivo parcial
   continua sujeito à validação independente de OpenMPT e libxmp.
 - MUS é uma extensão ambígua: o catálogo a aceita, mas um arquivo Doom MUS
   (assinatura MUS + 0x1A) necessita de outro tipo de decoder. O erro distingue
