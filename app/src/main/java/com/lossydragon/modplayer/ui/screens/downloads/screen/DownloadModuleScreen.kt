@@ -101,6 +101,7 @@ internal fun DownloadModuleScreen(
         onPlay = onPlay,
         onDownloadModule = viewModel::downloadModule,
         onRandomModule = viewModel::randomFromCurrentSource,
+        allowRandom = publicModule?.downloadRoot != "TheModArchive",
     )
 }
 
@@ -113,7 +114,8 @@ private fun DownloadModuleContent(
     onDownloadModule: (Module) -> Unit,
     onRandomModule: () -> Unit,
     modifier: Modifier = Modifier,
-    onPlay: (Module) -> Unit
+    onPlay: (Module) -> Unit,
+    allowRandom: Boolean = true
 ) {
     val resource = LocalResources.current
     Scaffold(
@@ -255,22 +257,24 @@ private fun DownloadModuleContent(
                                     )
                                 }
                             )
-                            FilledTonalButton(
-                                modifier = Modifier.heightIn(min = ActionButtonHeight),
-                                shape = buttonShape,
-                                contentPadding = ButtonDefaults.contentPaddingFor(
-                                    buttonHeight = ActionButtonHeight,
-                                    hasStartIcon = true,
-                                ),
-                                enabled = !state.isLoading && !isDownloading,
-                                onClick = onRandomModule,
-                                content = {
-                                    ActionButtonContent(
-                                        icon = Icons.Default.Shuffle,
-                                        label = stringResource(R.string.random),
-                                    )
-                                }
-                            )
+                            if (allowRandom) {
+                                FilledTonalButton(
+                                    modifier = Modifier.heightIn(min = ActionButtonHeight),
+                                    shape = buttonShape,
+                                    contentPadding = ButtonDefaults.contentPaddingFor(
+                                        buttonHeight = ActionButtonHeight,
+                                        hasStartIcon = true,
+                                    ),
+                                    enabled = !state.isLoading && !isDownloading,
+                                    onClick = onRandomModule,
+                                    content = {
+                                        ActionButtonContent(
+                                            icon = Icons.Default.Shuffle,
+                                            label = stringResource(R.string.random),
+                                        )
+                                    }
+                                )
+                            }
                         }
                     )
                 }

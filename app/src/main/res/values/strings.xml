@@ -298,7 +298,12 @@
     <string name="search">Search</string>
     <string name="search_by">Search by</string>
     <string name="search_discover">Discover</string>
-    <string name="search_no_api_message">Mod Archive requires an API key. Modland and Scene.org can be searched without one. Add your own Mod Archive key in Preferences.</string>
+    <string name="search_no_api_message">Mod Archive search and random require an API key. You can still open public links here, or search Modland and Scene.org without a key.</string>
+    <string name="search_open_public_archive">Browse Mod Archive without a key</string>
+    <string name="search_paste_archive_link">Paste Mod Archive link</string>
+    <string name="search_public_link_help">Copy a public module page or download link from Mod Archive. The app can download and play that file without the XML API.</string>
+    <string name="search_public_link_label">Module URL</string>
+    <string name="search_public_link_open">Open module</string>
     <string name="search_no_api_title">No API key set</string>
     <string name="search_api_credits">Powered by The Mod Archive</string>
     <string name="search_source_modland">Modland</string>

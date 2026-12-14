@@ -94,6 +94,7 @@ fun NavDownloads(
                     },
                     onRandom = { backStack.add(NavKeyDownload.Random(it)) },
                     onHistory = { backStack.add(NavKeyDownload.History) },
+                    onPublicModule = { backStack.add(NavKeyDownload.PublicModule(it)) },
                 )
             }
 

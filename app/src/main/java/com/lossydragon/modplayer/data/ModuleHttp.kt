@@ -61,7 +61,9 @@ internal suspend fun <T> HttpClient.withModuleResponse(
                 301, 302, 303, 307, 308 -> DownloadHop.Redirect(
                     redirectedModuleUri(current, response.headers[HttpHeaders.Location]),
                 )
+
                 200 -> DownloadHop.Complete(consume(response))
+
                 else -> error("Module request failed (HTTP $status)")
             }
         }

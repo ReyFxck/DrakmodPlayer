@@ -190,15 +190,21 @@ fun PatternView(
     ) {
         if (pattern.numRows == 0 || pattern.numChannels == 0 || channelWidth <= 0f ||
             size.height <= headerHeight || size.width <= scaledRowNumWidth
-        ) return@Canvas
+        ) {
+            return@Canvas
+        }
 
-        val offsetX = if (fit) 0f else PatternViewport.clampOffset(
-            userOffset.x,
-            size.width,
-            scaledRowNumWidth,
-            channelWidth,
-            pattern.numChannels,
-        )
+        val offsetX = if (fit) {
+            0f
+        } else {
+            PatternViewport.clampOffset(
+                userOffset.x,
+                size.width,
+                scaledRowNumWidth,
+                channelWidth,
+                pattern.numChannels,
+            )
+        }
         val row = currentRow().coerceIn(0, pattern.numRows - 1)
 
         drawRect(

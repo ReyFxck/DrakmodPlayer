@@ -3,4 +3,9 @@
     <string name="desc_fit_channels">Mostrar todos os canais (apenas notas)</string>
     <string name="desc_full_pattern">Mostrar colunas completas do tracker</string>
     <string name="pref_request_api_key">Solicitar chave da API</string>
+    <string name="search_open_public_archive">Abrir ModArchive sem chave</string>
+    <string name="search_paste_archive_link">Colar link do ModArchive</string>
+    <string name="search_public_link_help">Copie o link público da página ou do download de uma música do ModArchive. O app pode baixar e reproduzir o arquivo sem usar a API XML.</string>
+    <string name="search_public_link_label">URL da música</string>
+    <string name="search_public_link_open">Abrir música</string>
 </resources>

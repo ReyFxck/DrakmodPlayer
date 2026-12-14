@@ -25,11 +25,13 @@ class ModuleHttpTest {
                     HttpStatusCode.Found,
                     headersOf(HttpHeaders.Location, "/mirror/Acid%20Filter.med"),
                 )
+
                 2 -> respond(
                     "",
                     HttpStatusCode.TemporaryRedirect,
                     headersOf(HttpHeaders.Location, "https://mirror.example/Acid%20Filter.med"),
                 )
+
                 else -> respond("MED DATA", HttpStatusCode.OK)
             }
         }

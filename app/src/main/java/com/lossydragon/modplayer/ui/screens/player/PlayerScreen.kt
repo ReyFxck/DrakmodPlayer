@@ -112,6 +112,12 @@ fun PlayerScreen(
     var showModInfo by remember { mutableStateOf(false) }
     var showCommentInfo by remember { mutableStateOf(false) }
 
+    PlayerNavigationBars(
+        enabled = state.currentModule != null && state.status == PlaybackStatus.PLAYING &&
+            !showQueue && !showDurations && !showAudioInfo && !showInstruments &&
+            !showModInfo && !showCommentInfo,
+    )
+
     // Only the pattern index is needed here; deriving it keeps the 50 Hz flow out of this scope.
     val frame = viewModel.frameInfo.collectAsStateWithLifecycle()
     val patternIndex by remember(frame) { derivedStateOf { frame.value.pattern } }
@@ -388,8 +394,11 @@ private fun PlayerScreenContent(
                         patternData.numChannels > 0
                     ) {
                         val description = stringResource(
-                            if (fitChannels) R.string.desc_full_pattern
-                            else R.string.desc_fit_channels,
+                            if (fitChannels) {
+                                R.string.desc_full_pattern
+                            } else {
+                                R.string.desc_fit_channels
+                            },
                         )
                         FilterChip(
                             selected = fitChannels,

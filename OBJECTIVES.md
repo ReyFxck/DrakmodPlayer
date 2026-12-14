@@ -493,3 +493,18 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
   HTTP da API já não exibem a URL com a credencial. O fork continua exigindo
   uma chave própria autorizada, sem reutilizar segredos do APK upstream.
 - Testes de redirecionamentos, ciclos, assinaturas e geometria foram adicionados.
+
+### Reprodução imersiva e acesso público ao ModArchive
+
+- Enquanto a música toca na tela do player, oculta somente a barra de navegação
+  do Android; o gesto a partir da borda mostra os botões temporariamente.
+  Pausar, sair ou abrir diálogos restaura a navegação normal.
+- Sem chave, a aba Downloads oferece o site público do ModArchive e a entrada
+  de uma URL de música (página de módulo ou link direto oficial). O app extrai
+  um único ID numérico, gera a URL HTTPS pública, solicita a pasta se necessário
+  e valida o arquivo pelos dois decodificadores. Não utiliza a API XML nem chaves
+  do aplicativo original. A busca e a seleção aleatória avançada no aplicativo
+  continuam condicionadas a uma chave autorizada.
+- Links diretos sem metadados usam nomes identificados pelo ID, evitando colisões
+  e preservando a extensão quando conhecida; o navegador local aceita o conteúdo
+  mesmo quando a página não informa o nome original.

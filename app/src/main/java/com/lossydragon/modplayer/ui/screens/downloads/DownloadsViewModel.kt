@@ -206,10 +206,10 @@ class DownloadsViewModel(
     }
 
     fun showPublicModule(module: Module) {
-        randomSource = if (module.downloadRoot == "Modland") {
-            SearchType.MODLAND
-        } else {
-            SearchType.SCENE
+        randomSource = when (module.downloadRoot) {
+            "Modland" -> SearchType.MODLAND
+            "Scene.org" -> SearchType.SCENE
+            else -> SearchType.TITLE
         }
         viewModelScope.launch {
             moduleResultState.update {
@@ -313,7 +313,8 @@ class DownloadsViewModel(
                     requestTimeout = DOWNLOAD_REQUEST_TIMEOUT_MS,
                     socketTimeout = DOWNLOAD_SOCKET_TIMEOUT_MS,
                 ) { response ->
-                    val isPublicModule = module.downloadRoot != "TheModArchive"
+                    val isPublicModule = module.downloadRoot != "TheModArchive" ||
+                        module.bytes <= 0
                     val totalBytes = response.contentLength() ?: 0L
                     if (isPublicModule) {
                         require(totalBytes <= PUBLIC_MODULE_MAX_BYTES) { "Module is too large" }

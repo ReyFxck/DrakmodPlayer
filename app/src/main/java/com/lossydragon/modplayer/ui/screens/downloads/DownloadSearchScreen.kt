@@ -23,6 +23,8 @@ import androidx.compose.ui.tooling.preview.*
 import androidx.compose.ui.unit.*
 import com.lossydragon.modplayer.R
 import com.lossydragon.modplayer.core.Constants
+import com.lossydragon.modplayer.data.publicModArchiveLink
+import com.lossydragon.modplayer.model.Module
 import com.lossydragon.modplayer.ui.components.BackButton
 import com.lossydragon.modplayer.ui.components.SurfaceMessageBox
 import com.lossydragon.modplayer.ui.theme.AppTheme
@@ -41,12 +43,15 @@ fun DownloadSearchScreen(
     onSearch: (String, SearchType) -> Unit,
     onRandom: (SearchType) -> Unit,
     modifier: Modifier = Modifier,
-    onHistory: () -> Unit
+    onHistory: () -> Unit,
+    onPublicModule: (Module) -> Unit = {}
 ) {
     val resource = LocalResources.current
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
+    var showPublicLink by rememberSaveable { mutableStateOf(false) }
 
     var query by rememberSaveable { mutableStateOf("") }
     var selectedType by rememberSaveable { mutableStateOf<SearchType?>(null) }
@@ -55,6 +60,16 @@ fun DownloadSearchScreen(
     val minQuery = if (type == SearchType.ARTIST) 1 else MIN_QUERY
     var hasInteracted by rememberSaveable { mutableStateOf(false) }
     var hasAutoFocused by rememberSaveable { mutableStateOf(false) }
+
+    if (showPublicLink) {
+        PublicModuleLinkDialog(
+            onDismiss = { showPublicLink = false },
+            onOpen = { module ->
+                showPublicLink = false
+                onPublicModule(module)
+            },
+        )
+    }
 
     val submit: () -> Unit = {
         val error = when {
@@ -154,6 +169,24 @@ fun DownloadSearchScreen(
                                 title = stringResource(R.string.search_no_api_title),
                                 message = stringResource(R.string.search_no_api_message),
                             )
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    uriHandler.openUri(Constants.TMA_BASE_URL)
+                                },
+                            ) {
+                                Text(stringResource(R.string.search_open_public_archive))
+                            }
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    showPublicLink = true
+                                },
+                            ) {
+                                Text(stringResource(R.string.search_paste_archive_link))
+                            }
                         }
 
                         SearchField(
@@ -272,6 +305,39 @@ fun DownloadSearchScreen(
             }
         )
     }
+}
+
+@Composable
+private fun PublicModuleLinkDialog(onDismiss: () -> Unit, onOpen: (Module) -> Unit) {
+    var input by rememberSaveable { mutableStateOf("") }
+    val module = remember(input) { publicModArchiveLink(input) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.search_paste_archive_link)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.search_public_link_help))
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    label = { Text(stringResource(R.string.search_public_link_label)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    singleLine = true,
+                    isError = input.isNotBlank() && module == null,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { module?.let(onOpen) }, enabled = module != null) {
+                Text(stringResource(R.string.search_public_link_open))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+    )
 }
 
 /** Pill-shaped filled search input, matching the M3 Expressive search bar look. */
