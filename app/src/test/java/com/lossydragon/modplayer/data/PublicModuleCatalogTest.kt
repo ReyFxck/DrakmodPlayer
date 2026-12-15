@@ -34,6 +34,18 @@ class PublicModuleCatalogTest {
     }
 
     @Test
+    fun scenePartyYearsComeOnlyFromTheEventPath() {
+        val track = sceneModule("/parties/2026/event/tracked_music/song.xm", 1234)!!
+        assertEquals("2026", track.date)
+        assertEquals("https://files.scene.org/view/parties/2026/event/tracked_music/song.xm", track.infopage)
+        assertEquals(1997, scenePartyYear("/parties/1997/event/song.mod"))
+        assertNull(scenePartyYear("/music/2026/song.it"))
+        assertNull(scenePartyYear("/parties/20260/event/song.it"))
+        assertNull(scenePartyYear("/parties/banana/event/song.it"))
+        assertEquals("", sceneModule("/music/artist/2025.it", 1234)!!.date)
+    }
+
+    @Test
     fun extendedTrackerFormatsAndAmigaPrefixNamesAreDiscovered() {
         for (format in listOf("mo3", "oxm", "667", "j2b", "sfx", "dsym", "gtk", "xmf")) {
             val module = sceneModule("/music/artist/song.$format", 1234)!!

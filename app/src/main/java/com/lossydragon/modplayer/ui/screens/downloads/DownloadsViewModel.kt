@@ -66,6 +66,8 @@ enum class SearchResultType { NONE, MODULES, ARTISTS }
 sealed interface ResultRequest {
     data class Search(val query: String, val type: SearchType) : ResultRequest
     data class Artist(val id: Int, val alias: String) : ResultRequest
+    data class ModlandArtist(val alias: String) : ResultRequest
+    data class SceneYear(val year: Int) : ResultRequest
 }
 
 /** Loading is derived from `LazyPagingItems.loadState`, not tracked here. */
@@ -119,6 +121,7 @@ class DownloadsViewModel(
     private var downloadJob: Job? = null
     private var pendingDownload: Module? = null
     private var randomSource = SearchType.TITLE
+    private var randomYear: Int? = null
     private var activeDetail: String? = null
 
     /** A shared VM must not display another navigation entry's module on back navigation. */
@@ -149,6 +152,14 @@ class DownloadsViewModel(
             when (request) {
                 is ResultRequest.Artist -> pager(SearchListResult::module) {
                     service.getArtistById(request.id, it)
+                }
+
+                is ResultRequest.ModlandArtist -> pager(SearchListResult::module) {
+                    publicCatalog.searchModland(request.alias, it, artistOnly = true)
+                }
+
+                is ResultRequest.SceneYear -> pager(SearchListResult::module) {
+                    publicCatalog.searchSceneYear(request.year, it)
                 }
 
                 is ResultRequest.Search if request.type == SearchType.ARTIST -> pager(
@@ -183,6 +194,7 @@ class DownloadsViewModel(
     fun getModuleById(id: Int) {
         val isRandom = id < 0
         randomSource = SearchType.TITLE
+        randomYear = null
         viewModelScope.launch {
             moduleResultState.update {
                 it.copy(isLoading = true, isRandom = isRandom, result = null, softError = null)
@@ -205,7 +217,8 @@ class DownloadsViewModel(
         }
     }
 
-    fun showPublicModule(module: Module) {
+    fun showPublicModule(module: Module, year: Int? = null) {
+        randomYear = year.takeIf { module.downloadRoot == "Scene.org" }
         randomSource = when (module.downloadRoot) {
             "Modland" -> SearchType.MODLAND
             "Scene.org" -> SearchType.SCENE
@@ -226,8 +239,9 @@ class DownloadsViewModel(
         }
     }
 
-    fun getRandomModule(type: SearchType = randomSource) {
+    fun getRandomModule(type: SearchType = randomSource, year: Int? = null) {
         randomSource = type
+        randomYear = year.takeIf { type == SearchType.SCENE }
         if (type != SearchType.MODLAND && type != SearchType.SCENE) {
             getModuleById(-1)
             return
@@ -236,10 +250,10 @@ class DownloadsViewModel(
             moduleResultState.update {
                 it.copy(isLoading = true, isRandom = true, result = null, softError = null)
             }
-            val fetched = if (type == SearchType.MODLAND) {
-                publicCatalog.randomModland()
-            } else {
-                publicCatalog.randomScene()
+            val fetched = when {
+                type == SearchType.MODLAND -> publicCatalog.randomModland()
+                year != null -> publicCatalog.randomSceneYear(year)
+                else -> publicCatalog.randomScene()
             }
             fetched.fold(
                 onSuccess = { list ->
@@ -267,7 +281,8 @@ class DownloadsViewModel(
             "Scene.org" -> SearchType.SCENE
             "TheModArchive" -> SearchType.TITLE
             else -> randomSource
-        }
+        },
+        year = randomYear,
     )
 
     fun onDownloadFolderPicked(uri: Uri?) {
@@ -447,6 +462,8 @@ class DownloadsViewModel(
         val query = when (request) {
             is ResultRequest.Search -> request.query
             is ResultRequest.Artist -> request.alias
+            is ResultRequest.ModlandArtist -> request.alias
+            is ResultRequest.SceneYear -> request.year.toString()
         }
         searchState.value = DownloadSearchState(
             title = UiText.Res(title, query),

@@ -138,6 +138,8 @@ dependencies {
     implementation(libs.bundles.nav3)
     implementation(libs.bundles.room)
     implementation(libs.bundles.serialization)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
     implementation(libs.colorpicker.compose)
     implementation(libs.materialKolor)
     implementation(libs.paging.compose)

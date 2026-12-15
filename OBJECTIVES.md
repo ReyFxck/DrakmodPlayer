@@ -508,3 +508,26 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
 - Links diretos sem metadados usam nomes identificados pelo ID, evitando colisões
   e preservando a extensão quando conhecida; o navegador local aceita o conteúdo
   mesmo quando a página não informa o nome original.
+
+
+### Descoberta e metadados do player
+
+- Downloads reorganizado em catálogo, busca, aleatório e descoberta por ano;
+  links manuais do ModArchive continuam opcionais no menu, sem ocupar a tela.
+- Scene.org usa buscas por ano e extensão (XM/IT/S3M/MOD/MPTM), filtradas
+  estritamente por `/parties/YYYY/`. O ano é do evento arquivado, não uma
+  data de composição confirmada. Resultados e Random reutilizam cache de
+  15 minutos; a cobertura depende dos resultados da API de busca.
+- Mais músicas do artista via ID oficial ModArchive ou correspondência exata
+  no índice Modland. Avatares do ModArchive, quando informados, e ícone
+  genérico nos demais casos. Scene.org sem autoria confirmada mostra
+  "Artista não informado"; link para o arquivo original.
+- Licença ausente é explicitamente desconhecida, não uma licença livre. Não
+  inferir autor ou data a partir do nome de arquivo.
+- Modo compacto de 32 canais conserva cores por instrumento (memória dentro
+  do pattern), e distingue a linha ativa. Rotação e redirecionamento Scene.org
+  relatados funcionando pelo usuário; botão de rotação não será acrescentado.
+- Demozoo é uma opção futura para metadados, lançamentos modernos e autores;
+  passou a exigir chave autorizada em novembro de 2026. Nenhum bypass de
+  chaves ou scraping automático do ModArchive. A consulta pública `q=2026 .xm` foi verificada no navegador com três resultados de eventos de 2026. Testar no aparelho: busca
+  anual, avatares e player compacto; a CI precisa validar o lote.

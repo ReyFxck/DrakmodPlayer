@@ -11,13 +11,16 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.*
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.tooling.preview.*
 import androidx.compose.ui.unit.*
+import coil3.compose.AsyncImage
 import com.lossydragon.modplayer.R
 import com.lossydragon.modplayer.model.Artist
 import com.lossydragon.modplayer.model.ArtistInfo
@@ -32,13 +35,15 @@ import com.lossydragon.modplayer.util.formatSize
 import com.lossydragon.modplayer.util.formattedComment
 import com.lossydragon.modplayer.util.formattedInstruments
 import com.lossydragon.modplayer.util.fromHtml
+import java.net.URI
 import java.util.Locale
 
 @Composable
 internal fun ModuleDetailLayout(
     moduleResult: ModuleResult,
     modifier: Modifier = Modifier,
-    isDownloaded: Boolean = false
+    isDownloaded: Boolean = false,
+    onMoreArtist: (Module) -> Unit = {}
 ) {
     val module = moduleResult.module
     val scrollState = rememberScrollState()
@@ -54,7 +59,11 @@ internal fun ModuleDetailLayout(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        ModuleHero(module = module, isDownloaded = isDownloaded)
+        ModuleHero(
+            module = module,
+            isDownloaded = isDownloaded,
+            onMoreArtist = { onMoreArtist(module) },
+        )
 
         ModuleStats(module = module)
 
@@ -132,7 +141,7 @@ internal fun ModuleDetailLayout(
 /** Format badge, title, artist link and quick facts. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ModuleHero(module: Module, isDownloaded: Boolean) {
+private fun ModuleHero(module: Module, isDownloaded: Boolean, onMoreArtist: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -159,14 +168,66 @@ private fun ModuleHero(module: Module, isDownloaded: Boolean) {
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    Text(
-                        text = annotatedLinkString(
-                            text = stringResource(R.string.module_detail_artist, module.artist),
-                            url = module.infopage,
-                        ),
-                        style = MaterialTheme.typography.bodyLarge,
-                        textAlign = TextAlign.Center,
-                    )
+                    val hasKnownArtist = module.downloadRoot != "Scene.org" ||
+                        module.artist != "Scene.org"
+                    val artist = module.artistInfo.artist.firstOrNull()
+                    val avatar = remember(artist) {
+                        artist?.let {
+                            listOf(it.imageurl_icon, it.imageurl_thumb, it.imageurl)
+                                .firstNotNullOfOrNull(::archiveAvatarUrl)
+                        }
+                    }
+                    if (hasKnownArtist) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(
+                                modifier = Modifier.size(40.dp),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.Person, contentDescription = null)
+                                    if (avatar != null) {
+                                        AsyncImage(
+                                            model = avatar,
+                                            contentDescription = null,
+                                            modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                            contentScale = ContentScale.Crop,
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = stringResource(R.string.module_detail_artist, module.artist),
+                                style = MaterialTheme.typography.bodyLarge,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = stringResource(R.string.discovery_artist_unknown),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    if (module.artistInfo.artist.any { it.id > 0 } ||
+                        module.downloadRoot == "Modland"
+                    ) {
+                        FilledTonalButton(onClick = onMoreArtist) {
+                            Text(stringResource(R.string.discovery_more_artist, module.artist))
+                        }
+                    }
+                    if (module.infopage.isNotBlank()) {
+                        Text(
+                            text = annotatedLinkString(
+                                text = stringResource(R.string.discovery_view_source),
+                                url = module.infopage,
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(16.dp))
 
@@ -203,7 +264,13 @@ private fun ModuleHero(module: Module, isDownloaded: Boolean) {
                             }
                             val date = module.date.trim()
                             if (date.isNotEmpty()) {
-                                InfoPill(text = date)
+                                InfoPill(
+                                    text = if (module.downloadRoot == "Scene.org") {
+                                        stringResource(R.string.discovery_event_year, date)
+                                    } else {
+                                        date
+                                    },
+                                )
                             }
                         }
                     )
@@ -212,6 +279,19 @@ private fun ModuleHero(module: Module, isDownloaded: Boolean) {
         }
     )
 }
+
+/** Only load avatars published by the archive, over HTTPS and without API credentials. */
+private fun archiveAvatarUrl(raw: String): String? = runCatching {
+    val uri = URI(raw.trim())
+    val host = uri.host?.lowercase(Locale.ROOT) ?: return@runCatching null
+    if (uri.scheme !in listOf("https", "http") ||
+        (host != "modarchive.org" && !host.endsWith(".modarchive.org")) ||
+        uri.userInfo != null || uri.port != -1
+    ) {
+        return@runCatching null
+    }
+    URI("https", host, uri.path, uri.query, null).toASCIIString()
+}.getOrNull()
 
 @Composable
 private fun InfoPill(
@@ -355,10 +435,24 @@ private fun ColumnScope.LicenseContent(license: License) {
     var isExpanded by remember { mutableStateOf(false) }
     var overflows by remember { mutableStateOf(false) }
 
-    Text(
-        text = annotatedLinkString(license.title, license.legalurl),
-        style = MaterialTheme.typography.titleMedium,
-    )
+    if (license.title.isBlank() && license.description.isBlank()) {
+        Text(
+            text = stringResource(R.string.discovery_license_unknown),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        return
+    }
+    if (license.title.isNotBlank()) {
+        Text(
+            text = if (license.legalurl.isNotBlank()) {
+                annotatedLinkString(license.title, license.legalurl)
+            } else {
+                AnnotatedString(license.title)
+            },
+            style = MaterialTheme.typography.titleMedium,
+        )
+    }
 
     if (license.description.isNotBlank()) {
         Spacer(modifier = Modifier.height(4.dp))

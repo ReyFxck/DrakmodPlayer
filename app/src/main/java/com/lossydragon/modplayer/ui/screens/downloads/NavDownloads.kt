@@ -32,10 +32,18 @@ private sealed interface NavKeyDownload : NavKey {
 
     @Serializable data class Module(val moduleId: Int) : NavKeyDownload
 
-    @Serializable data class Random(val type: SearchType) : NavKeyDownload
+    @Serializable data class Random(
+        val type: SearchType,
+        val year: Int? = null
+    ) : NavKeyDownload
+
+    @Serializable data class SceneYear(val year: Int) : NavKeyDownload
+
+    @Serializable data class ModlandArtist(val alias: String) : NavKeyDownload
 
     @Serializable data class PublicModule(
-        val module: com.lossydragon.modplayer.model.Module
+        val module: com.lossydragon.modplayer.model.Module,
+        val year: Int? = null
     ) : NavKeyDownload
 }
 
@@ -63,16 +71,25 @@ fun NavDownloads(
             request = request,
             onBack = backStack::removeLastOrNull,
             onModuleClick = { module ->
-                if (request is ResultRequest.Search &&
-                    request.type in setOf(SearchType.MODLAND, SearchType.SCENE)
-                ) {
-                    backStack.add(NavKeyDownload.PublicModule(module))
+                if (module.downloadRoot != "TheModArchive") {
+                    backStack.add(
+                        NavKeyDownload.PublicModule(module, (request as? ResultRequest.SceneYear)?.year),
+                    )
                 } else {
                     backStack.add(NavKeyDownload.Module(module.id))
                 }
             },
             onArtistClick = { id, alias -> backStack.add(NavKeyDownload.Artist(id, alias)) },
         )
+    }
+
+    val moreByArtist: (com.lossydragon.modplayer.model.Module) -> Unit = { module ->
+        val artist = module.artistInfo.artist.firstOrNull { it.id > 0 }
+        if (artist != null) {
+            backStack.add(NavKeyDownload.Artist(artist.id, artist.alias))
+        } else if (module.downloadRoot == "Modland") {
+            backStack.add(NavKeyDownload.ModlandArtist(module.artist))
+        }
     }
 
     NavDisplay(
@@ -93,6 +110,10 @@ fun NavDownloads(
                         backStack.add(NavKeyDownload.SearchResult(query, type))
                     },
                     onRandom = { backStack.add(NavKeyDownload.Random(it)) },
+                    onSceneYear = { year -> backStack.add(NavKeyDownload.SceneYear(year)) },
+                    onRandomYear = { year ->
+                        backStack.add(NavKeyDownload.Random(SearchType.SCENE, year))
+                    },
                     onHistory = { backStack.add(NavKeyDownload.History) },
                     onPublicModule = { backStack.add(NavKeyDownload.PublicModule(it)) },
                 )
@@ -115,6 +136,14 @@ fun NavDownloads(
                 results(ResultRequest.Artist(it.id, it.alias))
             }
 
+            entry<NavKeyDownload.ModlandArtist> {
+                results(ResultRequest.ModlandArtist(it.alias))
+            }
+
+            entry<NavKeyDownload.SceneYear> {
+                results(ResultRequest.SceneYear(it.year))
+            }
+
             entry<NavKeyDownload.Random> { key ->
                 DownloadModuleScreen(
                     modifier = modifier,
@@ -122,7 +151,9 @@ fun NavDownloads(
                     snackbarHostState = snackbarHostState,
                     moduleId = -1,
                     randomType = key.type,
+                    randomYear = key.year,
                     onBack = { backStack.removeLastOrNull() },
+                    onMoreArtist = moreByArtist,
                     onPlay = { module ->
                         scope.launch {
                             downloadsViewModel.findDownloaded(module)?.let {
@@ -141,7 +172,9 @@ fun NavDownloads(
                     snackbarHostState = snackbarHostState,
                     moduleId = key.module.id,
                     publicModule = key.module,
+                    randomYear = key.year,
                     onBack = { backStack.removeLastOrNull() },
+                    onMoreArtist = moreByArtist,
                     onPlay = { module ->
                         scope.launch {
                             downloadsViewModel.findDownloaded(module)?.let {
@@ -160,6 +193,7 @@ fun NavDownloads(
                     snackbarHostState = snackbarHostState,
                     moduleId = key.moduleId,
                     onBack = { backStack.removeLastOrNull() },
+                    onMoreArtist = moreByArtist,
                     onPlay = { module ->
                         scope.launch {
                             downloadsViewModel.findDownloaded(module)?.let {

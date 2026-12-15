@@ -3,6 +3,7 @@ java = "17"
 about-libs = "15.3.0" # https://mvnrepository.com/artifact/com.mikepenz.aboutlibraries.plugin.android/com.mikepenz.aboutlibraries.plugin.android.gradle.plugin
 activityCompose = "1.13.0" # https://mvnrepository.com/artifact/androidx.activity/activity-compose
 androidGradlePlugin = "9.5.2" # https://mvnrepository.com/artifact/com.android.application/com.android.application.gradle.plugin
+coil = "3.7.0" # https://coil-kt.github.io/coil/
 colorpickerCompose = "1.3.0" # https://mvnrepository.com/artifact/com.github.skydoves/colorpicker-compose
 composeBom = "2026.11.01" # https://mvnrepository.com/artifact/androidx.compose/compose-bom
 composeSettings = "3.4.0" # https://mvnrepository.com/artifact/com.github.alorma.compose-settings/ui-tiles-expressive/versions
@@ -32,6 +33,8 @@ timber = "5.0.1" # https://mvnrepository.com/artifact/com.jakewharton.timber/tim
 xmlutil = "1.0.2.1" # https://mvnrepository.com/artifact/io.github.pdvrieze.xmlutil/serialization
 
 [libraries]
+coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
+coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 colorpicker-compose = { module = "com.github.skydoves:colorpicker-compose", version.ref = "colorpickerCompose" }
 compose-activity = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 compose-animation-animation = { module = "androidx.compose.animation:animation" }

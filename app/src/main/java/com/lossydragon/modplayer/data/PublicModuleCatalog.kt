@@ -30,8 +30,16 @@ import kotlinx.serialization.json.Json
 class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
     private val index = File(cacheDir, "modland-allmods.zip")
     private val indexLock = Mutex()
+    private val sceneYearLock = Mutex()
+    private var cachedSceneYear: Int? = null
+    private var cachedSceneYearAt = 0L
+    private var cachedSceneModules: List<Module> = emptyList()
 
-    suspend fun searchModland(query: String, page: Int): Result<SearchListResult> = search {
+    suspend fun searchModland(
+        query: String,
+        page: Int,
+        artistOnly: Boolean = false
+    ): Result<SearchListResult> = search {
         indexLock.withLock {
             refreshIndex()
             ZipFile(index).use { zip ->
@@ -54,6 +62,9 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
                         val searchPath = catalogueSearchKey(path)
                         if (!terms.all { searchPath.contains(it) }) continue
                         val module = modlandModule(line) ?: continue
+                        if (artistOnly && catalogueSearchKey(module.artist) != catalogueSearchKey(query)) {
+                            continue
+                        }
                         if (total / PAGE_SIZE + 1 == page) matches.add(module)
                         total++
                     }
@@ -64,6 +75,12 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
     }
 
     suspend fun searchScene(query: String, page: Int): Result<SearchListResult> = search {
+        val matches = fetchSceneModules(query)
+        val offset = ((page - 1) * PAGE_SIZE).coerceAtLeast(0)
+        pageResult(matches.drop(offset).take(PAGE_SIZE), matches.size)
+    }
+
+    private suspend fun fetchSceneModules(query: String): List<Module> {
         val bytes = fetchBytes("https://files.scene.org/api/search/", MAX_JSON_BYTES) {
             parameter("q", query.take(90))
         }
@@ -71,11 +88,50 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
             bytes.decodeToString(),
         )
         check(response.success) { "Scene.org search unavailable" }
-        val matches = response.files.take(1500).mapNotNull {
+        return response.files.take(1500).mapNotNull {
             sceneModule(it.fullPath, it.size)
         }.distinctBy { it.url }
+    }
+
+    /** An event's archive year is not necessarily the exact composition date. */
+    suspend fun searchSceneYear(year: Int, page: Int): Result<SearchListResult> = search {
+        val matches = sceneYearModules(year)
         val offset = ((page - 1) * PAGE_SIZE).coerceAtLeast(0)
         pageResult(matches.drop(offset).take(PAGE_SIZE), matches.size)
+    }
+
+    suspend fun randomSceneYear(year: Int): Result<SearchListResult> = search {
+        val module = sceneYearModules(year).randomOrNull()
+        pageResult(listOfNotNull(module), if (module == null) 0 else 1)
+    }
+
+    private suspend fun sceneYearModules(year: Int): List<Module> = sceneYearLock.withLock {
+        require(year in 1987..2100)
+        val now = System.currentTimeMillis()
+        if (cachedSceneYear == year && now - cachedSceneYearAt in 0L until YEAR_CACHE_MS) {
+            return@withLock cachedSceneModules
+        }
+
+        // Use the documented keyword search; only accept exact /parties/YYYY/ entries.
+        // Cache one year's results so paging and repeated Random do not spam the archive.
+        val matches = mutableListOf<Module>()
+        var failure: Exception? = null
+        for (extension in listOf("xm", "it", "s3m", "mod", "mptm")) {
+            try {
+                matches += fetchSceneModules("$year .$extension").filter {
+                    it.date == year.toString()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = e
+            }
+        }
+        if (matches.isEmpty()) failure?.let { throw it }
+        cachedSceneModules = matches.distinctBy { it.url }
+        cachedSceneYear = year
+        cachedSceneYearAt = now
+        cachedSceneModules
     }
 
     suspend fun randomModland(): Result<SearchListResult> = search {
@@ -200,6 +256,7 @@ private const val MAX_TEXT_BYTES = 130L * 1024 * 1024
 private const val MAX_JSON_BYTES = 2 * 1024 * 1024
 private const val MAX_MODULE_BYTES = 20L * 1024 * 1024
 private const val WEEK_MS = 7L * 24 * 60 * 60 * 1000
+private const val YEAR_CACHE_MS = 15L * 60 * 1000
 
 private val trackerExtensions = setOf(
     "mod", "xm", "s3m", "it", "mptm", "669", "stm", "med", "mtm", "okt",
@@ -233,7 +290,16 @@ internal fun sceneModule(rawPath: String, size: Long): Module? {
         path.substringAfterLast('/'),
         "Scene.org",
         size,
+    )?.copy(
+        date = scenePartyYear(path)?.toString().orEmpty(),
+        infopage = URI("https", "files.scene.org", "/view/$path", null).toASCIIString(),
     )
+}
+
+internal fun scenePartyYear(path: String): Int? {
+    val parts = path.removePrefix("/").split('/')
+    if (parts.size < 4 || parts.first() != "parties") return null
+    return parts[1].toIntOrNull()?.takeIf { it in 1987..2100 && parts[1].length == 4 }
 }
 
 private fun publicModule(

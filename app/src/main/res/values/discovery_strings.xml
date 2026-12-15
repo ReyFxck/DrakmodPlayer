@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="discovery_more">More options</string>
+    <string name="discovery_catalogue">Catalogue</string>
+    <string name="discovery_archive_key_required">Mod Archive search and random need an authorised API key. The other catalogues work without one.</string>
+    <string name="discovery_by_year">Discover by year</string>
+    <string name="discovery_year_explanation">Scene.org · Tracks from events archived under this year.</string>
+    <string name="discovery_tracks">Tracks</string>
+    <string name="discovery_artist_unknown">Artist not listed</string>
+    <string name="discovery_more_artist">More by %s</string>
+    <string name="discovery_view_source">View original source</string>
+    <string name="discovery_event_year">Event %s</string>
+    <string name="discovery_license_unknown">The catalogue has not supplied a licence. Check the original source before reusing the music.</string>
+</resources>

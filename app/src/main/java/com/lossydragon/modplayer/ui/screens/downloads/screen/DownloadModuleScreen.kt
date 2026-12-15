@@ -43,7 +43,9 @@ internal fun DownloadModuleScreen(
     modifier: Modifier = Modifier,
     onPlay: (Module) -> Unit,
     publicModule: Module? = null,
-    randomType: SearchType? = null
+    randomType: SearchType? = null,
+    randomYear: Int? = null,
+    onMoreArtist: (Module) -> Unit = {}
 ) {
     val context = LocalContext.current
     val state by viewModel.moduleResultState.collectAsStateWithLifecycle()
@@ -57,11 +59,11 @@ internal fun DownloadModuleScreen(
     // Once per entry (the ViewModel is shared, so its result may be another entry's),
     // and again if the result was lost with the process.
     val detailKey = rememberSaveable { UUID.randomUUID().toString() }
-    LaunchedEffect(moduleId, publicModule, randomType) {
+    LaunchedEffect(moduleId, publicModule, randomType, randomYear) {
         if (viewModel.claimDetail(detailKey) || state.result == null) {
             when {
-                publicModule != null -> viewModel.showPublicModule(publicModule)
-                randomType != null -> viewModel.getRandomModule(randomType)
+                publicModule != null -> viewModel.showPublicModule(publicModule, randomYear)
+                randomType != null -> viewModel.getRandomModule(randomType, randomYear)
                 else -> viewModel.getModuleById(moduleId)
             }
         }
@@ -102,6 +104,7 @@ internal fun DownloadModuleScreen(
         onDownloadModule = viewModel::downloadModule,
         onRandomModule = viewModel::randomFromCurrentSource,
         allowRandom = publicModule?.downloadRoot != "TheModArchive",
+        onMoreArtist = onMoreArtist,
     )
 }
 
@@ -115,7 +118,8 @@ private fun DownloadModuleContent(
     onRandomModule: () -> Unit,
     modifier: Modifier = Modifier,
     onPlay: (Module) -> Unit,
-    allowRandom: Boolean = true
+    allowRandom: Boolean = true,
+    onMoreArtist: (Module) -> Unit = {}
 ) {
     val resource = LocalResources.current
     Scaffold(
@@ -305,6 +309,7 @@ private fun DownloadModuleContent(
                                 .padding(horizontal = 16.dp),
                             moduleResult = result,
                             isDownloaded = state.moduleExists,
+                            onMoreArtist = onMoreArtist,
                         )
                     }
                 }

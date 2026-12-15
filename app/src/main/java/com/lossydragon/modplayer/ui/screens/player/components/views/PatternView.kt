@@ -155,6 +155,23 @@ fun PatternView(
     }
     val channelWidth = if (fit) fitWidth else fullChannelWidth
 
+    // The compact view drops the INS/FX columns, not their visual identity.
+    // Carry the last explicit instrument within this pattern for notes using memory.
+    val compactInstruments = remember(pattern, fit) {
+        if (!fit) return@remember emptyArray<IntArray>()
+        val last = IntArray(pattern.numChannels)
+        Array(pattern.numRows) { row ->
+            IntArray(pattern.numChannels) { channel ->
+                val instrument = pattern.cells[row][channel].instrument
+                if (instrument > 0) last[channel] = instrument
+                last[channel].takeIf { it > 0 } ?: channel + 1
+            }
+        }
+    }
+    val compactPalette = remember(colors) {
+        listOf(colors.instrument, colors.effectType, colors.effectParam, colors.note)
+    }
+
     val channelWidthState = rememberUpdatedState(channelWidth)
     val rowNumWidthState = rememberUpdatedState(scaledRowNumWidth)
 
@@ -312,7 +329,17 @@ fun PatternView(
                         ) {
                             drawText(
                                 textLayoutResult = layout,
-                                color = if (cell.note <= 0) colors.empty else colors.note,
+                                color = if (cell.note <= 0) {
+                                    colors.empty
+                                } else {
+                                    val instrument = compactInstruments[r][ch]
+                                    val tint = compactPalette[(instrument - 1) % compactPalette.size]
+                                    if (r == row) {
+                                        lerp(tint, colors.currentRowNumber, 0.55f)
+                                    } else {
+                                        tint
+                                    }
+                                },
                                 topLeft = Offset(
                                     cellX + (channelWidth - layout.size.width) / 2f,
                                     rowY + (rowHeight - layout.size.height) / 2f,
@@ -351,7 +378,7 @@ private fun DrawScope.drawCell(
     val noteLayout = cached(measurer, cache, cell.noteStr, style)
     drawText(
         textLayoutResult = noteLayout,
-        color = if (cell.note == 0) colors.empty else colors.note,
+        color = if (cell.note <= 0) colors.empty else colors.note,
         topLeft = Offset(x, y)
     )
 
@@ -360,7 +387,7 @@ private fun DrawScope.drawCell(
     val insLayout = cached(measurer, cache, cell.instrumentStr, style)
     drawText(
         textLayoutResult = insLayout,
-        color = if (cell.instrument == 0) colors.empty else colors.instrument,
+        color = if (cell.instrument <= 0) colors.empty else colors.instrument,
         topLeft = Offset(insX, y)
     )
 

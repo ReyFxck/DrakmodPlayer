@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="discovery_more">Mais opções</string>
+    <string name="discovery_catalogue">Catálogo</string>
+    <string name="discovery_archive_key_required">A busca e o modo aleatório do Mod Archive precisam de uma chave autorizada. Os outros catálogos funcionam sem ela.</string>
+    <string name="discovery_by_year">Descobrir por ano</string>
+    <string name="discovery_year_explanation">Scene.org · Tracks dos eventos arquivados neste ano.</string>
+    <string name="discovery_tracks">Tracks</string>
+    <string name="discovery_artist_unknown">Artista não informado</string>
+    <string name="discovery_more_artist">Mais de %s</string>
+    <string name="discovery_view_source">Ver fonte original</string>
+    <string name="discovery_event_year">Evento %s</string>
+    <string name="discovery_license_unknown">O catálogo não informou uma licença. Consulte a fonte original antes de reutilizar a música.</string>
+</resources>

@@ -1,7 +1,6 @@
 package com.lossydragon.modplayer.ui.screens.downloads
 
 import androidx.compose.foundation.*
-import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.*
@@ -11,14 +10,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.*
-import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.*
-import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.*
-import androidx.compose.ui.text.style.*
 import androidx.compose.ui.tooling.preview.*
 import androidx.compose.ui.unit.*
 import com.lossydragon.modplayer.R
@@ -26,11 +22,7 @@ import com.lossydragon.modplayer.core.Constants
 import com.lossydragon.modplayer.data.publicModArchiveLink
 import com.lossydragon.modplayer.model.Module
 import com.lossydragon.modplayer.ui.components.BackButton
-import com.lossydragon.modplayer.ui.components.SurfaceMessageBox
 import com.lossydragon.modplayer.ui.theme.AppTheme
-import com.lossydragon.modplayer.util.annotatedLinkString
-import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val MIN_QUERY = 3
@@ -44,22 +36,25 @@ fun DownloadSearchScreen(
     onRandom: (SearchType) -> Unit,
     modifier: Modifier = Modifier,
     onHistory: () -> Unit,
-    onPublicModule: (Module) -> Unit = {}
+    onPublicModule: (Module) -> Unit = {},
+    onSceneYear: (Int) -> Unit = {},
+    onRandomYear: (Int) -> Unit = {}
 ) {
     val resource = LocalResources.current
-    val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
+    val currentYear = remember { java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) }
+    var year by rememberSaveable { mutableIntStateOf(currentYear) }
+    var showYears by remember { mutableStateOf(false) }
     var showPublicLink by rememberSaveable { mutableStateOf(false) }
-
+    var showExtras by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var selectedType by rememberSaveable { mutableStateOf<SearchType?>(null) }
     val type = selectedType ?: if (hasApiKey) SearchType.TITLE else SearchType.MODLAND
-    val canSearch = hasApiKey || type == SearchType.MODLAND || type == SearchType.SCENE
+    val isArchive = type == SearchType.TITLE || type == SearchType.ARTIST
+    val canSearch = !isArchive || hasApiKey
     val minQuery = if (type == SearchType.ARTIST) 1 else MIN_QUERY
-    var hasInteracted by rememberSaveable { mutableStateOf(false) }
-    var hasAutoFocused by rememberSaveable { mutableStateOf(false) }
 
     if (showPublicLink) {
         PublicModuleLinkDialog(
@@ -78,232 +73,217 @@ fun DownloadSearchScreen(
             else -> null
         }
         if (error == null) {
-            onSearch(query.trim(), type)
             focusManager.clearFocus()
+            onSearch(query.trim(), type)
         } else {
             scope.launch { snackbarHostState.showSnackbar(resource.getString(error)) }
         }
-    }
-
-    // Open the keyboard on the first visit only, not every time the user comes back.
-    LaunchedEffect(Unit) {
-        if (hasAutoFocused) return@LaunchedEffect
-        hasAutoFocused = true
-        delay(500L.milliseconds)
-        if (canSearch) focusRequester.requestFocus()
     }
 
     Scaffold(
         modifier = modifier,
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text(text = stringResource(R.string.title_download)) },
-                navigationIcon = { BackButton(onBack = onBack) }
-            )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = submit,
-                text = { Text(text = stringResource(R.string.search)) },
-                icon = {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = stringResource(R.string.desc_search_button)
-                    )
-                }
-            )
-        },
-        bottomBar = {
-            Surface(
-                modifier = Modifier.imePadding(),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                content = {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 12.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        content = {
-                            Text(
-                                text = annotatedLinkString(
-                                    text = when (type) {
-                                        SearchType.MODLAND ->
-                                            stringResource(R.string.search_source_modland)
-
-                                        SearchType.SCENE ->
-                                            stringResource(R.string.search_source_scene)
-
-                                        else -> stringResource(R.string.search_api_credits)
-                                    },
-                                    url = when (type) {
-                                        SearchType.MODLAND -> "https://modland.com"
-                                        SearchType.SCENE -> "https://files.scene.org"
-                                        else -> Constants.TMA_BASE_URL
-                                    },
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
+                title = { Text(stringResource(R.string.title_download)) },
+                navigationIcon = { BackButton(onBack = onBack) },
+                actions = {
+                    IconButton(onClick = onHistory) {
+                        Icon(Icons.Default.History, stringResource(R.string.history))
+                    }
+                    Box {
+                        IconButton(onClick = { showExtras = true }) {
+                            Icon(Icons.Default.MoreVert, stringResource(R.string.discovery_more))
+                        }
+                        DropdownMenu(
+                            expanded = showExtras,
+                            onDismissRequest = { showExtras = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.search_open_public_archive)) },
+                                onClick = {
+                                    showExtras = false
+                                    uriHandler.openUri(Constants.TMA_BASE_URL)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.search_paste_archive_link)) },
+                                onClick = {
+                                    showExtras = false
+                                    showPublicLink = true
+                                },
                             )
                         }
-                    )
-                }
+                    }
+                },
             )
-        }
+        },
     ) { padding ->
         Column(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Top,
-            content = {
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 600.dp)
-                        .padding(top = 8.dp, bottom = 16.dp),
-                    content = {
-                        if (!hasApiKey) {
-                            SurfaceMessageBox(
-                                icon = Icons.Default.Key,
-                                title = stringResource(R.string.search_no_api_title),
-                                message = stringResource(R.string.search_no_api_message),
+        ) {
+            Column(
+                modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.discovery_catalogue),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    FilterChip(
+                        selected = type == SearchType.MODLAND,
+                        onClick = { selectedType = SearchType.MODLAND },
+                        label = { Text(stringResource(R.string.search_source_modland)) },
+                    )
+                    FilterChip(
+                        selected = type == SearchType.SCENE,
+                        onClick = { selectedType = SearchType.SCENE },
+                        label = { Text(stringResource(R.string.search_source_scene)) },
+                    )
+                    FilterChip(
+                        selected = isArchive,
+                        onClick = { selectedType = SearchType.TITLE },
+                        label = { Text(stringResource(R.string.search_source_modarchive)) },
+                    )
+                }
+                if (isArchive && !hasApiKey) {
+                    Text(
+                        text = stringResource(R.string.discovery_archive_key_required),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { uriHandler.openUri(Constants.TMA_BASE_URL) },
+                    ) {
+                        Text(stringResource(R.string.search_open_public_archive))
+                    }
+                } else {
+                    if (isArchive) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = type == SearchType.TITLE,
+                                onClick = { selectedType = SearchType.TITLE },
+                                label = { Text(stringResource(R.string.search_selection_title)) },
                             )
-                            OutlinedButton(
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    focusManager.clearFocus()
-                                    uriHandler.openUri(Constants.TMA_BASE_URL)
-                                },
-                            ) {
-                                Text(stringResource(R.string.search_open_public_archive))
-                            }
-                            OutlinedButton(
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    focusManager.clearFocus()
-                                    showPublicLink = true
-                                },
-                            ) {
-                                Text(stringResource(R.string.search_paste_archive_link))
-                            }
+                            FilterChip(
+                                selected = type == SearchType.ARTIST,
+                                onClick = { selectedType = SearchType.ARTIST },
+                                label = { Text(stringResource(R.string.search_selection_artist)) },
+                            )
                         }
-
-                        SearchField(
-                            modifier = Modifier.focusRequester(focusRequester),
-                            query = query,
-                            enabled = canSearch,
-                            isError = hasInteracted && query.trim().length < minQuery,
-                            onQueryChange = {
-                                query = it
-                                hasInteracted = true
-                            },
-                            onSubmit = submit,
+                    }
+                    SearchField(
+                        query = query,
+                        enabled = true,
+                        isError = false,
+                        onQueryChange = { query = it },
+                        onSubmit = submit,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        DiscoverButton(
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Default.Search,
+                            label = stringResource(R.string.search),
+                            enabled = query.trim().length >= minQuery,
+                            onClick = submit,
                         )
-
-                        SectionLabel(text = stringResource(R.string.search_by))
-                        OutlinedButton(
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = { selectedType = SearchType.TITLE },
-                            colors = if (type == SearchType.TITLE || type == SearchType.ARTIST) {
-                                ButtonDefaults.outlinedButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                )
-                            } else {
-                                ButtonDefaults.outlinedButtonColors()
+                        DiscoverButton(
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Default.Shuffle,
+                            label = stringResource(R.string.random),
+                            enabled = true,
+                            onClick = {
+                                focusManager.clearFocus()
+                                onRandom(type)
                             },
-                        ) {
-                            Text(stringResource(R.string.search_source_modarchive))
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(
-                                ButtonGroupDefaults.ConnectedSpaceBetween
-                            ),
-                            content = {
-                                SearchTypeButton(
-                                    modifier = Modifier.weight(1f),
-                                    label = stringResource(R.string.search_selection_title),
-                                    checked = type == SearchType.TITLE,
-                                    enabled = true,
-                                    shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-                                    onClick = { selectedType = SearchType.TITLE },
-                                )
-                                SearchTypeButton(
-                                    modifier = Modifier.weight(1f),
-                                    label = stringResource(R.string.search_selection_artist),
-                                    checked = type == SearchType.ARTIST,
-                                    enabled = true,
-                                    shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-                                    onClick = { selectedType = SearchType.ARTIST },
-                                )
-                            }
-                        )
-
-                        SectionLabel(text = stringResource(R.string.search_other_sources))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(
-                                ButtonGroupDefaults.ConnectedSpaceBetween
-                            ),
-                        ) {
-                            SearchTypeButton(
-                                modifier = Modifier.weight(1f),
-                                label = stringResource(R.string.search_source_modland),
-                                checked = type == SearchType.MODLAND,
-                                enabled = true,
-                                shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-                                onClick = { selectedType = SearchType.MODLAND },
-                            )
-                            SearchTypeButton(
-                                modifier = Modifier.weight(1f),
-                                label = stringResource(R.string.search_source_scene),
-                                checked = type == SearchType.SCENE,
-                                enabled = true,
-                                shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-                                onClick = { selectedType = SearchType.SCENE },
-                            )
-                        }
-
-                        SectionLabel(text = stringResource(R.string.search_discover))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            content = {
-                                DiscoverButton(
-                                    modifier = Modifier.weight(1f),
-                                    icon = Icons.Default.Shuffle,
-                                    label = stringResource(R.string.random),
-                                    enabled = true,
-                                    onClick = {
-                                        if (canSearch) {
-                                            onRandom(type)
-                                        } else {
-                                            scope.launch {
-                                                snackbarHostState.showSnackbar(
-                                                    resource.getString(R.string.snack_no_api)
-                                                )
-                                            }
-                                        }
-                                    },
-                                )
-                                DiscoverButton(
-                                    modifier = Modifier.weight(1f),
-                                    icon = Icons.Default.History,
-                                    label = stringResource(R.string.history),
-                                    enabled = true,
-                                    onClick = onHistory,
-                                )
-                            }
                         )
                     }
-                )
+                }
+
+                HorizontalDivider()
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = MaterialTheme.shapes.extraLarge,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.discovery_by_year),
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                        Text(
+                            text = stringResource(R.string.discovery_year_explanation),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Box {
+                            OutlinedButton(onClick = { showYears = true }) {
+                                Text(year.toString())
+                                Spacer(Modifier.width(8.dp))
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                            }
+                            DropdownMenu(
+                                expanded = showYears,
+                                onDismissRequest = { showYears = false },
+                                modifier = Modifier.heightIn(max = 340.dp),
+                            ) {
+                                for (option in currentYear downTo 1987) {
+                                    DropdownMenuItem(
+                                        text = { Text(option.toString()) },
+                                        onClick = {
+                                            year = option
+                                            showYears = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            DiscoverButton(
+                                modifier = Modifier.weight(1f),
+                                icon = Icons.Default.LibraryMusic,
+                                label = stringResource(R.string.discovery_tracks),
+                                enabled = true,
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onSceneYear(year)
+                                },
+                            )
+                            DiscoverButton(
+                                modifier = Modifier.weight(1f),
+                                icon = Icons.Default.Shuffle,
+                                label = stringResource(R.string.random),
+                                enabled = true,
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onRandomYear(year)
+                                },
+                            )
+                        }
+                    }
+                }
             }
-        )
+        }
     }
 }
 
@@ -398,43 +378,6 @@ private fun SearchField(
         },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
-    )
-}
-
-@Composable
-private fun SectionLabel(text: String) {
-    Text(
-        modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp),
-        text = text,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-    )
-}
-
-@Composable
-private fun SearchTypeButton(
-    label: String,
-    checked: Boolean,
-    enabled: Boolean,
-    shapes: ToggleButtonShapes,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    ToggleButton(
-        modifier = modifier.semantics { role = Role.RadioButton },
-        checked = checked,
-        onCheckedChange = { onClick() },
-        enabled = enabled,
-        buttonSize = ToggleButtonSize.Medium,
-        shapes = ToggleButtonShapes(shapes.shape, shapes.shape, shapes.shape),
-        content = {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     )
 }
 
