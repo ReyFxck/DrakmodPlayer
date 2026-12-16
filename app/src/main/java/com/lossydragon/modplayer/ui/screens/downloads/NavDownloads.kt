@@ -57,7 +57,8 @@ private sealed interface NavKeyDownload : NavKey {
 
     @Serializable data class SceneYear(
         val year: Int,
-        val filter: CatalogueFilter
+        val filter: CatalogueFilter,
+        val source: SearchType = SearchType.SCENE
     ) : NavKeyDownload
 
     @Serializable data class ModlandArtist(val alias: String) : NavKeyDownload
@@ -157,11 +158,11 @@ fun NavDownloads(
                         backStack.add(NavKeyDownload.SearchResult(query, type))
                     },
                     onRandom = { backStack.add(NavKeyDownload.Random(it)) },
-                    onSceneYear = { year, filter ->
-                        backStack.add(NavKeyDownload.SceneYear(year, filter))
+                    onCatalogueYear = { source, year, filter ->
+                        backStack.add(NavKeyDownload.SceneYear(year, filter, source))
                     },
-                    onRandomYear = { year, filter ->
-                        backStack.add(NavKeyDownload.Random(SearchType.SCENE, year, filter))
+                    onRandomYear = { source, year, filter ->
+                        backStack.add(NavKeyDownload.Random(source, year, filter))
                     },
                     onFavorites = { backStack.add(NavKeyDownload.Favorites) },
                     onFavoriteArtists = { backStack.add(NavKeyDownload.FavoriteArtists) },
@@ -222,7 +223,7 @@ fun NavDownloads(
             }
 
             entry<NavKeyDownload.SceneYear> {
-                results(ResultRequest.SceneYear(it.year, it.filter))
+                results(ResultRequest.SceneYear(it.year, it.filter, it.source))
             }
 
             entry<NavKeyDownload.Favorites> {

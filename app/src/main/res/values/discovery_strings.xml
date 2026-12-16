@@ -5,6 +5,7 @@
     <string name="discovery_archive_key_required">Mod Archive search and random need an authorised API key. The other catalogues work without one.</string>
     <string name="discovery_by_year">Discover by year</string>
     <string name="discovery_year_explanation">Scene.org · Tracks from events archived under this year.</string>
+    <string name="discovery_demozoo_year_explanation">Demozoo · Release year; only standalone tracker links. File sizes are not provided.</string>
     <string name="discovery_tracks">Tracks</string>
     <string name="discovery_artist_unknown">Artist not listed</string>
     <string name="discovery_more_artist">More by %s</string>
@@ -33,7 +34,8 @@
     <string name="discovery_stations">Smart radio stations</string>
     <string name="discovery_top">Most played</string>
     <string name="discovery_recent">Recently played</string>
-    <string name="discovery_similar_samples">Shared sample names</string>
+    <string name="discovery_similar_samples">Shared samples (local)</string>
+    <string name="discovery_similar_samples_help">Audio matches use previously played MOD/XM modules. Other matches use sample names.</string>
     <string name="discovery_spectrum">Live spectrum</string>
     <string name="discovery_spectrum_range">Low frequencies → high frequencies · post-EQ audio</string>
     <string name="discovery_play_count">%d plays</string>

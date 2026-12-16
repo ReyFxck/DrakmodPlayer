@@ -581,3 +581,22 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
   visible in both modes. Full-size columns also reserve space for both effects.
 - Fixed generic discovery preference decoding so the new feature batch can
   compile. CI and actual device legibility must still be verified.
+
+### Local sample fingerprints and additional replay formats
+
+- Sample discovery compares exact canonical decoded PCM fingerprints from already
+  played uncompressed mono MOD and XM files, including XM delta decoding and
+  cross-format 8/16-bit equivalence. No samples or audio are uploaded.
+- Actual PCM matches rank before shared sample names. Unplayed favorites and
+  unsupported formats can still match by catalogue names. This is not a global
+  acoustic/AI similarity search.
+- Bounded reads (20 MiB), up to 64 hashes per track, processing outside the audio
+  thread, and persistent local history. Truncated files and silent samples are
+  not indexed. AHX/HVL extensions are admitted by online catalogues and still
+  validated by the native renderer.
+
+- Year discovery can select Scene.org (archive event year) or Demozoo (release
+  year), including list, random and continuous radio. Demozoo format filtering
+  uses known file extensions; size filtering is hidden because sizes are unknown.
+  A maximum-size filter elsewhere excludes unknown file sizes rather than
+  treating them as zero bytes.

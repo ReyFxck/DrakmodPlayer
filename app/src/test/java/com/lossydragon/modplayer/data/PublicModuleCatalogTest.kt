@@ -8,6 +8,12 @@ import org.junit.jupiter.api.Test
 class PublicModuleCatalogTest {
 
     @Test
+    fun hivelyAndAhxModulesAreEligibleForOnlinePlayback() {
+        assertEquals("HVL", sceneModule("/parties/2026/event/song.hvl", 1234)?.format)
+        assertEquals("AHX", modlandModule("1234\tAHX/Artist/ahx.song")?.format)
+    }
+
+    @Test
     fun modlandEntriesKeepOriginalNameAndEncodePath() {
         val module = modlandModule("1234\tFasttracker 2/Artist/My # Song.xm")!!
         assertEquals("My # Song.xm", module.downloadFilename)

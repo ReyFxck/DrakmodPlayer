@@ -26,7 +26,9 @@ internal fun Module.discoveryArtist(): DiscoveryArtist? {
 data class DiscoveryPlay(
     val module: Module,
     val starts: Int = 1,
-    val lastPlayedAt: Long = 0L
+    val lastPlayedAt: Long = 0L,
+    val sampleHashes: List<String> = emptyList(),
+    val sampleScanDone: Boolean = false
 )
 
 internal fun Module.discoveryMetadata() = copy(
@@ -42,13 +44,34 @@ internal fun Module.sampleNames(): Set<String> = instruments
     .filter { it.any(Char::isLetter) }
     .toSet()
 
-internal fun similarSampleNames(seed: Module, candidates: List<Module>): List<Module> {
-    val names = seed.sampleNames()
-    if (names.isEmpty()) return emptyList()
-    return candidates.distinctBy { it.discoveryKey }
+internal fun Module.canIndexSamples(): Boolean =
+    format.equals("MOD", true) || format.equals("XM", true) ||
+        downloadFilename.substringAfterLast('.').lowercase() in setOf("mod", "xm")
+
+/** Exact PCM matches rank first; unindexed favorites can still match by sample name. */
+internal fun relatedSamples(
+    seed: Module,
+    records: List<DiscoveryPlay>,
+    favorites: List<Module>
+): List<Module> {
+    val hashesByModule = records.associate { it.module.discoveryKey to it.sampleHashes.toSet() }
+    val hashes = hashesByModule[seed.discoveryKey].orEmpty()
+    val seedNames = seed.sampleNames() + records.firstOrNull {
+        it.module.discoveryKey == seed.discoveryKey
+    }?.module?.sampleNames().orEmpty()
+    return (records.map { it.module } + favorites)
+        .distinctBy { it.discoveryKey }
         .filterNot { it.discoveryKey == seed.discoveryKey }
-        .map { it to it.sampleNames().intersect(names).size }
-        .filter { it.second > 0 }
-        .sortedByDescending { it.second }
+        .map { module ->
+            val shared = hashes.intersect(hashesByModule[module.discoveryKey].orEmpty()).size
+            val names = seedNames.intersect(module.sampleNames()).size
+            Triple(module, shared, names)
+        }
+        .filter { it.second > 0 || it.third > 0 }
+        .sortedWith(
+            compareByDescending<Triple<Module, Int, Int>> {
+                it.second
+            }.thenByDescending { it.third }
+        )
         .map { it.first }
 }

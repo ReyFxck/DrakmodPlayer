@@ -349,7 +349,7 @@ internal val trackerExtensions = setOf(
     "mdl", "mt2", "nst", "psm", "ptm", "stx", "ult", "wow", "umx", "gdm",
     "667", "c67", "dsym", "fmt", "fst", "ice", "j2b", "mms", "mus", "plm",
     "pt36", "sfx", "sfx2", "st26", "stk", "stp", "symmod", "gtk", "gt2",
-    "xmf", "mo3", "oxm", "xpk", "ppm", "mmcmp",
+    "xmf", "mo3", "oxm", "xpk", "ppm", "mmcmp", "ahx", "hvl",
 )
 
 private fun safePath(path: String): Boolean = path.length in 1..1000 &&

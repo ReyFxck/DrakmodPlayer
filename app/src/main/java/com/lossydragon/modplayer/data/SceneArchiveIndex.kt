@@ -12,7 +12,7 @@ data class CatalogueFilter(
 ) {
     fun accepts(module: Module): Boolean =
         (format.isBlank() || module.format.equals(format, ignoreCase = true)) &&
-            (maxKiB <= 0 || module.bytes.toLong() <= maxKiB.toLong() * 1024L)
+            (maxKiB <= 0 || module.bytes > 0 && module.bytes.toLong() <= maxKiB.toLong() * 1024L)
 }
 
 private const val MAX_INDEX_CHARS = 64L * 1024 * 1024

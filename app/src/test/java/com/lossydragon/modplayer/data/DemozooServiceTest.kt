@@ -18,6 +18,40 @@ class DemozooServiceTest {
     }
 
     @Test
+    fun yearAndFormatFiltersDoNotTreatUnknownSizesAsZero() {
+        val page = DemozooPage(
+            count = 3,
+            results = listOf(
+                DemozooProduction(
+                    title = "This year",
+                    releaseDate = "2026-12-01",
+                    links = listOf(DemozooLink("https://files.scene.org/get/music/song.xm")),
+                ),
+                DemozooProduction(
+                    title = "Next year",
+                    releaseDate = "2027-01-01",
+                    links = listOf(DemozooLink("https://files.scene.org/get/music/next.xm")),
+                ),
+                DemozooProduction(
+                    title = "Other format",
+                    releaseDate = "2026-05-01",
+                    links = listOf(DemozooLink("https://files.scene.org/get/music/other.it")),
+                ),
+            ),
+        )
+        assertEquals(
+            listOf("This year"),
+            page.toResult(2026, CatalogueFilter(format = "XM")).module.map { it.songtitle },
+        )
+        assertEquals(
+            emptyList<String>(),
+            page.toResult(2026, CatalogueFilter(maxKiB = 256)).module.map {
+                it.songtitle
+            }
+        )
+    }
+
+    @Test
     fun metadataPreservesSourcesAndAuthorIds() {
         val sample = """
             {"count":1,"results":[{"id":5,"title":"Song","release_date":"2026-01-02",

@@ -130,7 +130,7 @@ val appModule = module {
         }
     }
     single { DemozooService(get(named("demozooHttp")), get()) }
-    single { DiscoveryListeningHistory(get(), get()) }
+    single { DiscoveryListeningHistory(get(), get(), androidContext()) }
     single { DiscoveryRadio(get(), get(), get()) }
 
     // Media Player

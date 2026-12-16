@@ -34,25 +34,32 @@ class DemozooService(private val client: HttpClient, private val prefs: AppPrefe
     suspend fun search(
         query: String,
         page: Int,
-        author: Int? = null
+        author: Int? = null,
+        filter: CatalogueFilter = CatalogueFilter()
     ): Result<SearchListResult> = request {
         val year = query.toIntOrNull()?.takeIf { it in 1987..2100 }
         val response = fetch(page, year, query.takeIf { year == null }, author)
-        response.toResult()
+        response.toResult(year, filter)
     }
 
-    suspend fun randomCandidates(): Result<List<Module>> = request {
-        val first = fetch(1)
+    suspend fun randomCandidates(
+        year: Int? = null,
+        filter: CatalogueFilter = CatalogueFilter()
+    ): Result<List<Module>> = request {
+        val first = fetch(1, year)
         val pageCount = ((first.count + 99) / 100).coerceAtLeast(1)
         val pages = (listOf(1) + List(3) { Random.nextInt(1, pageCount + 1) }).distinct()
-        val candidates = first.results.flatMap(DemozooProduction::toModules).toMutableList()
+        val candidates = first.toResult(year, filter).module.toMutableList()
         for (page in pages.drop(1)) {
-            candidates.addAll(fetch(page).results.flatMap(DemozooProduction::toModules))
+            candidates.addAll(fetch(page, year).toResult(year, filter).module)
         }
         candidates.distinctBy { it.url }.shuffled()
     }
 
-    suspend fun random(): Result<SearchListResult> = randomCandidates().map {
+    suspend fun random(
+        year: Int? = null,
+        filter: CatalogueFilter = CatalogueFilter()
+    ): Result<SearchListResult> = randomCandidates(year, filter).map {
         val module = it.randomOrNull()
         SearchListResult(module = listOfNotNull(module), results = if (module == null) 0 else 1)
     }
@@ -119,10 +126,13 @@ internal data class DemozooPage(
     val next: String? = null,
     val results: List<DemozooProduction> = emptyList()
 ) {
-    fun toResult() = SearchListResult(
+    fun toResult(year: Int? = null, filter: CatalogueFilter = CatalogueFilter()) = SearchListResult(
         results = count,
         totalpages = ((count + 99) / 100).coerceAtLeast(1),
-        module = results.flatMap(DemozooProduction::toModules).distinctBy { it.url },
+        module = results.flatMap(DemozooProduction::toModules)
+            .filter { year == null || it.date.take(4).toIntOrNull() == year }
+            .filter(filter::accepts)
+            .distinctBy { it.url },
     )
 }
 

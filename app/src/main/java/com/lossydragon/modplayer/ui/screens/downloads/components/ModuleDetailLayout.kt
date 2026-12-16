@@ -30,6 +30,7 @@ import com.lossydragon.modplayer.model.Module
 import com.lossydragon.modplayer.model.ModuleResult
 import com.lossydragon.modplayer.model.Sponsor
 import com.lossydragon.modplayer.model.SponsorDetails
+import com.lossydragon.modplayer.model.canIndexSamples
 import com.lossydragon.modplayer.model.discoveryArtist
 import com.lossydragon.modplayer.model.sampleNames
 import com.lossydragon.modplayer.ui.theme.AppTheme
@@ -89,11 +90,16 @@ internal fun ModuleDetailLayout(
                 Text(stringResource(label))
             }
         }
-        if (module.sampleNames().isNotEmpty()) {
+        if (module.canIndexSamples() || module.sampleNames().isNotEmpty()) {
             OutlinedButton(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { onSimilar(module) },
             ) { Text(stringResource(R.string.discovery_similar_samples)) }
+            Text(
+                stringResource(R.string.discovery_similar_samples_help),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         ModuleStats(module = module)

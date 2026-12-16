@@ -38,8 +38,8 @@ fun DownloadSearchScreen(
     modifier: Modifier = Modifier,
     onHistory: () -> Unit,
     onPublicModule: (Module) -> Unit = {},
-    onSceneYear: (Int, CatalogueFilter) -> Unit = { _, _ -> },
-    onRandomYear: (Int, CatalogueFilter) -> Unit = { _, _ -> },
+    onCatalogueYear: (SearchType, Int, CatalogueFilter) -> Unit = { _, _, _ -> },
+    onRandomYear: (SearchType, Int, CatalogueFilter) -> Unit = { _, _, _ -> },
     onFavorites: () -> Unit = {},
     radioActive: Boolean = false,
     onStartRadio: (DiscoveryStation, Int?, CatalogueFilter) -> Unit = { _, _, _ -> },
@@ -58,7 +58,14 @@ fun DownloadSearchScreen(
     var showYears by remember { mutableStateOf(false) }
     var format by rememberSaveable { mutableStateOf("") }
     var maxKiB by rememberSaveable { mutableIntStateOf(0) }
-    val filter = CatalogueFilter(format, maxKiB)
+    var selectedYearSource by rememberSaveable { mutableStateOf(SearchType.SCENE) }
+    val yearSource = if (hasDemozooKey) selectedYearSource else SearchType.SCENE
+    val yearStation = if (yearSource == SearchType.DEMOZOO) {
+        DiscoveryStation.DEMOZOO
+    } else {
+        DiscoveryStation.SCENE
+    }
+    val filter = CatalogueFilter(format, if (yearSource == SearchType.DEMOZOO) 0 else maxKiB)
     var showPublicLink by rememberSaveable { mutableStateOf(false) }
     var showExtras by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -325,10 +332,30 @@ fun DownloadSearchScreen(
                             style = MaterialTheme.typography.titleLarge,
                         )
                         Text(
-                            text = stringResource(R.string.discovery_year_explanation),
+                            text = stringResource(
+                                if (yearSource == SearchType.DEMOZOO) {
+                                    R.string.discovery_demozoo_year_explanation
+                                } else {
+                                    R.string.discovery_year_explanation
+                                },
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (hasDemozooKey) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = yearSource == SearchType.SCENE,
+                                    onClick = { selectedYearSource = SearchType.SCENE },
+                                    label = { Text("Scene.org") },
+                                )
+                                FilterChip(
+                                    selected = yearSource == SearchType.DEMOZOO,
+                                    onClick = { selectedYearSource = SearchType.DEMOZOO },
+                                    label = { Text("Demozoo") },
+                                )
+                            }
+                        }
                         Box {
                             OutlinedButton(onClick = { showYears = true }) {
                                 Text(year.toString())
@@ -356,7 +383,16 @@ fun DownloadSearchScreen(
                             style = MaterialTheme.typography.labelLarge,
                         )
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (option in listOf("", "MOD", "XM", "S3M", "IT", "MPTM")) {
+                            for (option in listOf(
+                                "",
+                                "MOD",
+                                "XM",
+                                "S3M",
+                                "IT",
+                                "MPTM",
+                                "AHX",
+                                "HVL"
+                            )) {
                                 FilterChip(
                                     selected = format == option,
                                     onClick = { format = option },
@@ -370,26 +406,28 @@ fun DownloadSearchScreen(
                                 )
                             }
                         }
-                        Text(
-                            stringResource(R.string.discovery_size_filter),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (option in listOf(0, 256, 1024, 5120)) {
-                                FilterChip(
-                                    selected = maxKiB == option,
-                                    onClick = { maxKiB = option },
-                                    label = {
-                                        Text(
-                                            when (option) {
-                                                0 -> stringResource(R.string.discovery_any)
-                                                256 -> "256 KB"
-                                                1024 -> "1 MB"
-                                                else -> "5 MB"
-                                            },
-                                        )
-                                    },
-                                )
+                        if (yearSource == SearchType.SCENE) {
+                            Text(
+                                stringResource(R.string.discovery_size_filter),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for (option in listOf(0, 256, 1024, 5120)) {
+                                    FilterChip(
+                                        selected = maxKiB == option,
+                                        onClick = { maxKiB = option },
+                                        label = {
+                                            Text(
+                                                when (option) {
+                                                    0 -> stringResource(R.string.discovery_any)
+                                                    256 -> "256 KB"
+                                                    1024 -> "1 MB"
+                                                    else -> "5 MB"
+                                                },
+                                            )
+                                        },
+                                    )
+                                }
                             }
                         }
                         Row(
@@ -403,7 +441,7 @@ fun DownloadSearchScreen(
                                 enabled = true,
                                 onClick = {
                                     focusManager.clearFocus()
-                                    onSceneYear(year, filter)
+                                    onCatalogueYear(yearSource, year, filter)
                                 },
                             )
                             DiscoverButton(
@@ -413,7 +451,7 @@ fun DownloadSearchScreen(
                                 enabled = true,
                                 onClick = {
                                     focusManager.clearFocus()
-                                    onRandomYear(year, filter)
+                                    onRandomYear(yearSource, year, filter)
                                 },
                             )
                         }
@@ -431,7 +469,7 @@ fun DownloadSearchScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     focusManager.clearFocus()
-                                    onStartRadio(DiscoveryStation.SCENE, year, filter)
+                                    onStartRadio(yearStation, year, filter)
                                 },
                             ) {
                                 Icon(Icons.Default.Radio, contentDescription = null)
@@ -442,7 +480,7 @@ fun DownloadSearchScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     focusManager.clearFocus()
-                                    onStartRadio(DiscoveryStation.SCENE, null, filter)
+                                    onStartRadio(yearStation, null, filter)
                                 },
                             ) {
                                 Text(stringResource(R.string.discovery_radio_all))

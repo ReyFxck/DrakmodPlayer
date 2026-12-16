@@ -5,6 +5,7 @@
     <string name="discovery_archive_key_required">A busca e o modo aleatório do Mod Archive precisam de uma chave autorizada. Os outros catálogos funcionam sem ela.</string>
     <string name="discovery_by_year">Descobrir por ano</string>
     <string name="discovery_year_explanation">Scene.org · Tracks dos eventos arquivados neste ano.</string>
+    <string name="discovery_demozoo_year_explanation">Demozoo · Ano de lançamento; apenas links diretos de trackers. Tamanhos não informados.</string>
     <string name="discovery_tracks">Tracks</string>
     <string name="discovery_artist_unknown">Artista não informado</string>
     <string name="discovery_more_artist">Mais de %s</string>
@@ -33,7 +34,8 @@
     <string name="discovery_stations">Rádios inteligentes</string>
     <string name="discovery_top">Mais ouvidas</string>
     <string name="discovery_recent">Ouvidas recentemente</string>
-    <string name="discovery_similar_samples">Nomes de samples em comum</string>
+    <string name="discovery_similar_samples">Samples em comum (locais)</string>
+    <string name="discovery_similar_samples_help">A comparação de áudio usa módulos MOD/XM já ouvidos. Outras correspondências usam os nomes dos samples.</string>
     <string name="discovery_spectrum">Espectro em tempo real</string>
     <string name="discovery_spectrum_range">Graves → agudos · áudio após equalização</string>
     <string name="discovery_play_count">%d reproduções</string>

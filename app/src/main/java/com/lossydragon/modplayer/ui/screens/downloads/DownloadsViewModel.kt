@@ -33,7 +33,7 @@ import com.lossydragon.modplayer.model.ModuleResult
 import com.lossydragon.modplayer.model.ResultItem
 import com.lossydragon.modplayer.model.SearchListResult
 import com.lossydragon.modplayer.model.TypeResult
-import com.lossydragon.modplayer.model.similarSampleNames
+import com.lossydragon.modplayer.model.relatedSamples
 import com.lossydragon.modplayer.player.DiscoveryListeningHistory
 import com.lossydragon.modplayer.player.DiscoveryRadio
 import com.lossydragon.modplayer.player.ModPlayer
@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -84,7 +85,11 @@ sealed interface ResultRequest {
     data class ModlandArtist(val alias: String) : ResultRequest
     data class DemozooArtist(val id: Int, val alias: String) : ResultRequest
     data class Smart(val type: SmartList, val seed: Module? = null) : ResultRequest
-    data class SceneYear(val year: Int, val filter: CatalogueFilter) : ResultRequest
+    data class SceneYear(
+        val year: Int,
+        val filter: CatalogueFilter,
+        val source: SearchType = SearchType.SCENE
+    ) : ResultRequest
     data object Favorites : ResultRequest
 }
 
@@ -202,7 +207,7 @@ class DownloadsViewModel(
                     }
                 }.filter(filter::accepts)
 
-                DiscoveryStation.DEMOZOO -> demozoo.randomCandidates().getOrThrow()
+                DiscoveryStation.DEMOZOO -> demozoo.randomCandidates(year, filter).getOrThrow()
                 DiscoveryStation.FAVORITES -> favorites.value.filter(filter::accepts)
                 DiscoveryStation.TOP -> topPlayed(plays.value).take(50).filter(filter::accepts)
                 DiscoveryStation.RECENT -> plays.value.map { it.module }.filter(filter::accepts)
@@ -259,14 +264,18 @@ class DownloadsViewModel(
                         SmartList.TOP -> topPlayed(records)
                         SmartList.RECENT -> records.map { it.module }
                         SmartList.SAMPLE_NAMES -> request.seed?.let {
-                            similarSampleNames(it, records.map { record -> record.module } + saved)
+                            relatedSamples(it, records, saved)
                         }.orEmpty()
                     }
                     PagingData.from<ResultItem>(modules)
-                }
+                }.flowOn(Dispatchers.Default)
 
                 is ResultRequest.SceneYear -> pager(SearchListResult::module) {
-                    publicCatalog.searchSceneYear(request.year, it, request.filter)
+                    if (request.source == SearchType.DEMOZOO) {
+                        demozoo.search(request.year.toString(), it, filter = request.filter)
+                    } else {
+                        publicCatalog.searchSceneYear(request.year, it, request.filter)
+                    }
                 }
 
                 ResultRequest.Favorites -> favorites.map {
@@ -337,7 +346,7 @@ class DownloadsViewModel(
         year: Int? = null,
         filter: CatalogueFilter = CatalogueFilter()
     ) {
-        randomYear = year.takeIf { module.downloadRoot == "Scene.org" }
+        randomYear = year.takeIf { module.downloadRoot in setOf("Scene.org", "Demozoo") }
         randomFilter = filter
         randomSource = when (module.downloadRoot) {
             "Demozoo" -> SearchType.DEMOZOO
@@ -366,7 +375,7 @@ class DownloadsViewModel(
         filter: CatalogueFilter = CatalogueFilter()
     ) {
         randomSource = type
-        randomYear = year.takeIf { type == SearchType.SCENE }
+        randomYear = year.takeIf { type in setOf(SearchType.SCENE, SearchType.DEMOZOO) }
         randomFilter = filter
         if (type != SearchType.MODLAND && type != SearchType.SCENE && type != SearchType.DEMOZOO) {
             getModuleById(-1)
@@ -377,7 +386,7 @@ class DownloadsViewModel(
                 it.copy(isLoading = true, isRandom = true, result = null, softError = null)
             }
             val fetched = when {
-                type == SearchType.DEMOZOO -> demozoo.random()
+                type == SearchType.DEMOZOO -> demozoo.random(year, filter)
                 type == SearchType.MODLAND -> publicCatalog.randomModland()
                 year != null -> publicCatalog.randomSceneYear(year, filter)
                 else -> publicCatalog.randomScene()

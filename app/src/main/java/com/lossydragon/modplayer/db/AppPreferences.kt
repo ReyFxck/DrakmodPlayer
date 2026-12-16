@@ -182,6 +182,8 @@ open class AppPreferences(context: Context) {
                 module.discoveryMetadata(),
                 ((previous?.starts ?: 0) + 1).coerceAtMost(1_000_000),
                 System.currentTimeMillis(),
+                previous?.sampleHashes.orEmpty(),
+                previous?.sampleScanDone ?: false,
             )
             val next = (
                 listOf(record) + current.filterNot {
@@ -189,6 +191,21 @@ open class AppPreferences(context: Context) {
                 }
                 ).take(500)
             prefs[playsJson] = Json.encodeToString(next)
+        }
+    }
+
+    suspend fun recordDiscoverySamples(module: Module, hashes: List<String>) {
+        discoveryStore.edit { prefs ->
+            val current = decodeList<DiscoveryPlay>(prefs[playsJson])
+            prefs[playsJson] = Json.encodeToString(
+                current.map { record ->
+                    if (record.module.discoveryKey == module.discoveryKey) {
+                        record.copy(sampleHashes = hashes.take(64), sampleScanDone = true)
+                    } else {
+                        record
+                    }
+                },
+            )
         }
     }
 

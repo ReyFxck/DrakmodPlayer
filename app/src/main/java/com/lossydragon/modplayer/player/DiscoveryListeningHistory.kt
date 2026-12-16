@@ -1,20 +1,33 @@
 package com.lossydragon.modplayer.player
 
+import android.content.Context
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import com.lossydragon.modplayer.db.AppPreferences
 import com.lossydragon.modplayer.model.Module
+import com.lossydragon.modplayer.model.canIndexSamples
+import com.lossydragon.modplayer.model.discoveryKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** Count only when audio actually starts, not when a radio track is prefetched. */
 @OptIn(UnstableApi::class)
-class DiscoveryListeningHistory(private val player: ModPlayer, private val prefs: AppPreferences) {
+class DiscoveryListeningHistory(
+    private val player: ModPlayer,
+    private val prefs: AppPreferences,
+    private val context: Context
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val sampleLock = Mutex()
     private val registered = linkedMapOf<String, Module>()
     private var lastPlayedPath: String? = null
 
@@ -32,6 +45,7 @@ class DiscoveryListeningHistory(private val player: ModPlayer, private val prefs
                 scope.launch {
                     try {
                         prefs.recordDiscoveryPlay(module)
+                        if (module.canIndexSamples()) indexSamples(path, module)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -40,6 +54,17 @@ class DiscoveryListeningHistory(private val player: ModPlayer, private val prefs
                 }
             }
         })
+    }
+
+    private suspend fun indexSamples(path: String, module: Module) = sampleLock.withLock {
+        val record = prefs.getDiscoveryPlaysFlow().first().firstOrNull {
+            it.module.discoveryKey == module.discoveryKey
+        }
+        if (record == null || record.sampleScanDone) return@withLock
+        val hashes = withContext(Dispatchers.IO) {
+            context.contentResolver.openInputStream(Uri.parse(path))?.use(SampleFingerprints::read)
+        } ?: return@withLock
+        prefs.recordDiscoverySamples(module, hashes)
     }
 
     fun register(path: String, module: Module) {
