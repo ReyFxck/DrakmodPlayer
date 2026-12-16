@@ -154,7 +154,18 @@ private fun DownloadScreenContent(
                                     text = item.songtitle,
                                     supportingText = item.artist,
                                     leadingText = item.format,
-                                    trailingText = stringResource(R.string.size_kb, item.sizeKb),
+                                    trailingText = when {
+                                        item.localStarts > 0 ->
+                                            stringResource(
+                                                R.string.discovery_play_count,
+                                                item.localStarts,
+                                            )
+
+                                        item.bytes > 0 ->
+                                            stringResource(R.string.size_kb, item.sizeKb)
+
+                                        else -> null
+                                    },
                                     segmentedShapes = shapes,
                                     onClick = { onModuleClick(item) }
                                 )

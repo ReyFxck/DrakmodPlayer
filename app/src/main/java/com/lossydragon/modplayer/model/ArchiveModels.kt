@@ -92,6 +92,8 @@ data class Module(
     @XmlElement val size: String = "",
     @XmlElement val songtitle: String = "",
     @XmlElement val url: String = "",
+    @XmlElement val catalogue: String = "",
+    @XmlElement val localStarts: Int = 0,
     @XmlSerialName("artist_info", "", "")
     @XmlElement val artistInfo: ArtistInfo = ArtistInfo(),
     @XmlSerialName("overall_ratings", "", "")
@@ -111,6 +113,7 @@ data class Module(
         }
     val downloadRoot: String
         get() = when {
+            catalogue == "Demozoo" -> "Demozoo"
             url.startsWith("https://modland.com/") -> "Modland"
             url.startsWith("https://files.scene.org/") -> "Scene.org"
             else -> "TheModArchive"

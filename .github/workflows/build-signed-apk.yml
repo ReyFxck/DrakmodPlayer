@@ -123,7 +123,7 @@ jobs:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew :app:packageRelease --build-cache --stacktrace
+        run: ./gradlew :app:assembleRelease --build-cache --stacktrace
 
       - name: Name the APK
         env:
@@ -139,6 +139,13 @@ jobs:
           fi
           mkdir dist
           cp "${APKS[0]}" "dist/DrakmodPlayer-${VERSION_NAME}-${VERSION_CODE}.apk"
+
+      - name: Verify APK signature
+        run: |
+          set -euo pipefail
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n1)
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --verbose --print-certs dist/*.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

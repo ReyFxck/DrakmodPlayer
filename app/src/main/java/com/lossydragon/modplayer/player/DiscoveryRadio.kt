@@ -1,8 +1,6 @@
 package com.lossydragon.modplayer.player
 
-import com.lossydragon.modplayer.data.CatalogueFilter
 import com.lossydragon.modplayer.data.OnlineModuleCache
-import com.lossydragon.modplayer.data.PublicModuleCatalog
 import com.lossydragon.modplayer.model.Module
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -16,9 +14,9 @@ import kotlinx.coroutines.launch
 
 /** The singleton station follows the player even while the Downloads screen is not visible. */
 class DiscoveryRadio(
-    private val catalog: PublicModuleCatalog,
     private val cache: OnlineModuleCache,
-    private val player: ModPlayer
+    private val player: ModPlayer,
+    private val listeningHistory: DiscoveryListeningHistory
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
@@ -27,8 +25,8 @@ class DiscoveryRadio(
     val active: StateFlow<Boolean> = _active
 
     fun start(
-        year: Int?,
-        filter: CatalogueFilter,
+        loadCandidates: suspend () -> List<Module>,
+        refreshCandidates: Boolean,
         onStarted: () -> Unit,
         onError: (String) -> Unit
     ) {
@@ -38,7 +36,7 @@ class DiscoveryRadio(
         _active.value = true
         job = scope.launch {
             try {
-                val candidates = catalog.sceneRadioCandidates(year, filter).getOrThrow()
+                var candidates = loadCandidates().distinctBy { it.url }.shuffled()
                 require(candidates.isNotEmpty()) { "No modules match this station" }
                 var remaining = candidates.iterator()
                 var lastUrl = ""
@@ -51,6 +49,10 @@ class DiscoveryRadio(
                         continue
                     }
                     if (!remaining.hasNext()) {
+                        if (refreshCandidates) {
+                            candidates = loadCandidates().distinctBy { it.url }
+                            rejected.clear()
+                        }
                         val next = candidates.filterNot { it.url in rejected }.shuffled()
                         require(next.isNotEmpty()) { "No playable modules remain in this station" }
                         remaining = avoidImmediateRepeat(next, lastUrl).iterator()
@@ -73,6 +75,7 @@ class DiscoveryRadio(
                     }
                     consecutiveFailures = 0
                     if (!player.hasRadio(session)) break
+                    listeningHistory.register(file.filePath, module)
                     val accepted = if (!started) {
                         player.startRadio(session, file).also {
                             if (it) {

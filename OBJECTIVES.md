@@ -551,3 +551,23 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
 - Próximos objetivos: novas APIs documentadas e autorizadas, estações
   Modland/ModArchive, favoritos de artistas, playlists inteligentes,
   rankings reais, visualizadores e exploração por samples.
+
+### Discovery radio, Demozoo and release signing
+
+- Demozoo uses the documented v1 production API, with a user-supplied,
+  device-encrypted Android Keystore credential. No token in the source or APK.
+  Requests are serialized with at least 1.1 seconds between starts. Title
+  search is exact, and year/author use the official filters.
+- Only direct module links on known archives are eligible; ZIP packs, audio
+  renders and unrelated links are skipped. Unknown file sizes are not guessed.
+- Radio stations for Modland (bounded reservoir), ModArchive, Demozoo,
+  favorites, recent and most played. ModArchive requires its own API key.
+- Favorite artists, personal listening history with most-played and recent
+  smart lists; count playback starts rather than prefetch.
+- Similar-sample discovery uses exact normalized sample/instrument names
+  from available catalogue metadata in favorites/listening history; it is
+  not a waveform fingerprint or a global audio similarity search.
+- Live spectrum uses real post-EQ PCM, captured only when the view is open,
+  with an FFT on a background thread. Existing view ordinals are preserved.
+- Signing workflow accepts the four existing GitHub Actions secrets; signing
+  material is private and not committed. Fork releases use their own certificate.

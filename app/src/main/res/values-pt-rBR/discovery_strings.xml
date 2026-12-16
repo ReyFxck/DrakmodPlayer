@@ -21,4 +21,20 @@
     <string name="discovery_stop_radio">Encerrar rádio</string>
     <string name="discovery_radio_year">Rádio · %d</string>
     <string name="discovery_radio_all">Rádio · todos os anos</string>
+    <string name="discovery_demozoo_key">Chave da API Demozoo</string>
+    <string name="discovery_demozoo_key_help">Insira sua chave do Demozoo. Ela é criptografada neste aparelho e nunca fica embutida no APK.</string>
+    <string name="discovery_demozoo_query_help">Busque pelo título exato ou ano de lançamento (ex.: 2026). Só aparecem módulos com link direto.</string>
+    <string name="discovery_key_error">Não foi possível salvar a chave com segurança.</string>
+    <string name="discovery_remove_key">Remover chave</string>
+    <string name="discovery_favorite_artists">Artistas favoritos</string>
+    <string name="discovery_follow_artist">Favoritar artista</string>
+    <string name="discovery_unfollow_artist">Desfavoritar artista</string>
+    <string name="discovery_no_artists">Favorite um artista na tela de detalhes de uma track.</string>
+    <string name="discovery_stations">Rádios inteligentes</string>
+    <string name="discovery_top">Mais ouvidas</string>
+    <string name="discovery_recent">Ouvidas recentemente</string>
+    <string name="discovery_similar_samples">Nomes de samples em comum</string>
+    <string name="discovery_spectrum">Espectro em tempo real</string>
+    <string name="discovery_spectrum_range">Graves → agudos · áudio após equalização</string>
+    <string name="discovery_play_count">%d reproduções</string>
 </resources>

@@ -1,7 +1,7 @@
 name: CI
 
-# Builds, lints and unit-tests every push and pull request. Signed builds live in
-# release-build.yml and release.yml (both manually dispatched).
+# Build and validate every push; add a signed artifact on master when secrets exist.
+# Published releases remain manually dispatched.
 on:
   push:
     branches: [ master ]
@@ -92,3 +92,10 @@ jobs:
           name: lint-report
           path: app/build/reports/lint-results-debug.html
           if-no-files-found: ignore
+
+  signed:
+    name: Signed release artifact
+    needs: build
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    uses: ./.github/workflows/build-signed-apk.yml
+    secrets: inherit

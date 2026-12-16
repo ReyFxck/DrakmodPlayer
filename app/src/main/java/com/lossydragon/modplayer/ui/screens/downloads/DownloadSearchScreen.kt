@@ -42,8 +42,12 @@ fun DownloadSearchScreen(
     onRandomYear: (Int, CatalogueFilter) -> Unit = { _, _ -> },
     onFavorites: () -> Unit = {},
     radioActive: Boolean = false,
-    onStartRadio: (Int?, CatalogueFilter) -> Unit = { _, _ -> },
-    onStopRadio: () -> Unit = {}
+    onStartRadio: (DiscoveryStation, Int?, CatalogueFilter) -> Unit = { _, _, _ -> },
+    onStopRadio: () -> Unit = {},
+    hasDemozooKey: Boolean = false,
+    onConfigureDemozoo: () -> Unit = {},
+    onFavoriteArtists: () -> Unit = {},
+    onSmartList: (SmartList) -> Unit = {}
 ) {
     val resource = LocalResources.current
     val focusManager = LocalFocusManager.current
@@ -61,7 +65,7 @@ fun DownloadSearchScreen(
     var selectedType by rememberSaveable { mutableStateOf<SearchType?>(null) }
     val type = selectedType ?: if (hasApiKey) SearchType.TITLE else SearchType.MODLAND
     val isArchive = type == SearchType.TITLE || type == SearchType.ARTIST
-    val canSearch = !isArchive || hasApiKey
+    val canSearch = (!isArchive || hasApiKey) && (type != SearchType.DEMOZOO || hasDemozooKey)
     val minQuery = if (type == SearchType.ARTIST) 1 else MIN_QUERY
 
     if (showPublicLink) {
@@ -160,12 +164,26 @@ fun DownloadSearchScreen(
                         label = { Text(stringResource(R.string.search_source_scene)) },
                     )
                     FilterChip(
+                        selected = type == SearchType.DEMOZOO,
+                        onClick = { selectedType = SearchType.DEMOZOO },
+                        label = { Text("Demozoo") },
+                    )
+                    FilterChip(
                         selected = isArchive,
                         onClick = { selectedType = SearchType.TITLE },
                         label = { Text(stringResource(R.string.search_source_modarchive)) },
                     )
                 }
-                if (isArchive && !hasApiKey) {
+                if (type == SearchType.DEMOZOO && !hasDemozooKey) {
+                    Text(
+                        stringResource(R.string.discovery_demozoo_key_help),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onConfigureDemozoo,
+                    ) { Text(stringResource(R.string.discovery_demozoo_key)) }
+                } else if (isArchive && !hasApiKey) {
                     Text(
                         text = stringResource(R.string.discovery_archive_key_required),
                         style = MaterialTheme.typography.bodyMedium,
@@ -191,6 +209,12 @@ fun DownloadSearchScreen(
                                 label = { Text(stringResource(R.string.search_selection_artist)) },
                             )
                         }
+                    }
+                    if (type == SearchType.DEMOZOO) {
+                        Text(
+                            stringResource(R.string.discovery_demozoo_query_help),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                     }
                     SearchField(
                         query = query,
@@ -230,6 +254,59 @@ fun DownloadSearchScreen(
                     Icon(Icons.Default.FavoriteBorder, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.discovery_favorites))
+                }
+
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onFavoriteArtists,
+                ) {
+                    Icon(Icons.Default.Person, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.discovery_favorite_artists))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        onClick = { onSmartList(SmartList.TOP) },
+                    ) { Text(stringResource(R.string.discovery_top)) }
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        onClick = { onSmartList(SmartList.RECENT) },
+                    ) { Text(stringResource(R.string.discovery_recent)) }
+                }
+
+                Text(
+                    stringResource(R.string.discovery_stations),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                if (radioActive) {
+                    FilledTonalButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onStopRadio,
+                    ) { Text(stringResource(R.string.discovery_stop_radio)) }
+                } else {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val stations = listOf(
+                            DiscoveryStation.MODLAND to "Modland",
+                            DiscoveryStation.MODARCHIVE to "ModArchive",
+                            DiscoveryStation.DEMOZOO to "Demozoo",
+                            DiscoveryStation.FAVORITES to
+                                stringResource(R.string.discovery_favorites),
+                            DiscoveryStation.TOP to stringResource(R.string.discovery_top),
+                            DiscoveryStation.RECENT to stringResource(R.string.discovery_recent),
+                        )
+                        for ((station, name) in stations) {
+                            val enabled = when (station) {
+                                DiscoveryStation.MODARCHIVE -> hasApiKey
+                                DiscoveryStation.DEMOZOO -> hasDemozooKey
+                                else -> true
+                            }
+                            OutlinedButton(
+                                enabled = enabled,
+                                onClick = { onStartRadio(station, null, CatalogueFilter()) },
+                            ) { Text(name) }
+                        }
+                    }
                 }
 
                 HorizontalDivider()
@@ -354,7 +431,7 @@ fun DownloadSearchScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     focusManager.clearFocus()
-                                    onStartRadio(year, filter)
+                                    onStartRadio(DiscoveryStation.SCENE, year, filter)
                                 },
                             ) {
                                 Icon(Icons.Default.Radio, contentDescription = null)
@@ -365,7 +442,7 @@ fun DownloadSearchScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     focusManager.clearFocus()
-                                    onStartRadio(null, filter)
+                                    onStartRadio(DiscoveryStation.SCENE, null, filter)
                                 },
                             ) {
                                 Text(stringResource(R.string.discovery_radio_all))

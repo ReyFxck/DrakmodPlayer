@@ -20,8 +20,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lossydragon.modplayer.R
 import com.lossydragon.modplayer.data.CatalogueFilter
 import com.lossydragon.modplayer.db.entity.ModuleEntity
+import com.lossydragon.modplayer.model.DiscoveryArtist
 import com.lossydragon.modplayer.model.Module
 import com.lossydragon.modplayer.model.ModuleResult
+import com.lossydragon.modplayer.model.discoveryArtist
 import com.lossydragon.modplayer.model.discoveryKey
 import com.lossydragon.modplayer.ui.components.BackButton
 import com.lossydragon.modplayer.ui.components.ConfirmDialog
@@ -50,12 +52,15 @@ internal fun DownloadModuleScreen(
     randomType: SearchType? = null,
     randomYear: Int? = null,
     randomFilter: CatalogueFilter = CatalogueFilter(),
-    onMoreArtist: (Module) -> Unit = {}
+    onMoreArtist: (Module) -> Unit = {},
+    onSimilar: (Module) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by viewModel.moduleResultState.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
+    val favoriteArtists by viewModel.favoriteArtists.collectAsStateWithLifecycle()
+    val artist = state.result?.module?.discoveryArtist()
 
     var showDeleteDialog by remember { mutableStateOf(false) }
     val folderPicker = rememberLauncherForActivityResult(
@@ -74,11 +79,13 @@ internal fun DownloadModuleScreen(
                     randomYear,
                     randomFilter,
                 )
+
                 randomType != null -> viewModel.getRandomModule(
                     randomType,
                     randomYear,
                     randomFilter,
                 )
+
                 else -> viewModel.getModuleById(moduleId)
             }
         }
@@ -126,6 +133,9 @@ internal fun DownloadModuleScreen(
             favorites.any { it.discoveryKey == module.discoveryKey }
         } ?: false,
         onFavorite = viewModel::toggleFavorite,
+        onSimilar = onSimilar,
+        isFavoriteArtist = artist?.let { a -> favoriteArtists.any { it.key == a.key } } ?: false,
+        onFavoriteArtist = viewModel::toggleFavoriteArtist,
     )
 }
 
@@ -142,7 +152,10 @@ private fun DownloadModuleContent(
     allowRandom: Boolean = true,
     onMoreArtist: (Module) -> Unit = {},
     isFavorite: Boolean = false,
-    onFavorite: (Module) -> Unit = {}
+    onFavorite: (Module) -> Unit = {},
+    onSimilar: (Module) -> Unit = {},
+    isFavoriteArtist: Boolean = false,
+    onFavoriteArtist: (DiscoveryArtist) -> Unit = {}
 ) {
     val resource = LocalResources.current
     Scaffold(
@@ -286,7 +299,9 @@ private fun DownloadModuleContent(
                             val downloadLabel = when (val status = state.downloadStatus) {
                                 is DownloadStatus.Progress ->
                                     stringResource(R.string.value_percent, status.percent.toInt())
+
                                 is DownloadStatus.Loading -> stringResource(R.string.downloading)
+
                                 else -> stringResource(R.string.download)
                             }
                             FilledTonalButton(
@@ -339,6 +354,9 @@ private fun DownloadModuleContent(
                             moduleResult = result,
                             isDownloaded = state.moduleExists,
                             onMoreArtist = onMoreArtist,
+                            isFavoriteArtist = isFavoriteArtist,
+                            onFavoriteArtist = onFavoriteArtist,
+                            onSimilar = onSimilar,
                         )
                     }
                 }

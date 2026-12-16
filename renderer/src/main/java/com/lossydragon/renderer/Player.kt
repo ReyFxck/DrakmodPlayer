@@ -15,34 +15,34 @@ object Player {
     const val MAX_BUFFER_MS = 1000
 
     /* sample format flags */
-    const val XMP_FORMAT_8BIT = (1 shl 0)       /* Mix to 8-bit instead of 16 */
-    const val XMP_FORMAT_UNSIGNED = (1 shl 1)   /* Mix to unsigned samples */
-    const val XMP_FORMAT_MONO = (1 shl 2)       /* Mix to mono instead of stereo */
-    const val XMP_FORMAT_32BIT = (1 shl 3)      /* Mix to 32-bit int instead of 16 */
+    const val XMP_FORMAT_8BIT = (1 shl 0) /* Mix to 8-bit instead of 16 */
+    const val XMP_FORMAT_UNSIGNED = (1 shl 1) /* Mix to unsigned samples */
+    const val XMP_FORMAT_MONO = (1 shl 2) /* Mix to mono instead of stereo */
+    const val XMP_FORMAT_32BIT = (1 shl 3) /* Mix to 32-bit int instead of 16 */
 
     /* player parameters */
-    const val XMP_PLAYER_AMP = 0            /* Amplification factor */
-    const val XMP_PLAYER_MIX = 1            /* Stereo mixing */
-    const val XMP_PLAYER_DSP = 3            /* DSP effect flags */
-    const val XMP_PLAYER_FLAGS = 4          /* Player flags */
-    const val XMP_PLAYER_CFLAGS = 5         /* Player flags for current module */
-    const val XMP_PLAYER_VOLUME = 7         /* Player module volume */
-    const val XMP_PLAYER_DEFPAN = 10        /* Default pan setting */
+    const val XMP_PLAYER_AMP = 0 /* Amplification factor */
+    const val XMP_PLAYER_MIX = 1 /* Stereo mixing */
+    const val XMP_PLAYER_DSP = 3 /* DSP effect flags */
+    const val XMP_PLAYER_FLAGS = 4 /* Player flags */
+    const val XMP_PLAYER_CFLAGS = 5 /* Player flags for current module */
+    const val XMP_PLAYER_VOLUME = 7 /* Player module volume */
+    const val XMP_PLAYER_DEFPAN = 10 /* Default pan setting */
 
     /* interpolation types */
-    const val XMP_INTERP_NEAREST = 0    /* Nearest neighbor */
-    const val XMP_INTERP_LINEAR = 1     /* Linear (default) */
-    const val XMP_INTERP_SPLINE = 2     /* Cubic spline */
+    const val XMP_INTERP_NEAREST = 0 /* Nearest neighbor */
+    const val XMP_INTERP_LINEAR = 1 /* Linear (default) */
+    const val XMP_INTERP_SPLINE = 2 /* Cubic spline */
 
     /* player flags */
-    const val XMP_FLAGS_VBLANK = (1 shl 0)  /* Use vblank timing */
-    const val XMP_FLAGS_FX9BUG = (1 shl 1)  /* Emulate FX9 bug */
+    const val XMP_FLAGS_VBLANK = (1 shl 0) /* Use vblank timing */
+    const val XMP_FLAGS_FX9BUG = (1 shl 1) /* Emulate FX9 bug */
     const val XMP_FLAGS_FIXLOOP = (1 shl 2) /* Emulate sample loop bug */
-    const val XMP_FLAGS_A500 = (1 shl 3)    /* Use Paula mixer in Amiga modules */
+    const val XMP_FLAGS_A500 = (1 shl 3) /* Use Paula mixer in Amiga modules */
 
     /* dsp effect types */
     const val XMP_DSP_NONE = 0
-    const val XMP_DSP_LOWPASS = (1 shl 0)       /* Lowpass filter effect */
+    const val XMP_DSP_LOWPASS = (1 shl 0) /* Lowpass filter effect */
 
     /* Oboe Audio configuration */
     const val OBOE_PERFMODE_LOWLATENCY = -1
@@ -85,18 +85,36 @@ object Player {
     external fun deinitInactive()
     external fun endPlayer(): Int
     external fun getAudioStats(stats: AudioStats)
+    external fun setSpectrumCapture(enabled: Boolean)
+    external fun readSpectrumPcm(output: ShortArray): Int
     external fun getChannelData(ci: ChannelInfo)
     fun getFormats(backend: RenderingBackend): Array<String> = getFormats(backend.id)
     private external fun getFormats(backend: Int): Array<String>
     external fun getFrameInfo(values: FrameInfo)
     external fun getModVars(vars: ModVars)
-    external fun getPatternRow(pat: Int, row: Int, rowNotes: ByteArray, rowInstruments: ByteArray, rowFxType: ByteArray, rowFxParm: ByteArray, rowFx2Type: ByteArray, rowFx2Parm: ByteArray)
+    external fun getPatternRow(
+        pat: Int,
+        row: Int,
+        rowNotes: ByteArray,
+        rowInstruments: ByteArray,
+        rowFxType: ByteArray,
+        rowFxParm: ByteArray,
+        rowFx2Type: ByteArray,
+        rowFx2Parm: ByteArray
+    )
     external fun getPatternRows(pat: Int): Int
     external fun getPlayer(parm: Int): Int
     external fun getSampleData(chn: Int, width: Int, buffer: ByteArray?)
     external fun hasAudioDisconnected(): Boolean
     external fun hasModuleEnded(): Boolean
-    external fun init(rate: Int, ms: Int, perfMode: Int, channels: Int, audioApi: Int, flags: Int): Boolean
+    external fun init(
+        rate: Int,
+        ms: Int,
+        perfMode: Int,
+        channels: Int,
+        audioApi: Int,
+        flags: Int
+    ): Boolean
     external fun loadModuleFd(fd: Int, modInfo: ModInfo): Int
     external fun mute(chn: Int, status: Int): Int
     external fun channelMix(channel: Int, volume: Int = -1, pan: Int = -1): Int

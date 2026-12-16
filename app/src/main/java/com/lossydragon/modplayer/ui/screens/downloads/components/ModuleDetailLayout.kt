@@ -24,11 +24,14 @@ import coil3.compose.AsyncImage
 import com.lossydragon.modplayer.R
 import com.lossydragon.modplayer.model.Artist
 import com.lossydragon.modplayer.model.ArtistInfo
+import com.lossydragon.modplayer.model.DiscoveryArtist
 import com.lossydragon.modplayer.model.License
 import com.lossydragon.modplayer.model.Module
 import com.lossydragon.modplayer.model.ModuleResult
 import com.lossydragon.modplayer.model.Sponsor
 import com.lossydragon.modplayer.model.SponsorDetails
+import com.lossydragon.modplayer.model.discoveryArtist
+import com.lossydragon.modplayer.model.sampleNames
 import com.lossydragon.modplayer.ui.theme.AppTheme
 import com.lossydragon.modplayer.util.annotatedLinkString
 import com.lossydragon.modplayer.util.formatSize
@@ -43,7 +46,10 @@ internal fun ModuleDetailLayout(
     moduleResult: ModuleResult,
     modifier: Modifier = Modifier,
     isDownloaded: Boolean = false,
-    onMoreArtist: (Module) -> Unit = {}
+    onMoreArtist: (Module) -> Unit = {},
+    isFavoriteArtist: Boolean = false,
+    onFavoriteArtist: (DiscoveryArtist) -> Unit = {},
+    onSimilar: (Module) -> Unit = {}
 ) {
     val module = moduleResult.module
     val scrollState = rememberScrollState()
@@ -64,6 +70,31 @@ internal fun ModuleDetailLayout(
             isDownloaded = isDownloaded,
             onMoreArtist = { onMoreArtist(module) },
         )
+
+        module.discoveryArtist()?.let { artist ->
+            FilledTonalButton(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onFavoriteArtist(artist) },
+            ) {
+                val label = if (isFavoriteArtist) {
+                    R.string.discovery_unfollow_artist
+                } else {
+                    R.string.discovery_follow_artist
+                }
+                Icon(
+                    if (isFavoriteArtist) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    contentDescription = null,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(label))
+            }
+        }
+        if (module.sampleNames().isNotEmpty()) {
+            OutlinedButton(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onSimilar(module) },
+            ) { Text(stringResource(R.string.discovery_similar_samples)) }
+        }
 
         ModuleStats(module = module)
 
@@ -248,7 +279,9 @@ private fun ModuleHero(module: Module, isDownloaded: Boolean, onMoreArtist: () -
                             if (module.format.isNotBlank()) {
                                 InfoPill(text = module.format)
                             }
-                            InfoPill(text = module.bytes.toLong().formatSize())
+                            if (module.bytes > 0) {
+                                InfoPill(text = module.bytes.toLong().formatSize())
+                            }
                             if (module.channels > 0) {
                                 InfoPill(
                                     text = pluralStringResource(

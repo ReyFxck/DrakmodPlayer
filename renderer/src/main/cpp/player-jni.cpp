@@ -5,6 +5,7 @@
 #include <type_traits>
 #include "player-common.h"
 #include "player.h"
+#include "audio.h"
 
 constexpr const char* TAG = "Drakplayer JNI";
 
@@ -257,6 +258,18 @@ METHOD(void, getSampleData)(JNIEnv* env, jobject, jint chn, jint width, jbyteArr
 
 METHOD(jboolean, setSequence)(JNIEnv* env, jobject, jint seq) {
   return dispatch(env, "setSequence", JNI_FALSE, openmpt_setSequence, xmp_setSequence, seq);
+}
+
+METHOD(void, setSpectrumCapture)(JNIEnv*, jobject, jboolean enabled) {
+  set_spectrum_capture(enabled == JNI_TRUE);
+}
+
+METHOD(jint, readSpectrumPcm)(JNIEnv* env, jobject, jshortArray output) {
+  if (!output || env->GetArrayLength(output) != 1024) return 0;
+  int16_t pcm[1024]{};
+  const int rate = read_spectrum_pcm(pcm, 1024);
+  if (rate > 0) env->SetShortArrayRegion(output, 0, 1024, pcm);
+  return rate;
 }
 
 METHOD(void, getAudioStats)(JNIEnv* env, jobject, jobject info) {

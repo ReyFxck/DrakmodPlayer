@@ -30,6 +30,12 @@ fun PreferenceDownloads(colors: ListItemColors) {
     val prefs = rememberAppPreferences()
     val userKey by prefs.collectPref("") { getUserApiKeyFlow() }
 
+    val demozooKey by prefs.collectPref("") { getDemozooKeyFlow() }
+    var showDemozoo by remember { mutableStateOf(false) }
+    if (showDemozoo) {
+        DemozooKeyDialog(onDismiss = { showDemozoo = false })
+    }
+
     var isShowingDialog by remember { mutableStateOf(false) }
     if (isShowingDialog) {
         ApiKeyDialog(
@@ -55,9 +61,26 @@ fun PreferenceDownloads(colors: ListItemColors) {
                         )
                     )
                 },
-                shapes = ListItemDefaults.segmentedShapes(0, 1),
+                shapes = ListItemDefaults.segmentedShapes(0, 2),
                 colors = colors,
                 onClick = { isShowingDialog = true },
+            )
+            SettingsMenuLink(
+                title = { Text(stringResource(R.string.discovery_demozoo_key)) },
+                subtitle = {
+                    Text(
+                        stringResource(
+                            if (demozooKey.isBlank()) {
+                                R.string.not_set
+                            } else {
+                                R.string.pref_api_key_custom
+                            },
+                        ),
+                    )
+                },
+                shapes = ListItemDefaults.segmentedShapes(1, 2),
+                colors = colors,
+                onClick = { showDemozoo = true },
             )
         }
     )
@@ -114,6 +137,81 @@ private fun ApiKeyDialog(
                 content = { Text(text = stringResource(R.string.cancel)) }
             )
         }
+    )
+}
+
+/** A device-local, masked key; the Android Keystore encrypts it before saving. */
+@Composable
+internal fun DemozooKeyDialog(onDismiss: () -> Unit) {
+    val prefs = rememberAppPreferences()
+    val scope = rememberCoroutineScope()
+    val resource = androidx.compose.ui.platform.LocalResources.current
+    val uriHandler = LocalUriHandler.current
+    var key by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.discovery_demozoo_key)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.discovery_demozoo_key_help))
+                TextButton(
+                    onClick = { uriHandler.openUri("https://demozoo.org/account/api_keys/") },
+                ) { Text(stringResource(R.string.pref_request_api_key)) }
+                OutlinedTextField(
+                    value = key,
+                    onValueChange = { key = it },
+                    label = { Text(stringResource(R.string.pref_api_key_label)) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Password,
+                    ),
+                    singleLine = true,
+                    isError = error,
+                    supportingText = if (error) {
+                        { Text(resource.getString(R.string.discovery_key_error)) }
+                    } else {
+                        null
+                    },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = key.isNotBlank() && !saving,
+                onClick = {
+                    saving = true
+                    scope.launch {
+                        try {
+                            prefs.setDemozooKey(key.trim())
+                            key = ""
+                            onDismiss()
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            error = true
+                        } finally {
+                            saving = false
+                        }
+                    }
+                },
+            ) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !saving,
+                onClick = {
+                    scope.launch {
+                        prefs.setDemozooKey("")
+                        onDismiss()
+                    }
+                },
+            ) { Text(stringResource(R.string.discovery_remove_key)) }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
     )
 }
 

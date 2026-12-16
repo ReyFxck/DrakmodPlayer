@@ -191,6 +191,48 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
         }
     }
 
+    /** A bounded reservoir from the complete Modland catalogue for radio stations. */
+    suspend fun modlandRadioCandidates(filter: CatalogueFilter): Result<List<Module>> =
+        withContext(Dispatchers.IO) {
+            try {
+                val candidates = indexLock.withLock {
+                    refreshIndex()
+                    ZipFile(index).use { zip ->
+                        val entry = zip.entries().asSequence().first {
+                            !it.isDirectory && it.name.substringAfterLast('/') == "allmods.txt"
+                        }
+                        require(entry.size in 1..MAX_TEXT_BYTES)
+                        zip.getInputStream(entry).bufferedReader().use { reader ->
+                            val pool = mutableListOf<Module>()
+                            var count = 0
+                            var chars = 0L
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val line = reader.readLine() ?: break
+                                chars += line.length + 1
+                                require(chars <= MAX_TEXT_BYTES)
+                                val module = modlandModule(line) ?: continue
+                                if (!filter.accepts(module)) continue
+                                count++
+                                if (pool.size < 96) {
+                                    pool.add(module)
+                                } else {
+                                    val slot = Random.nextInt(count)
+                                    if (slot < pool.size) pool[slot] = module
+                                }
+                            }
+                            pool.distinctBy { it.url }.shuffled()
+                        }
+                    }
+                }
+                Result.success(candidates)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
     suspend fun randomModland(): Result<SearchListResult> = search {
         indexLock.withLock {
             refreshIndex()
@@ -301,7 +343,7 @@ private const val MAX_MODULE_BYTES = 20L * 1024 * 1024
 private const val WEEK_MS = 7L * 24 * 60 * 60 * 1000
 private const val SCENE_CACHE_MS = 24L * 60 * 60 * 1000
 
-private val trackerExtensions = setOf(
+internal val trackerExtensions = setOf(
     "mod", "xm", "s3m", "it", "mptm", "669", "stm", "med", "mtm", "okt",
     "amf", "ams", "dbm", "digi", "dmf", "dsm", "dtm", "far", "imf", "m15",
     "mdl", "mt2", "nst", "psm", "ptm", "stx", "ult", "wow", "umx", "gdm",

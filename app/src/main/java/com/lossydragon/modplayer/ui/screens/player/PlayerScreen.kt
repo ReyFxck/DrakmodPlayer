@@ -45,6 +45,7 @@ import com.lossydragon.modplayer.ui.screens.player.components.TransportRow
 import com.lossydragon.modplayer.ui.screens.player.components.views.ChannelView
 import com.lossydragon.modplayer.ui.screens.player.components.views.DebugView
 import com.lossydragon.modplayer.ui.screens.player.components.views.PatternView
+import com.lossydragon.modplayer.ui.screens.player.components.views.SpectrumView
 import com.lossydragon.modplayer.ui.theme.AppTheme
 import com.lossydragon.renderer.model.AudioStats
 import com.lossydragon.renderer.model.FrameInfo
@@ -566,6 +567,11 @@ private fun PlayerScreenContent(
                         modifier = Modifier.fillMaxSize(),
                         numChannels = state.modVars.chn,
                         instrumentNames = state.instruments,
+                        isPlaying = isPlaying,
+                    )
+
+                    PlayerView.SPECTRUM -> SpectrumView(
+                        modifier = Modifier.fillMaxSize(),
                         isPlaying = isPlaying,
                     )
 

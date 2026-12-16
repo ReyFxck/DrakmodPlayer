@@ -36,6 +36,52 @@ static std::atomic<int32_t> underrun_count(0);
 static std::atomic<uint32_t> eq_controls(AudioEq::flat);
 static AudioEq equalizer;
 
+// A dedicated single-writer PCM tap, enabled only while the spectrum is visible.
+// Lock-free 32-bit atomics work on both supported ARM ABIs. No FFT on the audio thread.
+constexpr uint32_t SPECTRUM_CAPACITY = 2048;
+static std::atomic<bool> spectrum_enabled(false);
+static std::atomic<uint32_t> spectrum_written(0);
+static std::atomic<int32_t> spectrum_rate(0);
+static std::atomic<int32_t> spectrum_pcm[SPECTRUM_CAPACITY]{};
+
+void set_spectrum_capture(int enabled) {
+  spectrum_enabled.store(enabled != 0, std::memory_order_release);
+  if (!enabled) spectrum_rate.store(0, std::memory_order_release);
+}
+
+template<class Sample>
+static void capture_spectrum(const Sample* audio, int frames, int channels, int rate) {
+  if (!spectrum_enabled.load(std::memory_order_acquire)) return;
+  uint32_t pos = spectrum_written.load(std::memory_order_relaxed);
+  for (int f = 0; f < frames; ++f) {
+    int64_t sum = 0;
+    for (int ch = 0; ch < channels; ++ch) sum += audio[f * channels + ch];
+    int64_t value = sum / channels;
+    if (sizeof(Sample) == 4) value /= 65536;
+    spectrum_pcm[pos++ & (SPECTRUM_CAPACITY - 1)].store(
+      static_cast<int32_t>(value), std::memory_order_relaxed);
+  }
+  spectrum_rate.store(rate, std::memory_order_relaxed);
+  spectrum_written.store(pos, std::memory_order_release);
+}
+
+int read_spectrum_pcm(int16_t* output, int count) {
+  if (!output || count <= 0 || count > 1024 ||
+      !spectrum_enabled.load(std::memory_order_acquire) ||
+      !playing.load(std::memory_order_acquire)) return 0;
+  const uint32_t end = spectrum_written.load(std::memory_order_acquire);
+  const int rate = spectrum_rate.load(std::memory_order_relaxed);
+  if (end < static_cast<uint32_t>(count) || rate <= 0) return 0;
+  for (int i = 0; i < count; ++i) {
+    const auto value = spectrum_pcm[(end - count + i) & (SPECTRUM_CAPACITY - 1)]
+      .load(std::memory_order_relaxed);
+    output[i] = static_cast<int16_t>(value);
+  }
+  if (spectrum_written.load(std::memory_order_acquire) - end >= SPECTRUM_CAPACITY - count) return 0;
+  return rate;
+}
+
+
 uint32_t get_audio_eq() {
   return eq_controls.load(std::memory_order_relaxed);
 }
@@ -109,9 +155,13 @@ public:
         if (bytesPerSample == 4) {
           equalizer.process(static_cast<int32_t*>(audioData), numFrames, numChannels,
                             audioStream->getSampleRate(), controls);
+          capture_spectrum(static_cast<int32_t*>(audioData), numFrames, numChannels,
+                           audioStream->getSampleRate());
         } else {
           equalizer.process(static_cast<int16_t*>(audioData), numFrames, numChannels,
                             audioStream->getSampleRate(), controls);
+          capture_spectrum(static_cast<int16_t*>(audioData), numFrames, numChannels,
+                           audioStream->getSampleRate());
         }
       }
       timespec t1{};
@@ -151,6 +201,8 @@ void set_playing(int val) {
   if (!val) {
     playing.store(false, std::memory_order_seq_cst);
     wait_for_callback();
+    spectrum_written.store(0, std::memory_order_release);
+    spectrum_rate.store(0, std::memory_order_release);
   } else {
     module_ended.store(false, std::memory_order_release);
     playing.store(true, std::memory_order_seq_cst);

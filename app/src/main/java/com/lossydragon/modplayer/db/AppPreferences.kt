@@ -12,15 +12,22 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.lossydragon.modplayer.BuildConfig
+import com.lossydragon.modplayer.data.DemozooCredential
 import com.lossydragon.modplayer.db.entity.ModuleEntity
+import com.lossydragon.modplayer.model.DiscoveryArtist
+import com.lossydragon.modplayer.model.DiscoveryPlay
 import com.lossydragon.modplayer.model.Module
 import com.lossydragon.modplayer.model.discoveryKey
+import com.lossydragon.modplayer.model.discoveryMetadata
 import com.lossydragon.renderer.Player
 import com.lossydragon.renderer.RenderingBackend
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import timber.log.Timber
 
@@ -102,6 +109,19 @@ open class AppPreferences(context: Context) {
         discoveryStore.edit { it.clear() }
     }
 
+    private val demozooKey = stringPreferencesKey("demozoo_key_ciphertext")
+
+    fun getDemozooKeyFlow(): Flow<String> = flow(demozooKey, "")
+        .map(DemozooCredential::decrypt)
+        .flowOn(Dispatchers.IO)
+
+    suspend fun getDemozooKey(): String = getDemozooKeyFlow().first()
+
+    suspend fun setDemozooKey(value: String) {
+        val encrypted = withContext(Dispatchers.IO) { DemozooCredential.encrypt(value) }
+        set(demozooKey, encrypted)
+    }
+
     private val favoritesJson = stringPreferencesKey("favorites")
 
     private fun decodeFavorites(json: String?): List<Module> = try {
@@ -122,9 +142,52 @@ open class AppPreferences(context: Context) {
                 current.filterNot { it.discoveryKey == key }
             } else {
                 require(current.size < 1000) { "Favorite limit reached (1000)" }
-                listOf(module.copy(comment = "", instruments = "")) + current
+                listOf(module.discoveryMetadata()) + current
             }
             preferences[favoritesJson] = Json.encodeToString(updated)
+        }
+    }
+
+    private val artistFavoritesJson = stringPreferencesKey("artist_favorites")
+    private val playsJson = stringPreferencesKey("discovery_plays")
+
+    private inline fun <reified T> decodeList(value: String?): List<T> =
+        runCatching { if (value.isNullOrBlank()) emptyList() else Json.decodeFromString(value) }
+            .getOrDefault(emptyList())
+
+    fun getFavoriteArtistsFlow(): Flow<List<DiscoveryArtist>> = discoveryStore.data
+        .map { decodeList<DiscoveryArtist>(it[artistFavoritesJson]) }.distinctUntilChanged()
+
+    suspend fun toggleFavoriteArtist(artist: DiscoveryArtist) {
+        discoveryStore.edit { prefs ->
+            val current = decodeList<DiscoveryArtist>(prefs[artistFavoritesJson])
+            val next = if (current.any { it.key == artist.key }) {
+                current.filterNot { it.key == artist.key }
+            } else {
+                (listOf(artist) + current).take(500)
+            }
+            prefs[artistFavoritesJson] = Json.encodeToString(next)
+        }
+    }
+
+    fun getDiscoveryPlaysFlow(): Flow<List<DiscoveryPlay>> = discoveryStore.data
+        .map { decodeList<DiscoveryPlay>(it[playsJson]) }.distinctUntilChanged()
+
+    suspend fun recordDiscoveryPlay(module: Module) {
+        discoveryStore.edit { prefs ->
+            val current = decodeList<DiscoveryPlay>(prefs[playsJson])
+            val previous = current.firstOrNull { it.module.discoveryKey == module.discoveryKey }
+            val record = DiscoveryPlay(
+                module.discoveryMetadata(),
+                ((previous?.starts ?: 0) + 1).coerceAtMost(1_000_000),
+                System.currentTimeMillis(),
+            )
+            val next = (
+                listOf(record) + current.filterNot {
+                    it.module.discoveryKey == module.discoveryKey
+                }
+                ).take(500)
+            prefs[playsJson] = Json.encodeToString(next)
         }
     }
 

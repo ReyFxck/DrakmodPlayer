@@ -12,6 +12,7 @@ import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.lossydragon.modplayer.R
 import com.lossydragon.modplayer.data.CatalogueFilter
+import com.lossydragon.modplayer.data.DemozooService
 import com.lossydragon.modplayer.data.DownloadHistoryRepository
 import com.lossydragon.modplayer.data.ModArchiveService
 import com.lossydragon.modplayer.data.ModuleRepository
@@ -25,11 +26,15 @@ import com.lossydragon.modplayer.db.AppPreferences
 import com.lossydragon.modplayer.db.entity.DownloadHistoryEntity
 import com.lossydragon.modplayer.db.entity.ModuleEntity
 import com.lossydragon.modplayer.model.ArtistResult
+import com.lossydragon.modplayer.model.DiscoveryArtist
+import com.lossydragon.modplayer.model.DiscoveryPlay
 import com.lossydragon.modplayer.model.Module
 import com.lossydragon.modplayer.model.ModuleResult
 import com.lossydragon.modplayer.model.ResultItem
 import com.lossydragon.modplayer.model.SearchListResult
 import com.lossydragon.modplayer.model.TypeResult
+import com.lossydragon.modplayer.model.similarSampleNames
+import com.lossydragon.modplayer.player.DiscoveryListeningHistory
 import com.lossydragon.modplayer.player.DiscoveryRadio
 import com.lossydragon.modplayer.player.ModPlayer
 import com.lossydragon.modplayer.util.UiText
@@ -47,10 +52,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -62,7 +69,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
-enum class SearchType { ARTIST, TITLE, MODLAND, SCENE }
+enum class SearchType { ARTIST, TITLE, MODLAND, SCENE, DEMOZOO }
+
+enum class DiscoveryStation { SCENE, MODLAND, MODARCHIVE, DEMOZOO, FAVORITES, TOP, RECENT }
+
+enum class SmartList { TOP, RECENT, SAMPLE_NAMES }
 
 enum class SearchResultType { NONE, MODULES, ARTISTS }
 
@@ -71,6 +82,8 @@ sealed interface ResultRequest {
     data class Search(val query: String, val type: SearchType) : ResultRequest
     data class Artist(val id: Int, val alias: String) : ResultRequest
     data class ModlandArtist(val alias: String) : ResultRequest
+    data class DemozooArtist(val id: Int, val alias: String) : ResultRequest
+    data class Smart(val type: SmartList, val seed: Module? = null) : ResultRequest
     data class SceneYear(val year: Int, val filter: CatalogueFilter) : ResultRequest
     data object Favorites : ResultRequest
 }
@@ -117,7 +130,9 @@ class DownloadsViewModel(
     private val publicCatalog: PublicModuleCatalog,
     private val onlineCache: OnlineModuleCache,
     private val radio: DiscoveryRadio,
-    private val player: ModPlayer
+    private val player: ModPlayer,
+    private val demozoo: DemozooService,
+    private val listeningHistory: DiscoveryListeningHistory
 ) : ViewModel() {
 
     private companion object {
@@ -157,14 +172,53 @@ class DownloadsViewModel(
     val favorites: StateFlow<List<Module>> = prefs.getDiscoveryFavoritesFlow()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    val favoriteArtists: StateFlow<List<DiscoveryArtist>> = prefs.getFavoriteArtistsFlow()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val plays: StateFlow<List<DiscoveryPlay>> = prefs.getDiscoveryPlaysFlow()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     val radioActive: StateFlow<Boolean> = radio.active
 
     fun startRadio(
+        station: DiscoveryStation,
         year: Int?,
         filter: CatalogueFilter,
         onStarted: () -> Unit,
         onError: (String) -> Unit
-    ) = radio.start(year, filter, onStarted, onError)
+    ) = radio.start(
+        loadCandidates = {
+            when (station) {
+                DiscoveryStation.SCENE ->
+                    publicCatalog.sceneRadioCandidates(year, filter).getOrThrow()
+
+                DiscoveryStation.MODLAND ->
+                    publicCatalog.modlandRadioCandidates(filter).getOrThrow()
+
+                DiscoveryStation.MODARCHIVE -> buildList {
+                    repeat(4) {
+                        add(service.getRandomModule().getOrThrow().module)
+                        delay(1100)
+                    }
+                }.filter(filter::accepts)
+
+                DiscoveryStation.DEMOZOO -> demozoo.randomCandidates().getOrThrow()
+                DiscoveryStation.FAVORITES -> favorites.value.filter(filter::accepts)
+                DiscoveryStation.TOP -> topPlayed(plays.value).take(50).filter(filter::accepts)
+                DiscoveryStation.RECENT -> plays.value.map { it.module }.filter(filter::accepts)
+            }
+        },
+        refreshCandidates = station !in setOf(DiscoveryStation.SCENE, DiscoveryStation.MODLAND),
+        onStarted = onStarted,
+        onError = onError,
+    )
+
+    fun toggleFavoriteArtist(artist: DiscoveryArtist) {
+        viewModelScope.launch { prefs.toggleFavoriteArtist(artist) }
+    }
+
+    private fun topPlayed(records: List<DiscoveryPlay>): List<Module> =
+        records.sortedByDescending { it.starts }.map { it.module.copy(localStarts = it.starts) }
 
     fun stopRadio() = radio.stop()
 
@@ -196,6 +250,21 @@ class DownloadsViewModel(
                     publicCatalog.searchModland(request.alias, it, artistOnly = true)
                 }
 
+                is ResultRequest.DemozooArtist -> pager(SearchListResult::module) {
+                    demozoo.search("", it, author = request.id)
+                }
+
+                is ResultRequest.Smart -> combine(plays, favorites) { records, saved ->
+                    val modules = when (request.type) {
+                        SmartList.TOP -> topPlayed(records)
+                        SmartList.RECENT -> records.map { it.module }
+                        SmartList.SAMPLE_NAMES -> request.seed?.let {
+                            similarSampleNames(it, records.map { record -> record.module } + saved)
+                        }.orEmpty()
+                    }
+                    PagingData.from<ResultItem>(modules)
+                }
+
                 is ResultRequest.SceneYear -> pager(SearchListResult::module) {
                     publicCatalog.searchSceneYear(request.year, it, request.filter)
                 }
@@ -214,6 +283,9 @@ class DownloadsViewModel(
                     pager(SearchListResult::module) {
                         publicCatalog.searchModland(request.query, it)
                     }
+
+                is ResultRequest.Search if request.type == SearchType.DEMOZOO ->
+                    pager(SearchListResult::module) { demozoo.search(request.query, it) }
 
                 is ResultRequest.Search if request.type == SearchType.SCENE ->
                     pager(SearchListResult::module) { publicCatalog.searchScene(request.query, it) }
@@ -268,6 +340,7 @@ class DownloadsViewModel(
         randomYear = year.takeIf { module.downloadRoot == "Scene.org" }
         randomFilter = filter
         randomSource = when (module.downloadRoot) {
+            "Demozoo" -> SearchType.DEMOZOO
             "Modland" -> SearchType.MODLAND
             "Scene.org" -> SearchType.SCENE
             else -> SearchType.TITLE
@@ -295,7 +368,7 @@ class DownloadsViewModel(
         randomSource = type
         randomYear = year.takeIf { type == SearchType.SCENE }
         randomFilter = filter
-        if (type != SearchType.MODLAND && type != SearchType.SCENE) {
+        if (type != SearchType.MODLAND && type != SearchType.SCENE && type != SearchType.DEMOZOO) {
             getModuleById(-1)
             return
         }
@@ -304,6 +377,7 @@ class DownloadsViewModel(
                 it.copy(isLoading = true, isRandom = true, result = null, softError = null)
             }
             val fetched = when {
+                type == SearchType.DEMOZOO -> demozoo.random()
                 type == SearchType.MODLAND -> publicCatalog.randomModland()
                 year != null -> publicCatalog.randomSceneYear(year, filter)
                 else -> publicCatalog.randomScene()
@@ -330,6 +404,7 @@ class DownloadsViewModel(
 
     fun randomFromCurrentSource() = getRandomModule(
         when (moduleResultState.value.result?.module?.downloadRoot) {
+            "Demozoo" -> SearchType.DEMOZOO
             "Modland" -> SearchType.MODLAND
             "Scene.org" -> SearchType.SCENE
             "TheModArchive" -> SearchType.TITLE
@@ -475,11 +550,11 @@ class DownloadsViewModel(
                     isValidModule = true,
                     moduleName = module.songtitle,
                     moduleType = module.format,
-                )
+                ).also { listeningHistory.register(it.filePath, module) }
             }
             return onlineCache.prepare(module) {
                 player.queueFlow.value.mapTo(mutableSetOf()) { it.filePath }
-            }
+            }.also { listeningHistory.register(it.filePath, module) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -549,14 +624,23 @@ class DownloadsViewModel(
             is ResultRequest.Search -> request.query
             is ResultRequest.Artist -> request.alias
             is ResultRequest.ModlandArtist -> request.alias
+            is ResultRequest.DemozooArtist -> request.alias
+            is ResultRequest.Smart -> ""
             is ResultRequest.SceneYear -> request.year.toString()
             ResultRequest.Favorites -> ""
         }
         searchState.value = DownloadSearchState(
-            title = if (request == ResultRequest.Favorites) {
-                UiText.Res(R.string.discovery_favorites)
-            } else {
-                UiText.Res(title, query)
+            title = when (request) {
+                ResultRequest.Favorites -> UiText.Res(R.string.discovery_favorites)
+                is ResultRequest.Smart -> UiText.Res(
+                    when (request.type) {
+                        SmartList.TOP -> R.string.discovery_top
+                        SmartList.RECENT -> R.string.discovery_recent
+                        SmartList.SAMPLE_NAMES -> R.string.discovery_similar_samples
+                    },
+                )
+
+                else -> UiText.Res(title, query)
             },
             activeType = if (artists) SearchResultType.ARTISTS else SearchResultType.MODULES,
         )

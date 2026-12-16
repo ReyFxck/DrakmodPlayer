@@ -4,6 +4,7 @@ import androidx.room.Room
 import com.lossydragon.modplayer.composer.ComposerViewModel
 import com.lossydragon.modplayer.core.Constants
 import com.lossydragon.modplayer.core.FileLoggingTree
+import com.lossydragon.modplayer.data.DemozooService
 import com.lossydragon.modplayer.data.DownloadHistoryRepository
 import com.lossydragon.modplayer.data.ModArchiveService
 import com.lossydragon.modplayer.data.ModuleRepository
@@ -13,6 +14,7 @@ import com.lossydragon.modplayer.data.PublicModuleCatalog
 import com.lossydragon.modplayer.data.SafDataSource
 import com.lossydragon.modplayer.db.AppDatabase
 import com.lossydragon.modplayer.db.AppPreferences
+import com.lossydragon.modplayer.player.DiscoveryListeningHistory
 import com.lossydragon.modplayer.player.DiscoveryRadio
 import com.lossydragon.modplayer.player.Engine
 import com.lossydragon.modplayer.player.ModPlayer
@@ -51,7 +53,8 @@ val appModule = module {
     viewModel { FileBrowserViewModel(get(), get(), get()) }
     viewModel {
         DownloadsViewModel(
-            get(), get(named(MODULE_HTTP)), get(), get(), get(), get(), get(), get(), get(), get(),
+            get(), get(named(MODULE_HTTP)), get(), get(), get(), get(), get(),
+            get(), get(), get(), get(), get(),
         )
     }
     viewModel { PlayerViewModel(get(), get(), get()) }
@@ -115,6 +118,19 @@ val appModule = module {
     }
     single { PublicModuleCatalog(get(named(MODULE_HTTP)), androidContext().cacheDir) }
     single { OnlineModuleCache(get(named(MODULE_HTTP)), get(), androidContext().cacheDir) }
+    single(named("demozooHttp")) {
+        HttpClient(engineFactory = Android) {
+            expectSuccess = false
+            followRedirects = false
+            install(HttpTimeout) {
+                connectTimeoutMillis = 15_000
+                socketTimeoutMillis = 30_000
+                requestTimeoutMillis = 30_000
+            }
+        }
+    }
+    single { DemozooService(get(named("demozooHttp")), get()) }
+    single { DiscoveryListeningHistory(get(), get()) }
     single { DiscoveryRadio(get(), get(), get()) }
 
     // Media Player

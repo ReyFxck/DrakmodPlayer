@@ -24,6 +24,8 @@ struct AudioStats {
 typedef int (*AudioRenderCallback)(void* audioData, int32_t numFrames, int32_t numChannels, int32_t bytesPerSample);
 
 int get_audio_stats(struct AudioStats* stats);
+void set_spectrum_capture(int enabled);
+int read_spectrum_pcm(int16_t* output, int count);
 
 uint32_t get_audio_eq(void);
 void set_audio_eq(int low, int mid, int high, int echo);

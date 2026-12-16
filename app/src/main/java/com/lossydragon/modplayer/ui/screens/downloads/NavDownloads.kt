@@ -12,6 +12,9 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.lossydragon.modplayer.BuildConfig
 import com.lossydragon.modplayer.data.CatalogueFilter
+import com.lossydragon.modplayer.model.DiscoveryArtist
+import com.lossydragon.modplayer.model.Module
+import com.lossydragon.modplayer.model.discoveryArtist
 import com.lossydragon.modplayer.player.PlayerViewModel
 import com.lossydragon.modplayer.ui.activityViewModel
 import com.lossydragon.modplayer.ui.components.collectPref
@@ -19,6 +22,7 @@ import com.lossydragon.modplayer.ui.components.rememberAppPreferences
 import com.lossydragon.modplayer.ui.screens.downloads.screen.DownloadHistoryScreen
 import com.lossydragon.modplayer.ui.screens.downloads.screen.DownloadModuleScreen
 import com.lossydragon.modplayer.ui.screens.downloads.screen.DownloadResultScreen
+import com.lossydragon.modplayer.ui.screens.preferences.section.DemozooKeyDialog
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -29,6 +33,15 @@ private sealed interface NavKeyDownload : NavKey {
     @Serializable data object History : NavKeyDownload
 
     @Serializable data object Favorites : NavKeyDownload
+
+    @Serializable data object FavoriteArtists : NavKeyDownload
+
+    @Serializable data class Smart(
+        val type: SmartList,
+        val seed: com.lossydragon.modplayer.model.Module? = null
+    ) : NavKeyDownload
+
+    @Serializable data class DemozooArtist(val id: Int, val alias: String) : NavKeyDownload
 
     @Serializable data class SearchResult(val query: String, val type: SearchType) : NavKeyDownload
 
@@ -70,7 +83,16 @@ fun NavDownloads(
     val backStack = rememberNavBackStack(NavKeyDownload.Search)
     val scope = rememberCoroutineScope()
     val radioActive by downloadsViewModel.radioActive.collectAsStateWithLifecycle()
-    val hasApiKey by rememberAppPreferences().collectPref(BuildConfig.API_KEY.isNotBlank()) {
+    val prefs = rememberAppPreferences()
+    val favoriteArtists by downloadsViewModel.favoriteArtists.collectAsStateWithLifecycle()
+    var showDemozooDialog by remember { mutableStateOf(false) }
+    if (showDemozooDialog) {
+        DemozooKeyDialog(onDismiss = { showDemozooDialog = false })
+    }
+    val hasDemozooKey by prefs.collectPref(false) {
+        getDemozooKeyFlow().map { it.isNotBlank() }
+    }
+    val hasApiKey by prefs.collectPref(BuildConfig.API_KEY.isNotBlank()) {
         getApiKeyFlow().map { it.isNotBlank() }
     }
 
@@ -81,7 +103,9 @@ fun NavDownloads(
             request = request,
             onBack = backStack::removeLastOrNull,
             onModuleClick = { module ->
-                if (module.downloadRoot != "TheModArchive" || request == ResultRequest.Favorites) {
+                if (module.downloadRoot != "TheModArchive" ||
+                    request == ResultRequest.Favorites || request is ResultRequest.Smart
+                ) {
                     val yearRequest = request as? ResultRequest.SceneYear
                     backStack.add(
                         NavKeyDownload.PublicModule(
@@ -98,13 +122,19 @@ fun NavDownloads(
         )
     }
 
-    val moreByArtist: (com.lossydragon.modplayer.model.Module) -> Unit = { module ->
-        val artist = module.artistInfo.artist.firstOrNull { it.id > 0 }
-        if (artist != null) {
-            backStack.add(NavKeyDownload.Artist(artist.id, artist.alias))
-        } else if (module.downloadRoot == "Modland") {
-            backStack.add(NavKeyDownload.ModlandArtist(module.artist))
+    val openArtist: (DiscoveryArtist) -> Unit = { artist ->
+        when (artist.source) {
+            "Demozoo" -> backStack.add(NavKeyDownload.DemozooArtist(artist.id, artist.alias))
+            "Modland" -> backStack.add(NavKeyDownload.ModlandArtist(artist.alias))
+            "TheModArchive" -> backStack.add(NavKeyDownload.Artist(artist.id, artist.alias))
+            else -> Unit
         }
+    }
+    val moreByArtist: (Module) -> Unit = { module ->
+        module.discoveryArtist()?.let(openArtist)
+    }
+    val similar: (Module) -> Unit = { module ->
+        backStack.add(NavKeyDownload.Smart(SmartList.SAMPLE_NAMES, module))
     }
 
     NavDisplay(
@@ -119,6 +149,8 @@ fun NavDownloads(
                 DownloadSearchScreen(
                     modifier = modifier,
                     hasApiKey = hasApiKey,
+                    hasDemozooKey = hasDemozooKey,
+                    onConfigureDemozoo = { showDemozooDialog = true },
                     snackbarHostState = snackbarHostState,
                     onBack = onBack,
                     onSearch = { query, type ->
@@ -132,9 +164,16 @@ fun NavDownloads(
                         backStack.add(NavKeyDownload.Random(SearchType.SCENE, year, filter))
                     },
                     onFavorites = { backStack.add(NavKeyDownload.Favorites) },
+                    onFavoriteArtists = { backStack.add(NavKeyDownload.FavoriteArtists) },
+                    onSmartList = { backStack.add(NavKeyDownload.Smart(it)) },
                     radioActive = radioActive,
-                    onStartRadio = { year, filter ->
-                        downloadsViewModel.startRadio(year, filter, onNavigateToPlayer) { error ->
+                    onStartRadio = { station, year, filter ->
+                        downloadsViewModel.startRadio(
+                            station,
+                            year,
+                            filter,
+                            onNavigateToPlayer,
+                        ) { error ->
                             scope.launch { snackbarHostState.showSnackbar(error) }
                         }
                     },
@@ -165,6 +204,23 @@ fun NavDownloads(
                 results(ResultRequest.ModlandArtist(it.alias))
             }
 
+            entry<NavKeyDownload.DemozooArtist> {
+                results(ResultRequest.DemozooArtist(it.id, it.alias))
+            }
+
+            entry<NavKeyDownload.Smart> {
+                results(ResultRequest.Smart(it.type, it.seed))
+            }
+
+            entry<NavKeyDownload.FavoriteArtists> {
+                FavoriteArtistsScreen(
+                    artists = favoriteArtists,
+                    onOpen = openArtist,
+                    onRemove = downloadsViewModel::toggleFavoriteArtist,
+                    onBack = { backStack.removeLastOrNull() },
+                )
+            }
+
             entry<NavKeyDownload.SceneYear> {
                 results(ResultRequest.SceneYear(it.year, it.filter))
             }
@@ -184,6 +240,7 @@ fun NavDownloads(
                     randomFilter = key.filter,
                     onBack = { backStack.removeLastOrNull() },
                     onMoreArtist = moreByArtist,
+                    onSimilar = similar,
                     onPlay = { file ->
                         playerViewModel.play(file)
                         onNavigateToPlayer()
@@ -202,6 +259,7 @@ fun NavDownloads(
                     randomFilter = key.filter,
                     onBack = { backStack.removeLastOrNull() },
                     onMoreArtist = moreByArtist,
+                    onSimilar = similar,
                     onPlay = { file ->
                         playerViewModel.play(file)
                         onNavigateToPlayer()
@@ -217,6 +275,7 @@ fun NavDownloads(
                     moduleId = key.moduleId,
                     onBack = { backStack.removeLastOrNull() },
                     onMoreArtist = moreByArtist,
+                    onSimilar = similar,
                     onPlay = { file ->
                         playerViewModel.play(file)
                         onNavigateToPlayer()
