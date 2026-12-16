@@ -10,4 +10,5 @@
     <string name="search_public_link_help">Copie o link público da página ou do download de uma música do ModArchive. O app pode baixar e reproduzir o arquivo sem usar a API XML.</string>
     <string name="search_public_link_label">URL da música</string>
     <string name="search_public_link_open">Abrir música</string>
+    <string name="pref_api_key_desc">A busca usa a API do ModArchive. Sua chave fica criptografada neste aparelho. Deixe o campo vazio para usar a chave integrada, caso exista.</string>
 </resources>

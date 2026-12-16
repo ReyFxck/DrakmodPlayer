@@ -46,6 +46,7 @@ fun DownloadSearchScreen(
     onStopRadio: () -> Unit = {},
     hasDemozooKey: Boolean = false,
     onConfigureDemozoo: () -> Unit = {},
+    onConfigureModArchive: () -> Unit = {},
     onFavoriteArtists: () -> Unit = {},
     onSmartList: (SmartList) -> Unit = {}
 ) {
@@ -117,6 +118,13 @@ fun DownloadSearchScreen(
                             expanded = showExtras,
                             onDismissRequest = { showExtras = false },
                         ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.pref_api_key)) },
+                                onClick = {
+                                    showExtras = false
+                                    onConfigureModArchive()
+                                },
+                            )
                             DropdownMenuItem(
                                 text = {
                                     Text(stringResource(R.string.search_open_public_archive))
@@ -196,6 +204,10 @@ fun DownloadSearchScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onConfigureModArchive,
+                    ) { Text(stringResource(R.string.pref_api_key)) }
                     OutlinedButton(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { uriHandler.openUri(Constants.TMA_BASE_URL) },

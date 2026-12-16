@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import com.lossydragon.modplayer.db.entity.ModuleEntity
+import com.lossydragon.renderer.model.Sequence
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -167,6 +168,18 @@ class ModPlayerTest {
     }
 
     @Test
+    fun `skipping past last track explicitly pauses engine`() {
+        loadQueue(startAt = 2)
+        player.repeatMode = Player.REPEAT_MODE_OFF
+        player.next()
+        awaitEnded()
+        await("engine pause") { !engine.playingFlow.value }
+        assertTrue(engine.calls("pause").isNotEmpty())
+        assertFalse(player.playWhenReady)
+        assertEquals(3, player.mediaItemCount)
+    }
+
+    @Test
     fun `play after the queue ended restarts from the first item`() {
         loadQueue(startAt = 2)
         engine.endModule()
@@ -206,6 +219,20 @@ class ModPlayerTest {
     }
 
     // --- seeking ------------------------------------------------------------------------
+
+    @Test
+    fun `changing subsong while paused refreshes session duration`() {
+        engine.modVarsFlow.value = engine.modVarsFlow.value.copy(
+            seqData = arrayOf(Sequence(duration = 15_000), Sequence(duration = 27_000)),
+        )
+        loadQueue()
+        assertEquals(15_000L, player.duration)
+        player.pause()
+        await("paused") { !engine.playingFlow.value }
+        player.setSequence(1)
+        await("updated subsong duration") { player.duration == 27_000L }
+        assertFalse(player.playWhenReady)
+    }
 
     @Test
     fun `seekTo with another media item index jumps to that item at the position`() {

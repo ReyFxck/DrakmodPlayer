@@ -600,3 +600,18 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
   uses known file extensions; size filtering is hidden because sizes are unknown.
   A maximum-size filter elsewhere excludes unknown file sizes rather than
   treating them as zero bytes.
+
+### Upstream 1.1.0 synchronization
+
+- Integrated LossyDragon/DrakmodPlayer master at `fca874e`: refresh Media3
+  duration after paused subsong changes; stop the engine when skipping past
+  the last module; reduce idle frame polling to 10 Hz (50 Hz when observed).
+- The upstream skip-key-release fix was already present. Version 1.1.0 /
+  versionCode 24 follows upstream. Strict Kotlin lint and fork-specific
+  signing, editor, catalogues, and renderer enhancements remain intact.
+- ModArchive now has a device-encrypted user key and migrates the previous
+  preference without deleting it unless encryption succeeds. Configure the
+  key directly on Downloads or in Settings; personal credentials are never
+  committed to the repo or injected into public APKs.
+- Master CI does not cancel a release already being signed because a newer
+  commit arrived; superseded pull request checks may still be cancelled.

@@ -22,11 +22,11 @@ import com.lossydragon.modplayer.ui.components.rememberAppPreferences
 import com.lossydragon.modplayer.ui.components.segmentedRowColors
 import com.lossydragon.modplayer.ui.screens.preferences.components.PreferenceSection
 import com.lossydragon.modplayer.ui.theme.AppTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
 fun PreferenceDownloads(colors: ListItemColors) {
-    val scope = rememberCoroutineScope()
     val prefs = rememberAppPreferences()
     val userKey by prefs.collectPref("") { getUserApiKeyFlow() }
 
@@ -38,11 +38,7 @@ fun PreferenceDownloads(colors: ListItemColors) {
 
     var isShowingDialog by remember { mutableStateOf(false) }
     if (isShowingDialog) {
-        ApiKeyDialog(
-            initialKey = userKey,
-            onSave = { scope.launch { prefs.setUserApiKey(it) } },
-            onDismiss = { isShowingDialog = false },
-        )
+        ModArchiveKeyDialog(onDismiss = { isShowingDialog = false })
     }
 
     PreferenceSection(
@@ -86,17 +82,20 @@ fun PreferenceDownloads(colors: ListItemColors) {
     )
 }
 
+/** The user's ModArchive token stays on the device, outside the published APK. */
 @Composable
-private fun ApiKeyDialog(
-    initialKey: String,
-    onSave: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var key by remember { mutableStateOf(initialKey) }
+internal fun ModArchiveKeyDialog(onDismiss: () -> Unit) {
+    val prefs = rememberAppPreferences()
+    val scope = rememberCoroutineScope()
+    val currentKey by prefs.collectPref("") { getUserApiKeyFlow() }
+    var enteredKey by remember { mutableStateOf<String?>(null) }
+    val key = enteredKey ?: currentKey
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
         icon = { Icon(imageVector = Icons.Default.Key, contentDescription = null) },
         title = { Text(text = stringResource(R.string.pref_api_key)) },
         text = {
@@ -110,7 +109,11 @@ private fun ApiKeyDialog(
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedTextField(
                     value = key,
-                    onValueChange = { key = it },
+                    onValueChange = {
+                        enteredKey = it
+                        error = false
+                    },
+                    enabled = !saving,
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     label = { Text(text = stringResource(R.string.pref_api_key_label)) },
@@ -119,24 +122,41 @@ private fun ApiKeyDialog(
                         autoCorrectEnabled = false,
                         keyboardType = KeyboardType.Password,
                     ),
+                    isError = error,
+                    supportingText = if (error) {
+                        { Text(stringResource(R.string.discovery_key_error)) }
+                    } else {
+                        null
+                    },
                 )
             }
         },
         confirmButton = {
             TextButton(
+                enabled = !saving,
                 onClick = {
-                    onSave(key)
-                    onDismiss()
+                    saving = true
+                    scope.launch {
+                        try {
+                            prefs.setUserApiKey(key)
+                            enteredKey = ""
+                            onDismiss()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            error = true
+                        } finally {
+                            saving = false
+                        }
+                    }
                 },
-                content = { Text(text = stringResource(R.string.save)) }
-            )
+            ) { Text(stringResource(R.string.save)) }
         },
         dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                content = { Text(text = stringResource(R.string.cancel)) }
-            )
-        }
+            TextButton(enabled = !saving, onClick = onDismiss) {
+                Text(text = stringResource(R.string.cancel))
+            }
+        },
     )
 }
 

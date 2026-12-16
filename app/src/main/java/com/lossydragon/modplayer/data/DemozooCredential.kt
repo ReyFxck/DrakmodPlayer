@@ -9,19 +9,18 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** The API token is encrypted by a device-bound key, never included in the APK. */
-internal object DemozooCredential {
-    private const val ALIAS = "drakmod.demozoo.api.v1"
+/** Encrypt a user credential with a service-specific, device-bound Android Keystore key. */
+private class DeviceApiCredential(private val alias: String) {
 
     @Synchronized
     private fun key(create: Boolean): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        (store.getKey(alias, null) as? SecretKey)?.let { return it }
         check(create) { "Key not available on this device" }
         return KeyGenerator.getInstance("AES", "AndroidKeyStore").apply {
             init(
                 KeyGenParameterSpec.Builder(
-                    ALIAS,
+                    alias,
                     KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
                 )
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -54,4 +53,19 @@ internal object DemozooCredential {
             cipher.doFinal(bytes.copyOfRange(12, bytes.size)).decodeToString()
         }.getOrDefault("")
     }
+}
+
+/** Keep the existing alias so an upgrade can still decrypt the user's saved Demozoo key. */
+internal object DemozooCredential {
+    private val credential = DeviceApiCredential("drakmod.demozoo.api.v1")
+
+    fun encrypt(value: String) = credential.encrypt(value)
+    fun decrypt(value: String) = credential.decrypt(value)
+}
+
+internal object ModArchiveCredential {
+    private val credential = DeviceApiCredential("drakmod.modarchive.api.v1")
+
+    fun encrypt(value: String) = credential.encrypt(value)
+    fun decrypt(value: String) = credential.decrypt(value)
 }

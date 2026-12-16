@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.lossydragon.modplayer.BuildConfig
 import com.lossydragon.modplayer.data.DemozooCredential
+import com.lossydragon.modplayer.data.ModArchiveCredential
 import com.lossydragon.modplayer.db.entity.ModuleEntity
 import com.lossydragon.modplayer.model.DiscoveryArtist
 import com.lossydragon.modplayer.model.DiscoveryPlay
@@ -21,12 +22,14 @@ import com.lossydragon.modplayer.model.discoveryKey
 import com.lossydragon.modplayer.model.discoveryMetadata
 import com.lossydragon.renderer.Player
 import com.lossydragon.renderer.RenderingBackend
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import timber.log.Timber
@@ -264,10 +267,37 @@ open class AppPreferences(context: Context) {
     suspend fun setGlobalSubSongs(v: Boolean) = set(globalSubSongs, v)
 
     /* Downloads */
-    private val modArchiveApiKey = stringPreferencesKey("mod_archive_api_key")
+    private val modArchiveApiKeyLegacy = stringPreferencesKey("mod_archive_api_key")
+    private val modArchiveApiKey = stringPreferencesKey("mod_archive_api_key_ciphertext")
+
+    /** One-time migration; leave the old value untouched if encryption is unavailable. */
+    private suspend fun migrateModArchiveKey() = withContext(Dispatchers.IO) {
+        try {
+            if (dataStore.data.first()[modArchiveApiKeyLegacy] == null) return@withContext
+            dataStore.edit { preferences ->
+                val legacy = preferences[modArchiveApiKeyLegacy] ?: return@edit
+                if (preferences[modArchiveApiKey] == null) {
+                    preferences[modArchiveApiKey] = ModArchiveCredential.encrypt(legacy)
+                }
+                preferences.remove(modArchiveApiKeyLegacy)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Do not expose the key or lose it if a device Keystore is temporarily unavailable.
+            Timber.w("ModArchive credential migration will be retried")
+        }
+    }
 
     /** The key the user typed in, blank when unset. */
-    fun getUserApiKeyFlow(): Flow<String> = flow(modArchiveApiKey, "")
+    fun getUserApiKeyFlow(): Flow<String> = dataStore.data
+        .map { preferences ->
+            preferences[modArchiveApiKey]?.let(ModArchiveCredential::decrypt)
+                ?: preferences[modArchiveApiKeyLegacy].orEmpty()
+        }
+        .onStart { migrateModArchiveKey() }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.IO)
 
     /** The key requests should use: the user's own, else the one compiled in (blank if none). */
     fun getApiKeyFlow(): Flow<String> =
@@ -275,7 +305,13 @@ open class AppPreferences(context: Context) {
 
     suspend fun getApiKey(): String = getApiKeyFlow().first()
 
-    suspend fun setUserApiKey(v: String) = set(modArchiveApiKey, v.trim())
+    suspend fun setUserApiKey(v: String) {
+        val encrypted = withContext(Dispatchers.IO) { ModArchiveCredential.encrypt(v) }
+        dataStore.edit {
+            it[modArchiveApiKey] = encrypted
+            it.remove(modArchiveApiKeyLegacy)
+        }
+    }
 
     /* Player */
     private val renderingBackend = intPreferencesKey("rendering_backend")

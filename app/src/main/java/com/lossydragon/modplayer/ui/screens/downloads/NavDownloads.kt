@@ -23,6 +23,7 @@ import com.lossydragon.modplayer.ui.screens.downloads.screen.DownloadHistoryScre
 import com.lossydragon.modplayer.ui.screens.downloads.screen.DownloadModuleScreen
 import com.lossydragon.modplayer.ui.screens.downloads.screen.DownloadResultScreen
 import com.lossydragon.modplayer.ui.screens.preferences.section.DemozooKeyDialog
+import com.lossydragon.modplayer.ui.screens.preferences.section.ModArchiveKeyDialog
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -86,6 +87,10 @@ fun NavDownloads(
     val radioActive by downloadsViewModel.radioActive.collectAsStateWithLifecycle()
     val prefs = rememberAppPreferences()
     val favoriteArtists by downloadsViewModel.favoriteArtists.collectAsStateWithLifecycle()
+    var showArchiveDialog by remember { mutableStateOf(false) }
+    if (showArchiveDialog) {
+        ModArchiveKeyDialog(onDismiss = { showArchiveDialog = false })
+    }
     var showDemozooDialog by remember { mutableStateOf(false) }
     if (showDemozooDialog) {
         DemozooKeyDialog(onDismiss = { showDemozooDialog = false })
@@ -152,6 +157,7 @@ fun NavDownloads(
                     hasApiKey = hasApiKey,
                     hasDemozooKey = hasDemozooKey,
                     onConfigureDemozoo = { showDemozooDialog = true },
+                    onConfigureModArchive = { showArchiveDialog = true },
                     snackbarHostState = snackbarHostState,
                     onBack = onBack,
                     onSearch = { query, type ->

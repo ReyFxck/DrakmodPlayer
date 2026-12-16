@@ -160,7 +160,7 @@
     <string name="pref_api_key">Mod Archive API key</string>
     <string name="pref_api_key_builtin">Using the built-in key</string>
     <string name="pref_api_key_custom">Using your own key</string>
-    <string name="pref_api_key_desc">Search uses The Mod Archive\'s XML API, which needs a key. Keys are issued by The Mod Archive on request. Leave empty to use the built-in key, if this build has one.</string>
+    <string name="pref_api_key_desc">Search uses The Mod Archive\'s XML API, which needs a key. Your key is encrypted on this device. Leave empty to use the built-in key, if this build has one.</string>
     <string name="pref_request_api_key">Request an API key</string>
     <string name="pref_api_key_label">API key</string>
     <string name="pref_audio_api">Audio API</string>
