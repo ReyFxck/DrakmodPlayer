@@ -58,4 +58,7 @@ data class NoteCell(
     val effect2TypeStr: String = effectStr(fx2Type)
 
     val effect2ParamStr: String = if (fx2Type >= 0) HEX2[fx2Param and 0xFF] else ".."
+
+    val effectText: String = effectTypeStr + effectParamStr
+    val effect2Text: String = effect2TypeStr + effect2ParamStr
 }

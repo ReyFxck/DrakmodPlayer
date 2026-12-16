@@ -47,8 +47,10 @@
     <string name="desc_next">Next</string>
     <string name="desc_open_queue">Open Queue</string>
     <string name="desc_pause">Pause</string>
-    <string name="desc_fit_channels">Fit all channels (notes only)</string>
+    <string name="desc_fit_channels">Fit all channels</string>
     <string name="desc_full_pattern">Show full tracker columns</string>
+    <string name="desc_fit_notes">Show notes only in compact view</string>
+    <string name="desc_fit_details">Show notes, instruments and effects in compact view</string>
     <string name="desc_player_view">Switch view</string>
     <string name="desc_collapse_player_controls">Collapse player controls</string>
     <string name="desc_expand_player_controls">Expand player controls</string>

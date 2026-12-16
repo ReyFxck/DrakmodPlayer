@@ -352,6 +352,7 @@ private fun PlayerScreenContent(
 
     var controlsCollapsed by rememberSaveable { mutableStateOf(false) }
     var fitChannels by rememberSaveable { mutableStateOf(false) }
+    var fitDetails by rememberSaveable { mutableStateOf(true) }
     val configuration = LocalConfiguration.current
     val landscape = configuration.screenWidthDp > configuration.screenHeightDp
     var controlsDrag by remember { mutableFloatStateOf(0f) }
@@ -407,6 +408,24 @@ private fun PlayerScreenContent(
                             label = { Text("${patternData.numChannels} CH") },
                             modifier = Modifier.semantics { contentDescription = description },
                         )
+                        if (fitChannels) {
+                            val detailsDescription = stringResource(
+                                if (fitDetails) {
+                                    R.string.desc_fit_notes
+                                } else {
+                                    R.string.desc_fit_details
+                                },
+                            )
+                            FilterChip(
+                                selected = fitDetails,
+                                onClick = { fitDetails = !fitDetails },
+                                label = { Text("INS/FX") },
+                                modifier = Modifier.semantics {
+                                    contentDescription =
+                                        detailsDescription
+                                },
+                            )
+                        }
                     }
                     IconButton(
                         onClick = { onAction(PlayerAction.OnPlayerView) },
@@ -561,6 +580,7 @@ private fun PlayerScreenContent(
                         currentRow = { row.value },
                         showRowNumbers = state.showRowNumbers,
                         fitChannels = fitChannels,
+                        fitDetails = fitDetails,
                     )
 
                     PlayerView.CHANNELS -> ChannelView(

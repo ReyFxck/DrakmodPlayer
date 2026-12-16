@@ -59,9 +59,9 @@ internal fun BreadCrumbs(
                             enabled = !isLast,
                             colors = AssistChipDefaults.assistChipColors(
                                 disabledContainerColor =
-                                    MaterialTheme.colorScheme.secondaryContainer,
+                                MaterialTheme.colorScheme.secondaryContainer,
                                 disabledLabelColor =
-                                    MaterialTheme.colorScheme.onSecondaryContainer,
+                                MaterialTheme.colorScheme.onSecondaryContainer,
                             ),
                             border = if (isLast) {
                                 null

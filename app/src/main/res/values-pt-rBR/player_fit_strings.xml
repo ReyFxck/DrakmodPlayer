@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="desc_fit_channels">Mostrar todos os canais (apenas notas)</string>
+    <string name="desc_fit_channels">Mostrar todos os canais</string>
     <string name="desc_full_pattern">Mostrar colunas completas do tracker</string>
+    <string name="desc_fit_notes">Mostrar apenas notas na visão compacta</string>
+    <string name="desc_fit_details">Mostrar notas, instrumentos e efeitos na visão compacta</string>
     <string name="pref_request_api_key">Solicitar chave da API</string>
     <string name="search_open_public_archive">Abrir ModArchive sem chave</string>
     <string name="search_paste_archive_link">Colar link do ModArchive</string>

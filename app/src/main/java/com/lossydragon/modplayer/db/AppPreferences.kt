@@ -152,8 +152,9 @@ open class AppPreferences(context: Context) {
     private val playsJson = stringPreferencesKey("discovery_plays")
 
     private inline fun <reified T> decodeList(value: String?): List<T> =
-        runCatching { if (value.isNullOrBlank()) emptyList() else Json.decodeFromString(value) }
-            .getOrDefault(emptyList())
+        runCatching<List<T>> {
+            if (value.isNullOrBlank()) emptyList() else Json.decodeFromString<List<T>>(value)
+        }.getOrDefault(emptyList())
 
     fun getFavoriteArtistsFlow(): Flow<List<DiscoveryArtist>> = discoveryStore.data
         .map { decodeList<DiscoveryArtist>(it[artistFavoritesJson]) }.distinctUntilChanged()

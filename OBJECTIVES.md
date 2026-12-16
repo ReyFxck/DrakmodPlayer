@@ -571,3 +571,13 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
   with an FFT on a background thread. Existing view ordinals are preserved.
 - Signing workflow accepts the four existing GitHub Actions secrets; signing
   material is private and not committed. Fork releases use their own certificate.
+
+### Compact player details
+
+- The landscape overview defaults to note, instrument, primary effect and
+  secondary/volume effect when present. Narrow channels stack fields without
+  losing effect-only events; wider channels retain a single-line layout.
+- The INS/FX chip switches to notes-only on demand. Instrument colors remain
+  visible in both modes. Full-size columns also reserve space for both effects.
+- Fixed generic discovery preference decoding so the new feature batch can
+  compile. CI and actual device legibility must still be verified.
