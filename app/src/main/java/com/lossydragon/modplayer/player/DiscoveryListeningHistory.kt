@@ -36,7 +36,7 @@ class DiscoveryListeningHistory(
             override fun onEvents(player: Player, events: Player.Events) {
                 val path = this@DiscoveryListeningHistory.player.queueFlow.value
                     .getOrNull(player.currentMediaItemIndex)?.filePath
-                if (path == null || path != lastPlayedPath && path !in registered) {
+                if (path == null || (path != lastPlayedPath && path !in registered)) {
                     lastPlayedPath = null
                 }
                 if (!player.isPlaying || path == null || path == lastPlayedPath) return

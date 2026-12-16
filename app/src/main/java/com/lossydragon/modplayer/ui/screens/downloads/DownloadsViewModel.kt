@@ -208,8 +208,11 @@ class DownloadsViewModel(
                 }.filter(filter::accepts)
 
                 DiscoveryStation.DEMOZOO -> demozoo.randomCandidates(year, filter).getOrThrow()
+
                 DiscoveryStation.FAVORITES -> favorites.value.filter(filter::accepts)
+
                 DiscoveryStation.TOP -> topPlayed(plays.value).take(50).filter(filter::accepts)
+
                 DiscoveryStation.RECENT -> plays.value.map { it.module }.filter(filter::accepts)
             }
         },
@@ -262,7 +265,9 @@ class DownloadsViewModel(
                 is ResultRequest.Smart -> combine(plays, favorites) { records, saved ->
                     val modules = when (request.type) {
                         SmartList.TOP -> topPlayed(records)
+
                         SmartList.RECENT -> records.map { it.module }
+
                         SmartList.SAMPLE_NAMES -> request.seed?.let {
                             relatedSamples(it, records, saved)
                         }.orEmpty()
@@ -641,6 +646,7 @@ class DownloadsViewModel(
         searchState.value = DownloadSearchState(
             title = when (request) {
                 ResultRequest.Favorites -> UiText.Res(R.string.discovery_favorites)
+
                 is ResultRequest.Smart -> UiText.Res(
                     when (request.type) {
                         SmartList.TOP -> R.string.discovery_top
