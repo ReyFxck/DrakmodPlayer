@@ -531,3 +531,23 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
   passou a exigir chave autorizada em novembro de 2026. Nenhum bypass de
   chaves ou scraping automático do ModArchive. A consulta pública `q=2026 .xm` foi verificada no navegador com três resultados de eventos de 2026. Testar no aparelho: busca
   anual, avatares e player compacto; a CI precisa validar o lote.
+
+### Rádio, favoritos e índice completo Scene.org
+
+- Substituída a busca anual parcial pelo índice público `ls-lR.gz` oficial.
+  Cache diário em memória/disco, fallback ao último índice válido e caminhos
+  de eventos reais; arquivos temporários removidos após falha.
+- Filtros de formato e tamanho, navegação por ano, Random e rádio contínua
+  para a Scene.org, com seleção sem repetição imediata quando há alternativas.
+- Rádio antecipa até duas próximas faixas e mantém histórico curto, sem
+  manter uma fila enorme. Encerrar rádio impede reposição automática; a
+  música atual e as faixas já enfileiradas não são interrompidas.
+- Ouvir online usa cache privado (20 MiB por módulo, alvo 160 MiB no total,
+  preservando os arquivos da fila), validação nativa e sem exigir pasta.
+  Download permanente ainda utiliza a pasta escolhida pelo usuário.
+- Favoritos persistentes por catálogo, independentes de downloads e chave
+  da ModArchive. Não há rankings inventados ou autores inferidos.
+- Testes de índice, filtros, identidade dos favoritos e repetição da rádio.
+- Próximos objetivos: novas APIs documentadas e autorizadas, estações
+  Modland/ModArchive, favoritos de artistas, playlists inteligentes,
+  rankings reais, visualizadores e exploração por samples.

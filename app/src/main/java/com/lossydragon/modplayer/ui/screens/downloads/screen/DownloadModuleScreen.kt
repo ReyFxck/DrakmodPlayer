@@ -18,8 +18,11 @@ import androidx.compose.ui.tooling.preview.*
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lossydragon.modplayer.R
+import com.lossydragon.modplayer.data.CatalogueFilter
+import com.lossydragon.modplayer.db.entity.ModuleEntity
 import com.lossydragon.modplayer.model.Module
 import com.lossydragon.modplayer.model.ModuleResult
+import com.lossydragon.modplayer.model.discoveryKey
 import com.lossydragon.modplayer.ui.components.BackButton
 import com.lossydragon.modplayer.ui.components.ConfirmDialog
 import com.lossydragon.modplayer.ui.components.MessageBox
@@ -33,6 +36,7 @@ import com.lossydragon.modplayer.ui.theme.AppTheme
 import com.lossydragon.modplayer.util.asString
 import com.lossydragon.modplayer.util.shareLink
 import java.util.UUID
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun DownloadModuleScreen(
@@ -41,14 +45,17 @@ internal fun DownloadModuleScreen(
     moduleId: Int,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    onPlay: (Module) -> Unit,
+    onPlay: (ModuleEntity) -> Unit,
     publicModule: Module? = null,
     randomType: SearchType? = null,
     randomYear: Int? = null,
+    randomFilter: CatalogueFilter = CatalogueFilter(),
     onMoreArtist: (Module) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val state by viewModel.moduleResultState.collectAsStateWithLifecycle()
+    val favorites by viewModel.favorites.collectAsStateWithLifecycle()
 
     var showDeleteDialog by remember { mutableStateOf(false) }
     val folderPicker = rememberLauncherForActivityResult(
@@ -59,11 +66,19 @@ internal fun DownloadModuleScreen(
     // Once per entry (the ViewModel is shared, so its result may be another entry's),
     // and again if the result was lost with the process.
     val detailKey = rememberSaveable { UUID.randomUUID().toString() }
-    LaunchedEffect(moduleId, publicModule, randomType, randomYear) {
+    LaunchedEffect(moduleId, publicModule, randomType, randomYear, randomFilter) {
         if (viewModel.claimDetail(detailKey) || state.result == null) {
             when {
-                publicModule != null -> viewModel.showPublicModule(publicModule, randomYear)
-                randomType != null -> viewModel.getRandomModule(randomType, randomYear)
+                publicModule != null -> viewModel.showPublicModule(
+                    publicModule,
+                    randomYear,
+                    randomFilter,
+                )
+                randomType != null -> viewModel.getRandomModule(
+                    randomType,
+                    randomYear,
+                    randomFilter,
+                )
                 else -> viewModel.getModuleById(moduleId)
             }
         }
@@ -100,11 +115,17 @@ internal fun DownloadModuleScreen(
         state = state,
         onBack = onBack,
         onShowDialog = { showDeleteDialog = it },
-        onPlay = onPlay,
+        onPlay = { module ->
+            scope.launch { viewModel.preparePlayback(module)?.let(onPlay) }
+        },
         onDownloadModule = viewModel::downloadModule,
         onRandomModule = viewModel::randomFromCurrentSource,
         allowRandom = publicModule?.downloadRoot != "TheModArchive",
         onMoreArtist = onMoreArtist,
+        isFavorite = state.result?.module?.let { module ->
+            favorites.any { it.discoveryKey == module.discoveryKey }
+        } ?: false,
+        onFavorite = viewModel::toggleFavorite,
     )
 }
 
@@ -119,7 +140,9 @@ private fun DownloadModuleContent(
     modifier: Modifier = Modifier,
     onPlay: (Module) -> Unit,
     allowRandom: Boolean = true,
-    onMoreArtist: (Module) -> Unit = {}
+    onMoreArtist: (Module) -> Unit = {},
+    isFavorite: Boolean = false,
+    onFavorite: (Module) -> Unit = {}
 ) {
     val resource = LocalResources.current
     Scaffold(
@@ -139,6 +162,29 @@ private fun DownloadModuleContent(
                 },
                 navigationIcon = { BackButton(onBack = onBack) },
                 actions = {
+                    state.result?.module?.let { module ->
+                        IconButton(onClick = { onFavorite(module) }) {
+                            Icon(
+                                if (isFavorite) {
+                                    Icons.Default.Favorite
+                                } else {
+                                    Icons.Default.FavoriteBorder
+                                },
+                                contentDescription = stringResource(
+                                    if (isFavorite) {
+                                        R.string.discovery_unfavorite
+                                    } else {
+                                        R.string.discovery_favorite
+                                    },
+                                ),
+                                tint = if (isFavorite) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    LocalContentColor.current
+                                },
+                            )
+                        }
+                    }
                     if (state.moduleExists) {
                         IconButton(
                             onClick = { onShowDialog(true) },
@@ -197,11 +243,15 @@ private fun DownloadModuleContent(
                             modifier = progressModifier,
                         )
 
-                        else -> Spacer(
-                            modifier = Modifier.height(
-                                WavyProgressIndicatorDefaults.LinearContainerHeight
+                        else -> if (state.isPreviewing) {
+                            LinearWavyProgressIndicator(modifier = progressModifier)
+                        } else {
+                            Spacer(
+                                modifier = Modifier.height(
+                                    WavyProgressIndicatorDefaults.LinearContainerHeight,
+                                ),
                             )
-                        )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(4.dp))
@@ -209,78 +259,57 @@ private fun DownloadModuleContent(
                     val module = state.result?.module
                     val isDownloading = state.downloadStatus is DownloadStatus.Loading ||
                         state.downloadStatus is DownloadStatus.Progress
-                    val buttonLabel = when {
-                        state.isLoading -> stringResource(R.string.loading)
-
-                        isDownloading -> when (val s = state.downloadStatus) {
-                            is DownloadStatus.Progress ->
-                                stringResource(R.string.value_percent, s.percent.toInt())
-
-                            else -> stringResource(R.string.downloading)
-                        }
-
-                        state.moduleExists -> stringResource(R.string.play)
-
-                        else -> stringResource(R.string.download)
-                    }
-                    val buttonIcon = when {
-                        state.isLoading || isDownloading -> null
-                        state.moduleExists -> Icons.Default.PlayArrow
-                        else -> Icons.Default.Download
+                    val busy = state.isLoading || isDownloading || state.isPreviewing
+                    val buttonLabel = if (state.isPreviewing || state.isLoading) {
+                        stringResource(R.string.loading)
+                    } else {
+                        stringResource(R.string.discovery_listen)
                     }
                     val buttonShape = ButtonDefaults.shapesFor(ActionButtonHeight).shape
 
-                    Row(
+                    Button(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = 16.dp)
+                            .heightIn(min = ActionButtonHeight),
+                        shape = buttonShape,
+                        enabled = !busy && module != null,
+                        onClick = { module?.let(onPlay) },
+                    ) {
+                        ActionButtonContent(Icons.Default.PlayArrow, buttonLabel)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        content = {
-                            Button(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = ActionButtonHeight),
-                                shape = buttonShape,
-                                contentPadding = ButtonDefaults.contentPaddingFor(
-                                    buttonHeight = ActionButtonHeight,
-                                    hasStartIcon = buttonIcon != null,
-                                ),
-                                enabled = !state.isLoading && !isDownloading &&
-                                    module != null,
-                                onClick = {
-                                    if (state.moduleExists) {
-                                        module?.let { onPlay(it) }
-                                    } else {
-                                        module?.let { onDownloadModule(it) }
-                                    }
-                                },
-                                content = {
-                                    ActionButtonContent(
-                                        icon = buttonIcon,
-                                        label = buttonLabel,
-                                    )
-                                }
-                            )
-                            if (allowRandom) {
-                                FilledTonalButton(
-                                    modifier = Modifier.heightIn(min = ActionButtonHeight),
-                                    shape = buttonShape,
-                                    contentPadding = ButtonDefaults.contentPaddingFor(
-                                        buttonHeight = ActionButtonHeight,
-                                        hasStartIcon = true,
-                                    ),
-                                    enabled = !state.isLoading && !isDownloading,
-                                    onClick = onRandomModule,
-                                    content = {
-                                        ActionButtonContent(
-                                            icon = Icons.Default.Shuffle,
-                                            label = stringResource(R.string.random),
-                                        )
-                                    }
+                    ) {
+                        if (!state.moduleExists) {
+                            val downloadLabel = when (val status = state.downloadStatus) {
+                                is DownloadStatus.Progress ->
+                                    stringResource(R.string.value_percent, status.percent.toInt())
+                                is DownloadStatus.Loading -> stringResource(R.string.downloading)
+                                else -> stringResource(R.string.download)
+                            }
+                            FilledTonalButton(
+                                modifier = Modifier.weight(1f),
+                                enabled = !busy && module != null,
+                                onClick = { module?.let(onDownloadModule) },
+                            ) {
+                                ActionButtonContent(Icons.Default.Download, downloadLabel)
+                            }
+                        }
+                        if (allowRandom) {
+                            OutlinedButton(
+                                modifier = Modifier.weight(1f),
+                                enabled = !busy,
+                                onClick = onRandomModule,
+                            ) {
+                                ActionButtonContent(
+                                    Icons.Default.Shuffle,
+                                    stringResource(R.string.random),
                                 )
                             }
                         }
-                    )
+                    }
                 }
             }
         },

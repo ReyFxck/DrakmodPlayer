@@ -14,6 +14,7 @@ import io.ktor.utils.io.readAvailable
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URI
+import java.util.zip.GZIPInputStream
 import java.util.zip.ZipFile
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
@@ -30,10 +31,11 @@ import kotlinx.serialization.json.Json
 class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
     private val index = File(cacheDir, "modland-allmods.zip")
     private val indexLock = Mutex()
-    private val sceneYearLock = Mutex()
-    private var cachedSceneYear: Int? = null
-    private var cachedSceneYearAt = 0L
-    private var cachedSceneModules: List<Module> = emptyList()
+    private val sceneIndex = File(cacheDir, "scene-ls-lR.gz")
+    private val sceneLock = Mutex()
+    private var cachedSceneIndex: List<Module>? = null
+    private var cachedSceneAt = 0L
+    private val sceneJson = Json { ignoreUnknownKeys = true }
 
     suspend fun searchModland(
         query: String,
@@ -62,9 +64,8 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
                         val searchPath = catalogueSearchKey(path)
                         if (!terms.all { searchPath.contains(it) }) continue
                         val module = modlandModule(line) ?: continue
-                        if (artistOnly && catalogueSearchKey(module.artist) != catalogueSearchKey(query)) {
-                            continue
-                        }
+                        val exactArtist = catalogueSearchKey(module.artist)
+                        if (artistOnly && exactArtist != catalogueSearchKey(query)) continue
                         if (total / PAGE_SIZE + 1 == page) matches.add(module)
                         total++
                     }
@@ -84,7 +85,7 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
         val bytes = fetchBytes("https://files.scene.org/api/search/", MAX_JSON_BYTES) {
             parameter("q", query.take(90))
         }
-        val response = Json { ignoreUnknownKeys = true }.decodeFromString<SceneResponse>(
+        val response = sceneJson.decodeFromString<SceneResponse>(
             bytes.decodeToString(),
         )
         check(response.success) { "Scene.org search unavailable" }
@@ -94,44 +95,100 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
     }
 
     /** An event's archive year is not necessarily the exact composition date. */
-    suspend fun searchSceneYear(year: Int, page: Int): Result<SearchListResult> = search {
-        val matches = sceneYearModules(year)
+    suspend fun searchSceneYear(
+        year: Int,
+        page: Int,
+        filter: CatalogueFilter = CatalogueFilter()
+    ): Result<SearchListResult> = search {
+        val matches = sceneYearModules(year, filter)
         val offset = ((page - 1) * PAGE_SIZE).coerceAtLeast(0)
         pageResult(matches.drop(offset).take(PAGE_SIZE), matches.size)
     }
 
-    suspend fun randomSceneYear(year: Int): Result<SearchListResult> = search {
-        val module = sceneYearModules(year).randomOrNull()
+    suspend fun randomSceneYear(
+        year: Int,
+        filter: CatalogueFilter = CatalogueFilter()
+    ): Result<SearchListResult> = search {
+        val module = sceneYearModules(year, filter).randomOrNull()
         pageResult(listOfNotNull(module), if (module == null) 0 else 1)
     }
 
-    private suspend fun sceneYearModules(year: Int): List<Module> = sceneYearLock.withLock {
-        require(year in 1987..2100)
+    /** One refresh serves all years, random queues and formats without repeated API queries. */
+    private suspend fun sceneModules(): List<Module> = sceneLock.withLock {
         val now = System.currentTimeMillis()
-        if (cachedSceneYear == year && now - cachedSceneYearAt in 0L until YEAR_CACHE_MS) {
-            return@withLock cachedSceneModules
+        val cached = cachedSceneIndex
+        if (cached != null && now - cachedSceneAt in 0L until SCENE_CACHE_MS) {
+            return@withLock cached
         }
-
-        // Use the documented keyword search; only accept exact /parties/YYYY/ entries.
-        // Cache one year's results so paging and repeated Random do not spam the archive.
-        val matches = mutableListOf<Module>()
-        var failure: Exception? = null
-        for (extension in listOf("xm", "it", "s3m", "mod", "mptm")) {
+        val pending = File(sceneIndex.parentFile, "scene-ls-lR.pending")
+        val fresh = sceneIndex.isFile && now - sceneIndex.lastModified() in 0L until SCENE_CACHE_MS
+        val disk = if (fresh) {
             try {
-                matches += fetchSceneModules("$year .$extension").filter {
-                    it.date == year.toString()
-                }
+                readSceneFile(sceneIndex).takeIf { it.isNotEmpty() }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                failure = e
+            } catch (_: Exception) {
+                sceneIndex.delete()
+                null
             }
+        } else {
+            null
         }
-        if (matches.isEmpty()) failure?.let { throw it }
-        cachedSceneModules = matches.distinctBy { it.url }
-        cachedSceneYear = year
-        cachedSceneYearAt = now
-        cachedSceneModules
+        val modules = try {
+            disk ?: run {
+                val bytes = fetchBytes(
+                    "https://archive.scene.org/ls-lR.gz",
+                    MAX_ZIP_BYTES,
+                    requestTimeout = 120_000,
+                )
+                pending.writeBytes(bytes)
+                val parsed = readSceneFile(pending)
+                check(parsed.isNotEmpty()) { "Scene.org index contains no supported modules" }
+                check(pending.renameTo(sceneIndex)) { "Could not save Scene.org index" }
+                parsed
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            cached ?: if (sceneIndex.isFile && !fresh) readSceneFile(sceneIndex) else throw e
+        } finally {
+            pending.delete()
+        }
+        check(modules.isNotEmpty()) { "Scene.org index contains no supported modules" }
+        cachedSceneIndex = modules
+        cachedSceneAt = now
+        modules
+    }
+
+    private suspend fun readSceneFile(file: File): List<Module> {
+        val context = kotlinx.coroutines.currentCoroutineContext()
+        return GZIPInputStream(file.inputStream().buffered()).bufferedReader().use { reader ->
+            readSceneArchive(reader) { context.ensureActive() }
+        }
+    }
+
+    private suspend fun sceneYearModules(year: Int, filter: CatalogueFilter): List<Module> {
+        require(year in 1987..2100)
+        return sceneModules().filter { it.date == year.toString() && filter.accepts(it) }
+    }
+
+    /** Random candidates are unique so a station need not keep repeating the same song. */
+    suspend fun sceneRadioCandidates(
+        year: Int? = null,
+        filter: CatalogueFilter = CatalogueFilter()
+    ): Result<List<Module>> = withContext(Dispatchers.IO) {
+        try {
+            val tracks = if (year != null) {
+                sceneYearModules(year, filter)
+            } else {
+                sceneModules().filter(filter::accepts)
+            }
+            Result.success(tracks.shuffled())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     suspend fun randomModland(): Result<SearchListResult> = search {
@@ -161,28 +218,9 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
         }
     }
 
-    /** Scene.org has search, not a random endpoint. Sample supported search results. */
-    suspend fun randomScene(): Result<SearchListResult> {
-        val randomFormats = listOf(
-            "xm", "it", "s3m", "mod", "mptm", "mo3", "669", "mtm",
-            "med", "okt", "far", "dbm", "dsm", "ult", "stm", "amf",
-            "sfx", "psm", "gdm", "ptm", "umx", "mdl", "dtm",
-        )
-        for (extension in randomFormats.shuffled()) {
-            val result = searchScene(".$extension", 1)
-            val first = result.getOrElse { return Result.failure(it) }
-            if (first.results == 0) continue
-            val page = Random.nextInt(1, first.totalpages + 1)
-            val candidates = if (page == 1) {
-                first
-            } else {
-                searchScene(".$extension", page).getOrElse { return Result.failure(it) }
-            }
-            candidates.module.randomOrNull()?.let {
-                return Result.success(pageResult(listOf(it), 1))
-            }
-        }
-        return Result.success(pageResult(emptyList(), 0))
+    suspend fun randomScene(): Result<SearchListResult> = search {
+        val module = sceneModules().randomOrNull()
+        pageResult(listOfNotNull(module), if (module == null) 0 else 1)
     }
 
     private suspend fun refreshIndex() {
@@ -214,8 +252,13 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
     private suspend fun fetchBytes(
         url: String,
         maxBytes: Int,
+        requestTimeout: Long = 30_000,
         configure: HttpRequestBuilder.() -> Unit = {}
-    ): ByteArray = client.withModuleResponse(url, configure = configure) { response ->
+    ): ByteArray = client.withModuleResponse(
+        url,
+        requestTimeout = requestTimeout,
+        configure = configure,
+    ) { response ->
         val channel = response.bodyAsChannel()
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(16 * 1024)
@@ -256,7 +299,7 @@ private const val MAX_TEXT_BYTES = 130L * 1024 * 1024
 private const val MAX_JSON_BYTES = 2 * 1024 * 1024
 private const val MAX_MODULE_BYTES = 20L * 1024 * 1024
 private const val WEEK_MS = 7L * 24 * 60 * 60 * 1000
-private const val YEAR_CACHE_MS = 15L * 60 * 1000
+private const val SCENE_CACHE_MS = 24L * 60 * 60 * 1000
 
 private val trackerExtensions = setOf(
     "mod", "xm", "s3m", "it", "mptm", "669", "stm", "med", "mtm", "okt",

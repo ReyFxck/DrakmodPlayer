@@ -13,6 +13,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.lossydragon.modplayer.BuildConfig
 import com.lossydragon.modplayer.db.entity.ModuleEntity
+import com.lossydragon.modplayer.model.Module
+import com.lossydragon.modplayer.model.discoveryKey
 import com.lossydragon.renderer.Player
 import com.lossydragon.renderer.RenderingBackend
 import kotlinx.coroutines.flow.Flow
@@ -49,6 +51,12 @@ private val Context.queueStore by preferencesDataStore(
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
 )
 
+/** Favorites change independently of the frequently rewritten playback preferences. */
+private val Context.discoveryStore by preferencesDataStore(
+    name = "discovery_favorites",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+)
+
 /** materialkolor PaletteStyle names in the enum order older builds persisted as an ordinal. */
 private val LEGACY_PALETTE_STYLES = listOf(
     "TonalSpot", "Neutral", "Vibrant", "Expressive", "Rainbow",
@@ -74,6 +82,7 @@ open class AppPreferences(context: Context) {
 
     private val dataStore: DataStore<Preferences> = context.dataStore
     private val queueStore: DataStore<Preferences> = context.queueStore
+    private val discoveryStore: DataStore<Preferences> = context.discoveryStore
 
     private fun <T> flow(key: Preferences.Key<T>, default: T): Flow<T> =
         dataStore.data.map { it[key] ?: default }.distinctUntilChanged()
@@ -90,6 +99,33 @@ open class AppPreferences(context: Context) {
     suspend fun resetAll() {
         dataStore.edit { it.clear() }
         queueStore.edit { it.clear() }
+        discoveryStore.edit { it.clear() }
+    }
+
+    private val favoritesJson = stringPreferencesKey("favorites")
+
+    private fun decodeFavorites(json: String?): List<Module> = try {
+        if (json.isNullOrBlank()) emptyList() else Json.decodeFromString(json)
+    } catch (e: Exception) {
+        Timber.w(e, "Unable to read discovery favorites")
+        emptyList()
+    }
+
+    fun getDiscoveryFavoritesFlow(): Flow<List<Module>> =
+        discoveryStore.data.map { decodeFavorites(it[favoritesJson]) }.distinctUntilChanged()
+
+    suspend fun toggleDiscoveryFavorite(module: Module) {
+        discoveryStore.edit { preferences ->
+            val current = decodeFavorites(preferences[favoritesJson])
+            val key = module.discoveryKey
+            val updated = if (current.any { it.discoveryKey == key }) {
+                current.filterNot { it.discoveryKey == key }
+            } else {
+                require(current.size < 1000) { "Favorite limit reached (1000)" }
+                listOf(module.copy(comment = "", instruments = "")) + current
+            }
+            preferences[favoritesJson] = Json.encodeToString(updated)
+        }
     }
 
     /* Debug */

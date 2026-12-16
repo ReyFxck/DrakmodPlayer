@@ -37,12 +37,42 @@ class PublicModuleCatalogTest {
     fun scenePartyYearsComeOnlyFromTheEventPath() {
         val track = sceneModule("/parties/2026/event/tracked_music/song.xm", 1234)!!
         assertEquals("2026", track.date)
-        assertEquals("https://files.scene.org/view/parties/2026/event/tracked_music/song.xm", track.infopage)
+        assertEquals(
+            "https://files.scene.org/view/parties/2026/event/tracked_music/song.xm",
+            track.infopage,
+        )
         assertEquals(1997, scenePartyYear("/parties/1997/event/song.mod"))
         assertNull(scenePartyYear("/music/2026/song.it"))
         assertNull(scenePartyYear("/parties/20260/event/song.it"))
         assertNull(scenePartyYear("/parties/banana/event/song.it"))
         assertEquals("", sceneModule("/music/artist/2025.it", 1234)!!.date)
+    }
+
+    @Test
+    fun archiveIndexIncludesActualYearPathsNotJustFilenames() {
+        val sample = """
+            pub/parties/2026/example/tracked_music:
+            total 123
+            -rw-rw-r-- 1 ftp ftpadmins 12345 Aug  1 2026 Not named after year.xm
+            -rw-rw-r-- 1 ftp ftpadmins 567890 Aug  1 2026 larger.it
+            lrwxrwxrwx 1 ftp ftpadmins 123 Aug  1 2026 link.mod -> real.mod
+            -rw-rw-r-- 1 ftp ftpadmins 5678 Aug  1 2026 package.zip
+
+            pub/music/artists/example:
+            -rw-rw-r-- 1 ftp ftpadmins 8888 Jan  1 1999 2026.mod
+
+            mirrors/parties/2026:
+            -rw-rw-r-- 1 ftp ftpadmins 4444 Aug  1 2026 ignored.mod
+        """.trimIndent()
+        val tracks = readSceneArchive(sample.reader().buffered())
+        assertEquals(3, tracks.size)
+        assertEquals(2, tracks.count { it.date == "2026" })
+        assertEquals("Not named after year.xm", tracks.first().filename)
+        assertEquals(
+            listOf("Not named after year.xm"),
+            tracks.filter(CatalogueFilter("XM", 256)::accepts).map { it.filename },
+        )
+        assertEquals(2, tracks.count(CatalogueFilter(maxKiB = 256)::accepts))
     }
 
     @Test

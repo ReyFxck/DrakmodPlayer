@@ -333,7 +333,8 @@ fun PatternView(
                                     colors.empty
                                 } else {
                                     val instrument = compactInstruments[r][ch]
-                                    val tint = compactPalette[(instrument - 1) % compactPalette.size]
+                                    val paletteIndex = (instrument - 1) % compactPalette.size
+                                    val tint = compactPalette[paletteIndex]
                                     if (r == row) {
                                         lerp(tint, colors.currentRowNumber, 0.55f)
                                     } else {

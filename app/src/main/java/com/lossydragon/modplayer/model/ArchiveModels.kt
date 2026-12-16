@@ -252,3 +252,11 @@ data class ModuleData(
 data class Items(
     @XmlSerialName("item", "", "") val item: List<Item> = emptyList()
 )
+
+/** Do not collide across catalogues whose numeric IDs are unrelated. */
+internal val Module.discoveryKey: String
+    get() = if (downloadRoot == "TheModArchive" && id > 0) {
+        "modarchive:$id"
+    } else {
+        url
+    }

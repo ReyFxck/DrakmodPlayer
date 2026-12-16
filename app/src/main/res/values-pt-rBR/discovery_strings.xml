@@ -11,4 +11,14 @@
     <string name="discovery_view_source">Ver fonte original</string>
     <string name="discovery_event_year">Evento %s</string>
     <string name="discovery_license_unknown">O catálogo não informou uma licença. Consulte a fonte original antes de reutilizar a música.</string>
+    <string name="discovery_favorites">Favoritos</string>
+    <string name="discovery_favorite">Adicionar aos favoritos</string>
+    <string name="discovery_unfavorite">Remover dos favoritos</string>
+    <string name="discovery_listen">Ouvir</string>
+    <string name="discovery_format_filter">Formato</string>
+    <string name="discovery_any">Todos</string>
+    <string name="discovery_size_filter">Tamanho máximo</string>
+    <string name="discovery_stop_radio">Encerrar rádio</string>
+    <string name="discovery_radio_year">Rádio · %d</string>
+    <string name="discovery_radio_all">Rádio · todos os anos</string>
 </resources>

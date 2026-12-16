@@ -7,11 +7,13 @@ import com.lossydragon.modplayer.core.FileLoggingTree
 import com.lossydragon.modplayer.data.DownloadHistoryRepository
 import com.lossydragon.modplayer.data.ModArchiveService
 import com.lossydragon.modplayer.data.ModuleRepository
+import com.lossydragon.modplayer.data.OnlineModuleCache
 import com.lossydragon.modplayer.data.PlaylistRepository
 import com.lossydragon.modplayer.data.PublicModuleCatalog
 import com.lossydragon.modplayer.data.SafDataSource
 import com.lossydragon.modplayer.db.AppDatabase
 import com.lossydragon.modplayer.db.AppPreferences
+import com.lossydragon.modplayer.player.DiscoveryRadio
 import com.lossydragon.modplayer.player.Engine
 import com.lossydragon.modplayer.player.ModPlayer
 import com.lossydragon.modplayer.player.PlayerEngine
@@ -48,7 +50,9 @@ val appModule = module {
     viewModel { ComposerViewModel(androidContext()) }
     viewModel { FileBrowserViewModel(get(), get(), get()) }
     viewModel {
-        DownloadsViewModel(get(), get(named(MODULE_HTTP)), get(), get(), get(), get(), get())
+        DownloadsViewModel(
+            get(), get(named(MODULE_HTTP)), get(), get(), get(), get(), get(), get(), get(), get(),
+        )
     }
     viewModel { PlayerViewModel(get(), get(), get()) }
     viewModel { PlaylistsViewModel(get()) }
@@ -110,6 +114,8 @@ val appModule = module {
         }
     }
     single { PublicModuleCatalog(get(named(MODULE_HTTP)), androidContext().cacheDir) }
+    single { OnlineModuleCache(get(named(MODULE_HTTP)), get(), androidContext().cacheDir) }
+    single { DiscoveryRadio(get(), get(), get()) }
 
     // Media Player
     single<Engine> { PlayerEngine(androidContext(), get()) }

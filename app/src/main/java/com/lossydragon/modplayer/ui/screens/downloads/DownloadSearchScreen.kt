@@ -19,6 +19,7 @@ import androidx.compose.ui.tooling.preview.*
 import androidx.compose.ui.unit.*
 import com.lossydragon.modplayer.R
 import com.lossydragon.modplayer.core.Constants
+import com.lossydragon.modplayer.data.CatalogueFilter
 import com.lossydragon.modplayer.data.publicModArchiveLink
 import com.lossydragon.modplayer.model.Module
 import com.lossydragon.modplayer.ui.components.BackButton
@@ -37,8 +38,12 @@ fun DownloadSearchScreen(
     modifier: Modifier = Modifier,
     onHistory: () -> Unit,
     onPublicModule: (Module) -> Unit = {},
-    onSceneYear: (Int) -> Unit = {},
-    onRandomYear: (Int) -> Unit = {}
+    onSceneYear: (Int, CatalogueFilter) -> Unit = { _, _ -> },
+    onRandomYear: (Int, CatalogueFilter) -> Unit = { _, _ -> },
+    onFavorites: () -> Unit = {},
+    radioActive: Boolean = false,
+    onStartRadio: (Int?, CatalogueFilter) -> Unit = { _, _ -> },
+    onStopRadio: () -> Unit = {}
 ) {
     val resource = LocalResources.current
     val focusManager = LocalFocusManager.current
@@ -47,6 +52,9 @@ fun DownloadSearchScreen(
     val currentYear = remember { java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) }
     var year by rememberSaveable { mutableIntStateOf(currentYear) }
     var showYears by remember { mutableStateOf(false) }
+    var format by rememberSaveable { mutableStateOf("") }
+    var maxKiB by rememberSaveable { mutableIntStateOf(0) }
+    val filter = CatalogueFilter(format, maxKiB)
     var showPublicLink by rememberSaveable { mutableStateOf(false) }
     var showExtras by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -99,7 +107,9 @@ fun DownloadSearchScreen(
                             onDismissRequest = { showExtras = false },
                         ) {
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.search_open_public_archive)) },
+                                text = {
+                                    Text(stringResource(R.string.search_open_public_archive))
+                                },
                                 onClick = {
                                     showExtras = false
                                     uriHandler.openUri(Constants.TMA_BASE_URL)
@@ -213,6 +223,15 @@ fun DownloadSearchScreen(
                     }
                 }
 
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onFavorites,
+                ) {
+                    Icon(Icons.Default.FavoriteBorder, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.discovery_favorites))
+                }
+
                 HorizontalDivider()
 
                 Surface(
@@ -255,6 +274,47 @@ fun DownloadSearchScreen(
                                 }
                             }
                         }
+                        Text(
+                            stringResource(R.string.discovery_format_filter),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (option in listOf("", "MOD", "XM", "S3M", "IT", "MPTM")) {
+                                FilterChip(
+                                    selected = format == option,
+                                    onClick = { format = option },
+                                    label = {
+                                        Text(
+                                            option.ifBlank {
+                                                stringResource(R.string.discovery_any)
+                                            },
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                        Text(
+                            stringResource(R.string.discovery_size_filter),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (option in listOf(0, 256, 1024, 5120)) {
+                                FilterChip(
+                                    selected = maxKiB == option,
+                                    onClick = { maxKiB = option },
+                                    label = {
+                                        Text(
+                                            when (option) {
+                                                0 -> stringResource(R.string.discovery_any)
+                                                256 -> "256 KB"
+                                                1024 -> "1 MB"
+                                                else -> "5 MB"
+                                            },
+                                        )
+                                    },
+                                )
+                            }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -266,7 +326,7 @@ fun DownloadSearchScreen(
                                 enabled = true,
                                 onClick = {
                                     focusManager.clearFocus()
-                                    onSceneYear(year)
+                                    onSceneYear(year, filter)
                                 },
                             )
                             DiscoverButton(
@@ -276,9 +336,40 @@ fun DownloadSearchScreen(
                                 enabled = true,
                                 onClick = {
                                     focusManager.clearFocus()
-                                    onRandomYear(year)
+                                    onRandomYear(year, filter)
                                 },
                             )
+                        }
+                        if (radioActive) {
+                            FilledTonalButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = onStopRadio,
+                            ) {
+                                Icon(Icons.Default.Stop, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.discovery_stop_radio))
+                            }
+                        } else {
+                            Button(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onStartRadio(year, filter)
+                                },
+                            ) {
+                                Icon(Icons.Default.Radio, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.discovery_radio_year, year))
+                            }
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onStartRadio(null, filter)
+                                },
+                            ) {
+                                Text(stringResource(R.string.discovery_radio_all))
+                            }
                         }
                     }
                 }

@@ -11,4 +11,14 @@
     <string name="discovery_view_source">View original source</string>
     <string name="discovery_event_year">Event %s</string>
     <string name="discovery_license_unknown">The catalogue has not supplied a licence. Check the original source before reusing the music.</string>
+    <string name="discovery_favorites">Favorites</string>
+    <string name="discovery_favorite">Add to favorites</string>
+    <string name="discovery_unfavorite">Remove from favorites</string>
+    <string name="discovery_listen">Listen</string>
+    <string name="discovery_format_filter">Format</string>
+    <string name="discovery_any">Any</string>
+    <string name="discovery_size_filter">Maximum file size</string>
+    <string name="discovery_stop_radio">End radio</string>
+    <string name="discovery_radio_year">Radio · %d</string>
+    <string name="discovery_radio_all">Radio · all years</string>
 </resources>

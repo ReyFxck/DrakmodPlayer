@@ -84,6 +84,7 @@ class ModPlayer(
     }
 
     private val queue = QueueController<ModuleEntity>()
+    private var radioSession: Long? = null
 
     /** [QueueController.items] as [MediaItem]s for [getState]; the loaded one has real metadata. */
     private val playlist = mutableListOf<MediaItem>()
@@ -176,6 +177,7 @@ class ModPlayer(
         repeatMode: Int = queue.repeatMode.toMedia3(),
         startPositionMs: Long = 0L
     ) {
+        radioSession = null
         val repeat = repeatModeFromMedia3(repeatMode)
         engine.post { engine.setRepeatOne(repeat == RepeatMode.ONE) }
         ensureServiceRunning()
@@ -185,6 +187,43 @@ class ModPlayer(
         val step = queue.load(files, startAt, shuffle = shuffleMode, repeatMode = repeat)
         queueChanged()
         perform(step, startPositionMs)
+    }
+
+    /** A station reservation is invalidated by normal queue loads, stop or clear. */
+    fun reserveRadio(session: Long) {
+        radioSession = session
+    }
+
+    fun hasRadio(session: Long): Boolean = radioSession == session
+
+    fun startRadio(session: Long, file: ModuleEntity): Boolean {
+        if (!hasRadio(session)) return false
+        loadQueue(listOf(file), 0, shuffleMode = false, repeatMode = Player.REPEAT_MODE_OFF)
+        radioSession = session
+        return true
+    }
+
+    fun wantsRadioTrack(session: Long): Boolean = hasRadio(session) &&
+        !queue.isEmpty && (playWhenReady || phase == Phase.ENDED) &&
+        queue.size - queue.currentIndex <= 2
+
+    fun appendRadio(session: Long, file: ModuleEntity): Boolean {
+        if (!hasRadio(session) || queue.isEmpty) return false
+        // Keep a short previous-track history so a long-running station has a bounded queue.
+        if (queue.currentIndex > 2) queue.remove(0, queue.currentIndex - 2)
+        val ended = phase == Phase.ENDED
+        queue.add(queue.size, listOf(file))
+        queueChanged()
+        if (ended) {
+            setPlayWhenReadyInternal(true)
+            acquireFocus()
+            perform(queue.next())
+        }
+        return true
+    }
+
+    fun endRadio(session: Long) {
+        if (hasRadio(session)) radioSession = null
     }
 
     fun next() = perform(queue.next())
@@ -207,6 +246,7 @@ class ModPlayer(
      * the UI and every service instance, so [scope] and the Media3 base are left alone.
      */
     fun releaseEngine() {
+        radioSession = null
         audioFocus.abandon()
         // The queue outlives the service; the next play resumes from here.
         goIdle(if (phase == Phase.ENDED) 0L else currentPositionForUi())
@@ -393,6 +433,7 @@ class ModPlayer(
 
     /** Media3 contract: stop playback, keep the timeline. The queue is cleared only via the queue commands. */
     override fun handleStop(): ListenableFuture<*> {
+        radioSession = null
         Timber.d("handleStop: phase=$phase")
         setPlayWhenReadyInternal(false)
         goIdle(0L)
@@ -471,6 +512,7 @@ class ModPlayer(
     }
 
     private fun clearQueue() {
+        radioSession = null
         goIdle(0L)
         queue.clear()
         loadedItem = null
@@ -621,6 +663,7 @@ class ModPlayer(
 
     /** Goes idle with an error, keeping the queue and position. Media3 only allows an error in STATE_IDLE. */
     private fun failPlayback(message: String) {
+        radioSession = null
         playerError = playbackError(message)
         loadGeneration++
         phase = Phase.IDLE

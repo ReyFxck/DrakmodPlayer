@@ -11,9 +11,11 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.lossydragon.modplayer.R
+import com.lossydragon.modplayer.data.CatalogueFilter
 import com.lossydragon.modplayer.data.DownloadHistoryRepository
 import com.lossydragon.modplayer.data.ModArchiveService
 import com.lossydragon.modplayer.data.ModuleRepository
+import com.lossydragon.modplayer.data.OnlineModuleCache
 import com.lossydragon.modplayer.data.PublicModuleCatalog
 import com.lossydragon.modplayer.data.ResultPagingSource
 import com.lossydragon.modplayer.data.SafDataSource
@@ -28,6 +30,8 @@ import com.lossydragon.modplayer.model.ModuleResult
 import com.lossydragon.modplayer.model.ResultItem
 import com.lossydragon.modplayer.model.SearchListResult
 import com.lossydragon.modplayer.model.TypeResult
+import com.lossydragon.modplayer.player.DiscoveryRadio
+import com.lossydragon.modplayer.player.ModPlayer
 import com.lossydragon.modplayer.util.UiText
 import com.lossydragon.renderer.model.ModInfo
 import io.ktor.client.HttpClient
@@ -67,7 +71,8 @@ sealed interface ResultRequest {
     data class Search(val query: String, val type: SearchType) : ResultRequest
     data class Artist(val id: Int, val alias: String) : ResultRequest
     data class ModlandArtist(val alias: String) : ResultRequest
-    data class SceneYear(val year: Int) : ResultRequest
+    data class SceneYear(val year: Int, val filter: CatalogueFilter) : ResultRequest
+    data object Favorites : ResultRequest
 }
 
 /** Loading is derived from `LazyPagingItems.loadState`, not tracked here. */
@@ -94,6 +99,7 @@ sealed interface DownloadsEvent {
 data class ModuleResultState(
     val downloadStatus: DownloadStatus = DownloadStatus.None,
     val isLoading: Boolean = false,
+    val isPreviewing: Boolean = false,
     val isRandom: Boolean = false,
     val moduleExists: Boolean = false,
     val result: ModuleResult? = null,
@@ -107,8 +113,11 @@ class DownloadsViewModel(
     private val historyRepo: DownloadHistoryRepository,
     private val moduleRepo: ModuleRepository,
     private val saf: SafDataSource,
-    prefs: AppPreferences,
-    private val publicCatalog: PublicModuleCatalog
+    private val prefs: AppPreferences,
+    private val publicCatalog: PublicModuleCatalog,
+    private val onlineCache: OnlineModuleCache,
+    private val radio: DiscoveryRadio,
+    private val player: ModPlayer
 ) : ViewModel() {
 
     private companion object {
@@ -122,6 +131,7 @@ class DownloadsViewModel(
     private var pendingDownload: Module? = null
     private var randomSource = SearchType.TITLE
     private var randomYear: Int? = null
+    private var randomFilter = CatalogueFilter()
     private var activeDetail: String? = null
 
     /** A shared VM must not display another navigation entry's module on back navigation. */
@@ -144,6 +154,34 @@ class DownloadsViewModel(
     private val _events = Channel<DownloadsEvent>(Channel.BUFFERED)
     val events: Flow<DownloadsEvent> = _events.receiveAsFlow()
 
+    val favorites: StateFlow<List<Module>> = prefs.getDiscoveryFavoritesFlow()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val radioActive: StateFlow<Boolean> = radio.active
+
+    fun startRadio(
+        year: Int?,
+        filter: CatalogueFilter,
+        onStarted: () -> Unit,
+        onError: (String) -> Unit
+    ) = radio.start(year, filter, onStarted, onError)
+
+    fun stopRadio() = radio.stop()
+
+    fun toggleFavorite(module: Module) {
+        viewModelScope.launch {
+            try {
+                prefs.toggleDiscoveryFavorite(module)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _events.trySend(
+                    DownloadsEvent.Error(UiText.Raw(e.message ?: "Could not update favorites")),
+                )
+            }
+        }
+    }
+
     val searchState: StateFlow<DownloadSearchState>
         field = MutableStateFlow(DownloadSearchState())
 
@@ -159,7 +197,11 @@ class DownloadsViewModel(
                 }
 
                 is ResultRequest.SceneYear -> pager(SearchListResult::module) {
-                    publicCatalog.searchSceneYear(request.year, it)
+                    publicCatalog.searchSceneYear(request.year, it, request.filter)
+                }
+
+                ResultRequest.Favorites -> favorites.map {
+                    PagingData.from<ResultItem>(it)
                 }
 
                 is ResultRequest.Search if request.type == SearchType.ARTIST -> pager(
@@ -195,6 +237,7 @@ class DownloadsViewModel(
         val isRandom = id < 0
         randomSource = SearchType.TITLE
         randomYear = null
+        randomFilter = CatalogueFilter()
         viewModelScope.launch {
             moduleResultState.update {
                 it.copy(isLoading = true, isRandom = isRandom, result = null, softError = null)
@@ -217,8 +260,13 @@ class DownloadsViewModel(
         }
     }
 
-    fun showPublicModule(module: Module, year: Int? = null) {
+    fun showPublicModule(
+        module: Module,
+        year: Int? = null,
+        filter: CatalogueFilter = CatalogueFilter()
+    ) {
         randomYear = year.takeIf { module.downloadRoot == "Scene.org" }
+        randomFilter = filter
         randomSource = when (module.downloadRoot) {
             "Modland" -> SearchType.MODLAND
             "Scene.org" -> SearchType.SCENE
@@ -239,9 +287,14 @@ class DownloadsViewModel(
         }
     }
 
-    fun getRandomModule(type: SearchType = randomSource, year: Int? = null) {
+    fun getRandomModule(
+        type: SearchType = randomSource,
+        year: Int? = null,
+        filter: CatalogueFilter = CatalogueFilter()
+    ) {
         randomSource = type
         randomYear = year.takeIf { type == SearchType.SCENE }
+        randomFilter = filter
         if (type != SearchType.MODLAND && type != SearchType.SCENE) {
             getModuleById(-1)
             return
@@ -252,7 +305,7 @@ class DownloadsViewModel(
             }
             val fetched = when {
                 type == SearchType.MODLAND -> publicCatalog.randomModland()
-                year != null -> publicCatalog.randomSceneYear(year)
+                year != null -> publicCatalog.randomSceneYear(year, filter)
                 else -> publicCatalog.randomScene()
             }
             fetched.fold(
@@ -283,6 +336,7 @@ class DownloadsViewModel(
             else -> randomSource
         },
         year = randomYear,
+        filter = randomFilter,
     )
 
     fun onDownloadFolderPicked(uri: Uri?) {
@@ -406,6 +460,38 @@ class DownloadsViewModel(
         _events.trySend(DownloadsEvent.Error(message))
     }
 
+    /** Prefer a saved copy; otherwise validate and play a private cached file. */
+    suspend fun preparePlayback(module: Module): ModuleEntity? {
+        if (moduleResultState.value.isPreviewing) return null
+        moduleResultState.update { it.copy(isPreviewing = true) }
+        try {
+            val saved = findModuleUri(module)
+            if (saved != null) {
+                return ModuleEntity(
+                    filePath = saved.toString(),
+                    filename = module.downloadFilename,
+                    fileExtension = module.downloadFilename.substringAfterLast('.', ""),
+                    fileSize = module.bytes.toLong(),
+                    isValidModule = true,
+                    moduleName = module.songtitle,
+                    moduleType = module.format,
+                )
+            }
+            return onlineCache.prepare(module) {
+                player.queueFlow.value.mapTo(mutableSetOf()) { it.filePath }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _events.trySend(
+                DownloadsEvent.Error(UiText.Raw(e.message ?: "Could not play online")),
+            )
+            return null
+        } finally {
+            moduleResultState.update { it.copy(isPreviewing = false) }
+        }
+    }
+
     /** The downloaded file for [module] as a playable entity; reports why not through [events]. */
     suspend fun findDownloaded(module: Module): ModuleEntity? {
         val error = when {
@@ -464,9 +550,14 @@ class DownloadsViewModel(
             is ResultRequest.Artist -> request.alias
             is ResultRequest.ModlandArtist -> request.alias
             is ResultRequest.SceneYear -> request.year.toString()
+            ResultRequest.Favorites -> ""
         }
         searchState.value = DownloadSearchState(
-            title = UiText.Res(title, query),
+            title = if (request == ResultRequest.Favorites) {
+                UiText.Res(R.string.discovery_favorites)
+            } else {
+                UiText.Res(title, query)
+            },
             activeType = if (artists) SearchResultType.ARTISTS else SearchResultType.MODULES,
         )
         activeRequest.value = request

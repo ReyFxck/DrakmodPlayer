@@ -3,6 +3,7 @@ package com.lossydragon.modplayer.ui.screens.downloads
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -10,6 +11,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.lossydragon.modplayer.BuildConfig
+import com.lossydragon.modplayer.data.CatalogueFilter
 import com.lossydragon.modplayer.player.PlayerViewModel
 import com.lossydragon.modplayer.ui.activityViewModel
 import com.lossydragon.modplayer.ui.components.collectPref
@@ -26,6 +28,8 @@ private sealed interface NavKeyDownload : NavKey {
 
     @Serializable data object History : NavKeyDownload
 
+    @Serializable data object Favorites : NavKeyDownload
+
     @Serializable data class SearchResult(val query: String, val type: SearchType) : NavKeyDownload
 
     @Serializable data class Artist(val id: Int, val alias: String) : NavKeyDownload
@@ -34,16 +38,21 @@ private sealed interface NavKeyDownload : NavKey {
 
     @Serializable data class Random(
         val type: SearchType,
-        val year: Int? = null
+        val year: Int? = null,
+        val filter: CatalogueFilter = CatalogueFilter()
     ) : NavKeyDownload
 
-    @Serializable data class SceneYear(val year: Int) : NavKeyDownload
+    @Serializable data class SceneYear(
+        val year: Int,
+        val filter: CatalogueFilter
+    ) : NavKeyDownload
 
     @Serializable data class ModlandArtist(val alias: String) : NavKeyDownload
 
     @Serializable data class PublicModule(
         val module: com.lossydragon.modplayer.model.Module,
-        val year: Int? = null
+        val year: Int? = null,
+        val filter: CatalogueFilter = CatalogueFilter()
     ) : NavKeyDownload
 }
 
@@ -60,6 +69,7 @@ fun NavDownloads(
 
     val backStack = rememberNavBackStack(NavKeyDownload.Search)
     val scope = rememberCoroutineScope()
+    val radioActive by downloadsViewModel.radioActive.collectAsStateWithLifecycle()
     val hasApiKey by rememberAppPreferences().collectPref(BuildConfig.API_KEY.isNotBlank()) {
         getApiKeyFlow().map { it.isNotBlank() }
     }
@@ -71,9 +81,14 @@ fun NavDownloads(
             request = request,
             onBack = backStack::removeLastOrNull,
             onModuleClick = { module ->
-                if (module.downloadRoot != "TheModArchive") {
+                if (module.downloadRoot != "TheModArchive" || request == ResultRequest.Favorites) {
+                    val yearRequest = request as? ResultRequest.SceneYear
                     backStack.add(
-                        NavKeyDownload.PublicModule(module, (request as? ResultRequest.SceneYear)?.year),
+                        NavKeyDownload.PublicModule(
+                            module,
+                            yearRequest?.year,
+                            yearRequest?.filter ?: CatalogueFilter(),
+                        ),
                     )
                 } else {
                     backStack.add(NavKeyDownload.Module(module.id))
@@ -110,10 +125,20 @@ fun NavDownloads(
                         backStack.add(NavKeyDownload.SearchResult(query, type))
                     },
                     onRandom = { backStack.add(NavKeyDownload.Random(it)) },
-                    onSceneYear = { year -> backStack.add(NavKeyDownload.SceneYear(year)) },
-                    onRandomYear = { year ->
-                        backStack.add(NavKeyDownload.Random(SearchType.SCENE, year))
+                    onSceneYear = { year, filter ->
+                        backStack.add(NavKeyDownload.SceneYear(year, filter))
                     },
+                    onRandomYear = { year, filter ->
+                        backStack.add(NavKeyDownload.Random(SearchType.SCENE, year, filter))
+                    },
+                    onFavorites = { backStack.add(NavKeyDownload.Favorites) },
+                    radioActive = radioActive,
+                    onStartRadio = { year, filter ->
+                        downloadsViewModel.startRadio(year, filter, onNavigateToPlayer) { error ->
+                            scope.launch { snackbarHostState.showSnackbar(error) }
+                        }
+                    },
+                    onStopRadio = downloadsViewModel::stopRadio,
                     onHistory = { backStack.add(NavKeyDownload.History) },
                     onPublicModule = { backStack.add(NavKeyDownload.PublicModule(it)) },
                 )
@@ -141,7 +166,11 @@ fun NavDownloads(
             }
 
             entry<NavKeyDownload.SceneYear> {
-                results(ResultRequest.SceneYear(it.year))
+                results(ResultRequest.SceneYear(it.year, it.filter))
+            }
+
+            entry<NavKeyDownload.Favorites> {
+                results(ResultRequest.Favorites)
             }
 
             entry<NavKeyDownload.Random> { key ->
@@ -152,15 +181,12 @@ fun NavDownloads(
                     moduleId = -1,
                     randomType = key.type,
                     randomYear = key.year,
+                    randomFilter = key.filter,
                     onBack = { backStack.removeLastOrNull() },
                     onMoreArtist = moreByArtist,
-                    onPlay = { module ->
-                        scope.launch {
-                            downloadsViewModel.findDownloaded(module)?.let {
-                                playerViewModel.play(it)
-                                onNavigateToPlayer()
-                            }
-                        }
+                    onPlay = { file ->
+                        playerViewModel.play(file)
+                        onNavigateToPlayer()
                     },
                 )
             }
@@ -173,15 +199,12 @@ fun NavDownloads(
                     moduleId = key.module.id,
                     publicModule = key.module,
                     randomYear = key.year,
+                    randomFilter = key.filter,
                     onBack = { backStack.removeLastOrNull() },
                     onMoreArtist = moreByArtist,
-                    onPlay = { module ->
-                        scope.launch {
-                            downloadsViewModel.findDownloaded(module)?.let {
-                                playerViewModel.play(it)
-                                onNavigateToPlayer()
-                            }
-                        }
+                    onPlay = { file ->
+                        playerViewModel.play(file)
+                        onNavigateToPlayer()
                     },
                 )
             }
@@ -194,13 +217,9 @@ fun NavDownloads(
                     moduleId = key.moduleId,
                     onBack = { backStack.removeLastOrNull() },
                     onMoreArtist = moreByArtist,
-                    onPlay = { module ->
-                        scope.launch {
-                            downloadsViewModel.findDownloaded(module)?.let {
-                                playerViewModel.play(it)
-                                onNavigateToPlayer()
-                            }
-                        }
+                    onPlay = { file ->
+                        playerViewModel.play(file)
+                        onNavigateToPlayer()
                     },
                 )
             }
