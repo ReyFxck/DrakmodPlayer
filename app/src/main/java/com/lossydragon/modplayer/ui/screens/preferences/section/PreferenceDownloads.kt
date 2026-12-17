@@ -30,7 +30,7 @@ fun PreferenceDownloads(colors: ListItemColors) {
     val prefs = rememberAppPreferences()
     val userKey by prefs.collectPref("") { getUserApiKeyFlow() }
 
-    val demozooKey by prefs.collectPref("") { getDemozooKeyFlow() }
+    val demozooKey by prefs.collectPref("") { getUserDemozooKeyFlow() }
     var showDemozoo by remember { mutableStateOf(false) }
     if (showDemozoo) {
         DemozooKeyDialog(onDismiss = { showDemozoo = false })
@@ -66,10 +66,14 @@ fun PreferenceDownloads(colors: ListItemColors) {
                 subtitle = {
                     Text(
                         stringResource(
-                            if (demozooKey.isBlank()) {
-                                R.string.not_set
-                            } else {
-                                R.string.pref_api_key_custom
+                            when {
+                                demozooKey.isNotBlank() -> R.string.pref_api_key_custom
+
+                                BuildConfig.DEMOZOO_API_KEY.isNotBlank() -> {
+                                    R.string.pref_api_key_builtin
+                                }
+
+                                else -> R.string.not_set
                             },
                         ),
                     )
@@ -251,7 +255,7 @@ private fun Preview() {
 private fun Preview_Dialog() {
     AppTheme {
         Surface(modifier = Modifier.fillMaxSize()) {
-            ApiKeyDialog(initialKey = "", onSave = {}, onDismiss = {})
+            ModArchiveKeyDialog(onDismiss = {})
         }
     }
 }

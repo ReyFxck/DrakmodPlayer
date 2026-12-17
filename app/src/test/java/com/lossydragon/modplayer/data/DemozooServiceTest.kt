@@ -8,6 +8,27 @@ import org.junit.jupiter.api.Test
 class DemozooServiceTest {
 
     @Test
+    fun suggestionsAcceptOnlyMusicProductionIds() {
+        assertEquals(
+            listOf(12, 13),
+            musicSuggestionIds(
+                listOf(
+                    DemozooSuggestion("music", "/productions/12/"),
+                    DemozooSuggestion("music", "/productions/12/"),
+                    DemozooSuggestion("music", "/productions/13/"),
+                    DemozooSuggestion("graphics", "/productions/14/"),
+                    DemozooSuggestion("music", "https://example.org/productions/15/"),
+                )
+            )
+        )
+        val filter = CatalogueFilter(fromYear = 2020, toYear = 2029)
+        val testModule = com.lossydragon.modplayer.model.Module(date = "2026-01-01")
+        assertEquals(true, filter.accepts(testModule))
+        assertEquals(false, filter.accepts(testModule.copy(date = "")))
+        assertEquals(false, filter.accepts(testModule.copy(date = "2019")))
+    }
+
+    @Test
     fun directModuleLinksOnly() {
         val track = demozooModuleLink("https://files.scene.org/view/parties/a%20song.xm")!!
         assertEquals("https://files.scene.org/get/parties/a%20song.xm", track.first)

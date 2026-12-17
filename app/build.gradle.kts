@@ -71,6 +71,17 @@ android {
             .replace("\n", "\\n")
             .replace("\t", "\\t")
         buildConfigField("String", "API_KEY", "\"$apiKeyLiteral\"")
+
+        // An optional local/private-build credential; never publish personal tokens.
+        val demozooKey = providers.environmentVariable("ORG_GRADLE_PROJECT_demozooApiKey")
+            .orElse(providers.gradleProperty("demozooApiKey"))
+            .orNull.orEmpty().removeSurrounding("\"")
+        val demozooLiteral = demozooKey.replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\r", "\\r")
+            .replace("\n", "\\n")
+            .replace("\t", "\\t")
+        buildConfigField("String", "DEMOZOO_API_KEY", "\"$demozooLiteral\"")
     }
     signingConfigs {
         create("release") {

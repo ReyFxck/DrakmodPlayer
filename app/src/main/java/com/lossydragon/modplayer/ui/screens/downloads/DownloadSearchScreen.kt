@@ -63,6 +63,7 @@ fun DownloadSearchScreen(
     var format by rememberSaveable { mutableStateOf("") }
     var showFormats by remember { mutableStateOf(false) }
     var maxKiB by rememberSaveable { mutableIntStateOf(0) }
+    var podiumOnly by rememberSaveable { mutableStateOf(false) }
     var selectedYearSource by rememberSaveable { mutableStateOf(SearchType.SCENE) }
     val yearSource = if (hasDemozooKey) selectedYearSource else SearchType.SCENE
     val yearStation = if (yearSource == SearchType.DEMOZOO) {
@@ -70,7 +71,11 @@ fun DownloadSearchScreen(
     } else {
         DiscoveryStation.SCENE
     }
-    val filter = CatalogueFilter(format, if (yearSource == SearchType.DEMOZOO) 0 else maxKiB)
+    val filter = CatalogueFilter(
+        format,
+        if (yearSource == SearchType.DEMOZOO) 0 else maxKiB,
+        podiumOnly = yearSource == SearchType.DEMOZOO && podiumOnly,
+    )
     var showPublicLink by rememberSaveable { mutableStateOf(false) }
     var showExtras by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -474,6 +479,13 @@ fun DownloadSearchScreen(
                                 }
                             }
                         }
+                        if (yearSource == SearchType.DEMOZOO) {
+                            FilterChip(
+                                selected = podiumOnly,
+                                onClick = { podiumOnly = !podiumOnly },
+                                label = { Text(stringResource(R.string.discovery_podium)) },
+                            )
+                        }
                         if (yearSource == SearchType.SCENE && maxKiB == 0) {
                             Text(
                                 stringResource(R.string.discovery_size_limit),
@@ -527,6 +539,20 @@ fun DownloadSearchScreen(
                                 Icon(Icons.Default.Radio, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
                                 Text(stringResource(R.string.discovery_radio_year, year))
+                            }
+                            val decade = year / 10 * 10
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onStartRadio(
+                                        yearStation,
+                                        null,
+                                        filter.copy(fromYear = decade, toYear = decade + 9),
+                                    )
+                                },
+                            ) {
+                                Text(stringResource(R.string.discovery_radio_decade, decade))
                             }
                             OutlinedButton(
                                 modifier = Modifier.fillMaxWidth(),

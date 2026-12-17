@@ -635,3 +635,20 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
   focus and background playback on actual Android hardware. Future ideas:
   station persistence, queue controls, cross-catalogue artist discovery,
   channel mixer and lossless audio export.
+
+
+### Player stability and discovery improvements
+
+- Fixed the stale API-key preview reference that broke debug compilation.
+- Spectrum: larger FFT and actual measured-bin interpolation for narrow low
+  bands, plus a real waveform mode and frequency labels.
+- Notifications: a stop-and-clear custom Media3 command with secondary-slot
+  preference; Android controls which slots are exposed on each device.
+- Samples: compact navigation seeds and positional result-list keys to prevent
+  duplicate URL crashes. A device stack trace is still needed if another crash
+  persists.
+- Demozoo: exact API title search plus bounded prefix suggestions from the
+  site's public JSON endpoint, hydrated via authenticated API requests at
+  least 1.1 seconds apart. Added decade radio and optional competition podium
+  filtering via Demozoo's official placing filter. Public builds keep personal
+  Demozoo credentials device-local; private/local builds may provide a key.

@@ -7,6 +7,7 @@ import com.lossydragon.modplayer.model.ArtistInfo
 import com.lossydragon.modplayer.model.Module
 import com.lossydragon.modplayer.model.SearchListResult
 import io.ktor.client.HttpClient
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.prepareGet
@@ -38,20 +39,30 @@ class DemozooService(private val client: HttpClient, private val prefs: AppPrefe
         filter: CatalogueFilter = CatalogueFilter()
     ): Result<SearchListResult> = request {
         val year = query.toIntOrNull()?.takeIf { it in 1987..2100 }
-        val response = fetch(page, year, query.takeIf { year == null }, author)
-        response.toResult(year, filter)
+        val response = fetch(page, year, query.takeIf { year == null }, author, filter)
+        val exact = response.toResult(year, filter)
+        if (page == 1 && year == null && author == null && query.isNotBlank() &&
+            exact.module.isEmpty() && response.next == null
+        ) {
+            // The official v1 title filter is exact. The site's public live-search JSON
+            // provides up to ten prefix matches; hydrate those through the authenticated API.
+            val modules = prefixCandidates(query).filter(filter::accepts)
+            SearchListResult(module = modules, results = modules.size, totalpages = 1)
+        } else {
+            exact
+        }
     }
 
     suspend fun randomCandidates(
         year: Int? = null,
         filter: CatalogueFilter = CatalogueFilter()
     ): Result<List<Module>> = request {
-        val first = fetch(1, year)
+        val first = fetch(1, year, filter = filter)
         val pageCount = ((first.count + 99) / 100).coerceAtLeast(1)
         val pages = (listOf(1) + List(3) { Random.nextInt(1, pageCount + 1) }).distinct()
         val candidates = first.toResult(year, filter).module.toMutableList()
         for (page in pages.drop(1)) {
-            candidates.addAll(fetch(page, year).toResult(year, filter).module)
+            candidates.addAll(fetch(page, year, filter = filter).toResult(year, filter).module)
         }
         candidates.distinctBy { it.url }.shuffled()
     }
@@ -68,29 +79,76 @@ class DemozooService(private val client: HttpClient, private val prefs: AppPrefe
         page: Int,
         year: Int? = null,
         title: String? = null,
-        author: Int? = null
-    ): DemozooPage = requestLock.withLock {
-        val key = prefs.getDemozooKey()
-        require(key.isNotBlank()) { "Configure your Demozoo API key in Downloads settings" }
+        author: Int? = null,
+        filter: CatalogueFilter = CatalogueFilter()
+    ): DemozooPage = json.decodeFromString(
+        requestBytes("https://demozoo.org/api/v1/productions/", authenticated = true) {
+            parameter("supertype", "music")
+            parameter("ordering", "-release_date_date")
+            parameter("fields", FIELDS)
+            parameter("page", page.coerceAtLeast(1))
+            val firstYear = year ?: filter.fromYear
+            val lastYear = year ?: filter.toYear
+            if (firstYear != null) parameter("released_since", "$firstYear-01-01")
+            if (lastYear != null) parameter("released_before", "${lastYear + 1}-01-01")
+            if (!title.isNullOrBlank()) parameter("title", title.trim())
+            if (author != null) parameter("author", author)
+            if (filter.podiumOnly) parameter("competition_placing_min", 3)
+        },
+    )
+
+    private suspend fun prefixCandidates(query: String): List<Module> {
+        val suggestions = json.decodeFromString<List<DemozooSuggestion>>(
+            requestBytes("https://demozoo.org/search/live/", authenticated = false) {
+                parameter("q", query.trim().take(120))
+                parameter("category", "music")
+            },
+        )
+        val tracks = mutableListOf<Module>()
+        for (id in musicSuggestionIds(suggestions)) {
+            val production = json.decodeFromString<DemozooProduction>(
+                requestBytes("https://demozoo.org/api/v1/productions/$id/", authenticated = true) {
+                    parameter("fields", FIELDS)
+                },
+            )
+            tracks.addAll(production.toModules())
+        }
+        return tracks.distinctBy { it.url }
+    }
+
+    /** Rate limit both API and public suggestions; never put a credential in the URL or logs. */
+    private suspend fun requestBytes(
+        url: String,
+        authenticated: Boolean,
+        configure: HttpRequestBuilder.() -> Unit
+    ): String = requestLock.withLock {
+        val key = if (authenticated) {
+            prefs.getDemozooKey().also {
+                if (it.isBlank()) {
+                    throw DemozooFailure(
+                        "Configure the Demozoo key in Downloads settings"
+                    )
+                }
+            }
+        } else {
+            ""
+        }
         val wait = 1100L - (SystemClock.elapsedRealtime() - lastRequest)
         if (wait > 0) delay(wait)
         lastRequest = SystemClock.elapsedRealtime()
-        client.prepareGet("https://demozoo.org/api/v1/productions/") {
-            header("Authorization", "Api-Key $key")
+        client.prepareGet(url) {
+            if (authenticated) header("Authorization", "Api-Key $key")
             header("Accept", "application/json")
-            parameter("supertype", "music")
-            parameter("ordering", "-release_date_date")
-            parameter("fields", "id,title,release_date,author_nicks,download_links,demozoo_url")
-            parameter("page", page.coerceAtLeast(1))
-            if (year != null) {
-                parameter("released_since", "$year-01-01")
-                parameter("released_before", "${year + 1}-01-01")
-            }
-            if (!title.isNullOrBlank()) parameter("title", title.trim())
-            if (author != null) parameter("author", author)
+            configure()
         }.execute { response ->
-            require(response.status.value == 200) {
-                "Demozoo HTTP ${response.status.value}"
+            if (response.status.value != 200) {
+                throw DemozooFailure(
+                    when (response.status.value) {
+                        401, 403 -> "Demozoo rejected the API key (HTTP ${response.status.value})"
+                        429 -> "Demozoo request limit reached; try again later"
+                        else -> "Demozoo HTTP ${response.status.value}"
+                    },
+                )
             }
             val stream = response.bodyAsChannel()
             val buffer = ByteArray(16 * 1024)
@@ -103,8 +161,12 @@ class DemozooService(private val client: HttpClient, private val prefs: AppPrefe
                 }
                 bytes.write(buffer, 0, read)
             }
-            json.decodeFromString<DemozooPage>(bytes.toString(Charsets.UTF_8.name()))
+            bytes.toString(Charsets.UTF_8.name())
         }
+    }
+
+    private companion object {
+        const val FIELDS = "id,title,release_date,author_nicks,download_links,demozoo_url"
     }
 
     private suspend fun <T> request(block: suspend () -> T): Result<T> =
@@ -113,12 +175,28 @@ class DemozooService(private val client: HttpClient, private val prefs: AppPrefe
                 Result.success(block())
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: DemozooFailure) {
+                Result.failure(e)
             } catch (_: Exception) {
                 // Never pass HTTP request or authentication details to a log or snackbar.
                 Result.failure(IllegalStateException("Demozoo unavailable; verify your key"))
             }
         }
 }
+
+private class DemozooFailure(message: String) : IllegalStateException(message)
+
+@Serializable
+internal data class DemozooSuggestion(val type: String = "", val url: String = "")
+
+internal fun musicSuggestionIds(suggestions: List<DemozooSuggestion>): List<Int> =
+    suggestions.asSequence()
+        .filter { it.type == "music" }
+        .mapNotNull {
+            Regex("^/productions/([0-9]+)/?$").matchEntire(it.url)
+                ?.groupValues?.get(1)?.toIntOrNull()?.takeIf { id -> id > 0 }
+        }
+        .distinct().take(10).toList()
 
 @Serializable
 internal data class DemozooPage(

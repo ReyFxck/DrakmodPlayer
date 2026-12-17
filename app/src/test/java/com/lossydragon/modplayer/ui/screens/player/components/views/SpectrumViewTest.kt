@@ -14,6 +14,15 @@ class SpectrumViewTest {
     }
 
     @Test
+    fun lowResolutionStillMeasuresAllBands() {
+        val random = kotlin.random.Random(42)
+        val samples = ShortArray(1024) { random.nextInt(-16000, 16000).toShort() }
+        val levels = spectrumBands(samples, 48000)
+        assertTrue(levels.all { it.isFinite() && it > 0f })
+        assertTrue(spectrumBands(ShortArray(8192), 48000).all { it == 0f })
+    }
+
+    @Test
     fun highTonePeaksAboveLowTone() {
         fun tone(bin: Int): Int {
             val samples = ShortArray(1024) {

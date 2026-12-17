@@ -121,6 +121,8 @@ jobs:
 
       - name: Build release APK
         env:
+          # Personal Demozoo keys are only compiled into APKs in private repositories.
+          ORG_GRADLE_PROJECT_demozooApiKey: ${{ github.event.repository.private && secrets.DEMOZOO_API_KEY || '' }}
           ORG_GRADLE_PROJECT_modArchiveApiKey: ${{ secrets.MOD_ARCHIVE_API_KEY }}
           RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/release.jks
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}

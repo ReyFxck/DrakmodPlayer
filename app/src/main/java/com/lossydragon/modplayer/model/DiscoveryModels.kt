@@ -36,7 +36,18 @@ internal fun Module.discoveryMetadata() = copy(
     instruments = instruments.take(4096),
 )
 
-internal fun Module.sampleNames(): Set<String> = instruments
+/** Keep Navigation3's saved state small even for giant catalogue descriptions. */
+internal fun Module.sampleSeed(): Module = Module(
+    id = id,
+    url = url,
+    catalogue = catalogue,
+    filename = filename,
+    songtitle = songtitle,
+    format = format,
+    instruments = instruments.take(4096),
+)
+
+internal fun Module.sampleNames(): Set<String> = instruments.take(16_384)
     .replace(Regex("<[^>]+>"), "\n")
     .lineSequence()
     .map { catalogueSearchKey(it.replace(Regex("^\\s*\\d+[.:) -]+"), "").trim()) }
@@ -54,7 +65,10 @@ internal fun relatedSamples(
     records: List<DiscoveryPlay>,
     favorites: List<Module>
 ): List<Module> {
-    val hashesByModule = records.associate { it.module.discoveryKey to it.sampleHashes.toSet() }
+    val hashesByModule = records.take(500).associate {
+        it.module.discoveryKey to
+            it.sampleHashes.toSet()
+    }
     val hashes = hashesByModule[seed.discoveryKey].orEmpty()
     val seedNames = seed.sampleNames() + records.firstOrNull {
         it.module.discoveryKey == seed.discoveryKey
@@ -62,6 +76,7 @@ internal fun relatedSamples(
     return (records.map { it.module } + favorites)
         .distinctBy { it.discoveryKey }
         .filterNot { it.discoveryKey == seed.discoveryKey }
+        .take(1500)
         .map { module ->
             val shared = hashes.intersect(hashesByModule[module.discoveryKey].orEmpty()).size
             val names = seedNames.intersect(module.sampleNames()).size

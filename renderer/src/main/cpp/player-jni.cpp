@@ -265,10 +265,12 @@ METHOD(void, setSpectrumCapture)(JNIEnv*, jobject, jboolean enabled) {
 }
 
 METHOD(jint, readSpectrumPcm)(JNIEnv* env, jobject, jshortArray output) {
-  if (!output || env->GetArrayLength(output) != 1024) return 0;
-  int16_t pcm[1024]{};
-  const int rate = read_spectrum_pcm(pcm, 1024);
-  if (rate > 0) env->SetShortArrayRegion(output, 0, 1024, pcm);
+  if (!output) return 0;
+  const jsize count = env->GetArrayLength(output);
+  if (count <= 0 || count > 8192) return 0;
+  int16_t pcm[8192]{};
+  const int rate = read_spectrum_pcm(pcm, count);
+  if (rate > 0) env->SetShortArrayRegion(output, 0, count, pcm);
   return rate;
 }
 

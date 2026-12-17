@@ -16,7 +16,6 @@ import androidx.paging.LoadState
 import androidx.paging.PagingData
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
-import androidx.paging.compose.itemKey
 import com.lossydragon.modplayer.R
 import com.lossydragon.modplayer.model.Item
 import com.lossydragon.modplayer.model.Module
@@ -139,10 +138,9 @@ private fun DownloadScreenContent(
                         contentPadding = SegmentedListSpacing.Padding,
                     ) {
                         items(
+                            // A URL can appear in different catalogues or on multiple pages.
+                            // Positional keys are unique while pages append, avoiding duplicate-key crashes.
                             count = itemCount,
-                            key = pagingItems.itemKey {
-                                if (it is Module && it.url.isNotEmpty()) it.url else it.id
-                            }
                         ) { idx ->
                             val itemModifier = Modifier
                                 .animateItem()

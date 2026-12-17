@@ -38,7 +38,7 @@ static AudioEq equalizer;
 
 // A dedicated single-writer PCM tap, enabled only while the spectrum is visible.
 // Lock-free 32-bit atomics work on both supported ARM ABIs. No FFT on the audio thread.
-constexpr uint32_t SPECTRUM_CAPACITY = 2048;
+constexpr uint32_t SPECTRUM_CAPACITY = 16384;
 static std::atomic<bool> spectrum_enabled(false);
 static std::atomic<uint32_t> spectrum_written(0);
 static std::atomic<int32_t> spectrum_rate(0);
@@ -66,7 +66,7 @@ static void capture_spectrum(const Sample* audio, int frames, int channels, int 
 }
 
 int read_spectrum_pcm(int16_t* output, int count) {
-  if (!output || count <= 0 || count > 1024 ||
+  if (!output || count <= 0 || count > 8192 ||
       !spectrum_enabled.load(std::memory_order_acquire) ||
       !playing.load(std::memory_order_acquire)) return 0;
   const uint32_t end = spectrum_written.load(std::memory_order_acquire);

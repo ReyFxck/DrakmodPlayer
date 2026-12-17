@@ -8,10 +8,15 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class CatalogueFilter(
     val format: String = "",
-    val maxKiB: Int = 0
+    val maxKiB: Int = 0,
+    val fromYear: Int? = null,
+    val toYear: Int? = null,
+    val podiumOnly: Boolean = false
 ) {
     fun accepts(module: Module): Boolean =
-        (format.isBlank() || module.format.equals(format, ignoreCase = true)) &&
+        (fromYear == null || (module.date.take(4).toIntOrNull() ?: 0) >= fromYear) &&
+            (toYear == null || (module.date.take(4).toIntOrNull() ?: Int.MAX_VALUE) <= toYear) &&
+            (format.isBlank() || module.format.equals(format, ignoreCase = true)) &&
             (maxKiB <= 0 || (module.bytes > 0 && module.bytes.toLong() <= maxKiB.toLong() * 1024L))
 }
 

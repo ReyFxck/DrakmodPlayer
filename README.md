@@ -107,6 +107,10 @@ A spiritual successor to [cmatsuoka/xmp-android](https://github.com/cmatsuoka/xm
   `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD` secrets;
   missing signing configuration skips signed builds and publication (no failure).
   `MOD_ARCHIVE_API_KEY` is optional and is not a signing credential.
+  For Demozoo, enter the API key in Downloads settings (device-encrypted).
+  Local builds also accept `demozooApiKey`/ `ORG_GRADLE_PROJECT_demozooApiKey`;
+  the signed workflow consumes `DEMOZOO_API_KEY` only on a private repository.
+  APKs with compiled credentials must never be shared publicly.
 
 ---
 

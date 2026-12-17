@@ -15,6 +15,7 @@ import com.lossydragon.modplayer.data.CatalogueFilter
 import com.lossydragon.modplayer.model.DiscoveryArtist
 import com.lossydragon.modplayer.model.Module
 import com.lossydragon.modplayer.model.discoveryArtist
+import com.lossydragon.modplayer.model.sampleSeed
 import com.lossydragon.modplayer.player.PlayerViewModel
 import com.lossydragon.modplayer.ui.activityViewModel
 import com.lossydragon.modplayer.ui.components.collectPref
@@ -95,7 +96,7 @@ fun NavDownloads(
     if (showDemozooDialog) {
         DemozooKeyDialog(onDismiss = { showDemozooDialog = false })
     }
-    val hasDemozooKey by prefs.collectPref(false) {
+    val hasDemozooKey by prefs.collectPref(BuildConfig.DEMOZOO_API_KEY.isNotBlank()) {
         getDemozooKeyFlow().map { it.isNotBlank() }
     }
     val hasApiKey by prefs.collectPref(BuildConfig.API_KEY.isNotBlank()) {
@@ -140,7 +141,8 @@ fun NavDownloads(
         module.discoveryArtist()?.let(openArtist)
     }
     val similar: (Module) -> Unit = { module ->
-        backStack.add(NavKeyDownload.Smart(SmartList.SAMPLE_NAMES, module))
+        val destination = NavKeyDownload.Smart(SmartList.SAMPLE_NAMES, module.sampleSeed())
+        if (backStack.lastOrNull() != destination) backStack.add(destination)
     }
 
     NavDisplay(

@@ -114,9 +114,14 @@ open class AppPreferences(context: Context) {
 
     private val demozooKey = stringPreferencesKey("demozoo_key_ciphertext")
 
-    fun getDemozooKeyFlow(): Flow<String> = flow(demozooKey, "")
+    fun getUserDemozooKeyFlow(): Flow<String> = flow(demozooKey, "")
         .map(DemozooCredential::decrypt)
         .flowOn(Dispatchers.IO)
+
+    fun getDemozooKeyFlow(): Flow<String> =
+        getUserDemozooKeyFlow().map {
+            it.ifBlank { BuildConfig.DEMOZOO_API_KEY }
+        }.distinctUntilChanged()
 
     suspend fun getDemozooKey(): String = getDemozooKeyFlow().first()
 

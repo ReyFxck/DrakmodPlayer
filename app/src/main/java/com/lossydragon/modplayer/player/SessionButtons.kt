@@ -19,6 +19,7 @@ import com.lossydragon.modplayer.R
 internal object SessionButtons {
 
     private const val PREFIX = "com.lossydragon.modplayer."
+    private val STOP = SessionCommand(PREFIX + "STOP_AND_CLEAR", Bundle.EMPTY)
     private val SHUFFLE = SessionCommand(PREFIX + "SHUFFLE", Bundle.EMPTY)
     private val REPEAT = SessionCommand(PREFIX + "REPEAT", Bundle.EMPTY)
     private val NEXT_SUBSONG = SessionCommand(PREFIX + "NEXT_SUBSONG", Bundle.EMPTY)
@@ -26,6 +27,7 @@ internal object SessionButtons {
     /** The default commands plus ours; a button whose command is unavailable is not shown. */
     val sessionCommands: SessionCommands =
         MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+            .add(STOP)
             .add(SHUFFLE)
             .add(REPEAT)
             .add(NEXT_SUBSONG)
@@ -49,6 +51,18 @@ internal object SessionButtons {
             else -> CommandButton.ICON_REPEAT_OFF to R.string.chip_repeat_off
         }
         return buildList {
+            // Prioritize stop ahead of the optional mode buttons on compact Android media controls.
+            add(
+                CommandButton.Builder(CommandButton.ICON_STOP)
+                    .setSessionCommand(STOP)
+                    .setDisplayName(context.getString(R.string.desc_stop_button))
+                    .setSlots(
+                        CommandButton.SLOT_BACK_SECONDARY,
+                        CommandButton.SLOT_FORWARD_SECONDARY,
+                        CommandButton.SLOT_OVERFLOW
+                    )
+                    .build(),
+            )
             add(button(context, SHUFFLE, shuffleIcon, shuffleLabel))
             add(button(context, REPEAT, repeatIcon, repeatLabel))
             if (hasSubsongs) {
@@ -61,6 +75,11 @@ internal object SessionButtons {
     /** Runs [command] on [player]. False if it is not one of ours. */
     fun handle(command: SessionCommand, player: ModPlayer): Boolean {
         when (command.customAction) {
+            STOP.customAction -> {
+                player.stop()
+                player.clearMediaItems()
+            }
+
             SHUFFLE.customAction -> player.shuffleModeEnabled = !player.shuffleModeEnabled
 
             REPEAT.customAction -> player.repeatMode = when (player.repeatMode) {

@@ -24,7 +24,7 @@
     <string name="discovery_radio_all">Radio · all years</string>
     <string name="discovery_demozoo_key">Demozoo API key</string>
     <string name="discovery_demozoo_key_help">Enter your own Demozoo API key. It is encrypted on this device and never included in the APK.</string>
-    <string name="discovery_demozoo_query_help">Search by exact title or release year (for example, 2026). Only standalone module downloads are shown.</string>
+    <string name="discovery_demozoo_query_help">Search by title, title prefix or release year (for example, 2026). Only playable module links are shown.</string>
     <string name="discovery_key_error">Unable to securely save this key.</string>
     <string name="discovery_remove_key">Remove key</string>
     <string name="discovery_favorite_artists">Favorite artists</string>
@@ -45,4 +45,9 @@
     <string name="discovery_radio_download">Preparing %1$s (attempt %2$d)…</string>
     <string name="discovery_radio_starting">Starting %s…</string>
     <string name="discovery_radio_error">Radio could not start or continue: %s</string>
+    <string name="spectrum_bars">Bars</string>
+    <string name="spectrum_waveform">Waveform</string>
+    <string name="spectrum_waveform_hint">Real-time mono waveform · post-EQ audio</string>
+    <string name="discovery_radio_decade">Radio · %ds</string>
+    <string name="discovery_podium">Competition top 3 only</string>
 </resources>
