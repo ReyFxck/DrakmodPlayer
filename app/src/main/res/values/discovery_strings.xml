@@ -35,7 +35,7 @@
     <string name="discovery_top">Most played</string>
     <string name="discovery_recent">Recently played</string>
     <string name="discovery_similar_samples">Shared samples (local)</string>
-    <string name="discovery_similar_samples_help">Audio matches use previously played MOD/XM modules. Other matches use sample names.</string>
+    <string name="discovery_similar_samples_help">Audio matches use previously played MOD/XM/S3M/IT modules. Other matches use sample names.</string>
     <string name="discovery_spectrum">Live spectrum</string>
     <string name="discovery_spectrum_range">Low frequencies → high frequencies · post-EQ audio</string>
     <string name="discovery_play_count">%d plays</string>
@@ -50,4 +50,14 @@
     <string name="spectrum_waveform_hint">Real-time mono waveform · post-EQ audio</string>
     <string name="discovery_radio_decade">Radio · %ds</string>
     <string name="discovery_podium">Competition top 3 only</string>
+    <string name="player_channel_mixer">Channel mixer</string>
+    <string name="player_channel_mix_hint">Live channel controls · M: mute · S: solo · original file is not changed.</string>
+    <string name="player_mix_pan_openmpt">Live panning is available with OpenMPT.</string>
+    <string name="player_export_hint">Offline export via OpenMPT (up to 10 minutes). Original module, not the live EQ or mixer.</string>
+    <string name="player_export_done">Audio exported</string>
+    <string name="player_export_failed">Audio export failed. Check storage access, module support, and the 10-minute limit.</string>
+    <string name="player_decoder_compare">Compare decoder compatibility</string>
+    <string name="player_decoder_not_recognized">Not recognized</string>
+    <string name="discovery_local_genres">Radio by genre · your history and favorites</string>
+    <string name="discovery_top_year">Your most played · %d</string>
 </resources>

@@ -350,6 +350,26 @@ jint xmp_mute(JNIEnv* env, jint chn, jint status) {
   return xmp_channel_mute(state.ctx, chn, status);
 }
 
+// Public libxmp channel volume is 0..100; expose the same 0..64 scale as OpenMPT.
+// A pan override is not available through libxmp's module mixer API.
+jint xmp_channelMix(jint channel, jint volume) {
+  if (channel < 0 || channel >= MAX_CHANNELS || volume < -1 || volume > 64) return -1;
+  XmpPlayerState& state = XmpPlayerState::instance();
+  auto mix = [&]() -> jint {
+    if (!state.ctx || !state.mi.mod || channel >= state.mi.mod->chn) return -1;
+    if (volume >= 0 && xmp_channel_vol(state.ctx, channel, (volume * 100 + 32) / 64) < 0) return -1;
+    const int result = xmp_channel_vol(state.ctx, channel, -1);
+    return result < 0 ? -1 : (((result * 64 + 50) / 100) << 9) | 128;
+  };
+  if (volume == -1) {
+    auto lock = state.lock();
+    return mix();
+  }
+  RenderPause pause;
+  auto lock = state.lock();
+  return mix();
+}
+
 jint xmp_releaseModule(JNIEnv* env) {
   XmpPlayerState& state = XmpPlayerState::instance();
   RenderPause pause;

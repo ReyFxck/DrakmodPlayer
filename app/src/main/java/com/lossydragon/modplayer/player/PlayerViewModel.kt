@@ -1,5 +1,7 @@
 package com.lossydragon.modplayer.player
 
+import android.content.Context
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.runtime.*
 import androidx.lifecycle.ViewModel
@@ -16,6 +18,7 @@ import com.lossydragon.renderer.model.Sequence
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.launchIn
@@ -26,7 +29,7 @@ import kotlinx.coroutines.launch
 enum class PlaybackStatus { IDLE, LOADING, PLAYING, PAUSED }
 
 /** The player visualisations; persisted by ordinal. */
-enum class PlayerView { PATTERN, CHANNELS, DEBUG, SPECTRUM }
+enum class PlayerView { PATTERN, CHANNELS, DEBUG, SPECTRUM, MIXER }
 
 @Immutable
 data class PlayerUiState(
@@ -207,6 +210,30 @@ class PlayerViewModel(
     fun toggleAllSequences() {
         val value = !state.value.playAllSequences
         viewModelScope.launch { prefs.setGlobalSubSongs(value) }
+    }
+
+    private val _audioExport = MutableStateFlow(AudioExportState())
+    val audioExport: StateFlow<AudioExportState> = _audioExport
+
+    fun clearAudioExportMessage() {
+        _audioExport.update { it.copy(result = null) }
+    }
+
+    fun exportAudio(context: Context, path: String, output: Uri, format: AudioExportFormat) {
+        if (_audioExport.value.busy) return
+        _audioExport.value = AudioExportState(busy = true)
+        val app = context.applicationContext
+        viewModelScope.launch {
+            try {
+                exportModuleAudio(app, Uri.parse(path), output, format)
+                _audioExport.value = AudioExportState(result = true)
+            } catch (e: CancellationException) {
+                _audioExport.value = AudioExportState()
+                throw e
+            } catch (_: Exception) {
+                _audioExport.value = AudioExportState(result = false)
+            }
+        }
     }
 
     fun onPlayerView() {

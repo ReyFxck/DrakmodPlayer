@@ -68,6 +68,9 @@ jobs:
             tools/tests/audio-eq-test.cpp -o "${{ runner.temp }}/audio-eq-test"
           "${{ runner.temp }}/audio-eq-test"
 
+      - name: Test lossless FLAC export
+        run: bash tools/tests/flac-roundtrip.sh
+
       - name: Assemble debug APK
         id: assemble
         run: ./gradlew :app:assembleDebug --build-cache
@@ -89,6 +92,16 @@ jobs:
       - name: Android Lint
         if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
         run: ./gradlew :app:lintDebug --build-cache
+
+      - name: Upload unit test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-report
+          path: |
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
 
       - name: Upload lint report
         if: always()

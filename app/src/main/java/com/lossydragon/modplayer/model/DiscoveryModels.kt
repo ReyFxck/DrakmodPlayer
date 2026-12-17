@@ -56,8 +56,8 @@ internal fun Module.sampleNames(): Set<String> = instruments.take(16_384)
     .toSet()
 
 internal fun Module.canIndexSamples(): Boolean =
-    format.equals("MOD", true) || format.equals("XM", true) ||
-        downloadFilename.substringAfterLast('.').lowercase() in setOf("mod", "xm")
+    format.lowercase() in setOf("mod", "xm", "s3m", "it") ||
+        downloadFilename.substringAfterLast('.').lowercase() in setOf("mod", "xm", "s3m", "it")
 
 /** Exact PCM matches rank first; unindexed favorites can still match by sample name. */
 internal fun relatedSamples(

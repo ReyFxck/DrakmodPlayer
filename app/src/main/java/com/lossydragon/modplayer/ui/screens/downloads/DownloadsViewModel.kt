@@ -33,6 +33,7 @@ import com.lossydragon.modplayer.model.ModuleResult
 import com.lossydragon.modplayer.model.ResultItem
 import com.lossydragon.modplayer.model.SearchListResult
 import com.lossydragon.modplayer.model.TypeResult
+import com.lossydragon.modplayer.model.discoveryKey
 import com.lossydragon.modplayer.model.relatedSamples
 import com.lossydragon.modplayer.player.DiscoveryListeningHistory
 import com.lossydragon.modplayer.player.DiscoveryRadio
@@ -73,7 +74,16 @@ import timber.log.Timber
 
 enum class SearchType { ARTIST, TITLE, MODLAND, SCENE, DEMOZOO }
 
-enum class DiscoveryStation { SCENE, MODLAND, MODARCHIVE, DEMOZOO, FAVORITES, TOP, RECENT }
+enum class DiscoveryStation {
+    SCENE,
+    MODLAND,
+    MODARCHIVE,
+    DEMOZOO,
+    FAVORITES,
+    TOP,
+    RECENT,
+    LOCAL_GENRE
+}
 
 enum class SmartList { TOP, RECENT, SAMPLE_NAMES }
 
@@ -85,7 +95,11 @@ sealed interface ResultRequest {
     data class Artist(val id: Int, val alias: String) : ResultRequest
     data class ModlandArtist(val alias: String) : ResultRequest
     data class DemozooArtist(val id: Int, val alias: String) : ResultRequest
-    data class Smart(val type: SmartList, val seed: Module? = null) : ResultRequest
+    data class Smart(
+        val type: SmartList,
+        val seed: Module? = null,
+        val year: Int? = null
+    ) : ResultRequest
     data class SceneYear(
         val year: Int,
         val filter: CatalogueFilter,
@@ -184,6 +198,11 @@ class DownloadsViewModel(
     private val plays: StateFlow<List<DiscoveryPlay>> = prefs.getDiscoveryPlaysFlow()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    val availableGenres = combine(plays, favorites) { records, saved ->
+        (records.map { it.module } + saved).map { it.genretext.trim() }
+            .filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.sorted()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     val radioStatus: StateFlow<RadioStatus> = radio.status
 
     fun startRadio(
@@ -215,6 +234,10 @@ class DownloadsViewModel(
                 DiscoveryStation.TOP -> topPlayed(plays.value).take(50).filter(filter::accepts)
 
                 DiscoveryStation.RECENT -> plays.value.map { it.module }.filter(filter::accepts)
+
+                DiscoveryStation.LOCAL_GENRE ->
+                    (plays.value.map { it.module } + favorites.value)
+                        .distinctBy { it.discoveryKey }.filter(filter::accepts)
             }
         },
         refreshCandidates = station !in setOf(DiscoveryStation.SCENE, DiscoveryStation.MODLAND),
@@ -265,7 +288,9 @@ class DownloadsViewModel(
 
                 is ResultRequest.Smart -> combine(plays, favorites) { records, saved ->
                     val modules = when (request.type) {
-                        SmartList.TOP -> topPlayed(records)
+                        SmartList.TOP -> topPlayed(records).filter {
+                            request.year == null || it.date.take(4).toIntOrNull() == request.year
+                        }
 
                         SmartList.RECENT -> records.map { it.module }
 
@@ -648,13 +673,19 @@ class DownloadsViewModel(
             title = when (request) {
                 ResultRequest.Favorites -> UiText.Res(R.string.discovery_favorites)
 
-                is ResultRequest.Smart -> UiText.Res(
-                    when (request.type) {
-                        SmartList.TOP -> R.string.discovery_top
-                        SmartList.RECENT -> R.string.discovery_recent
-                        SmartList.SAMPLE_NAMES -> R.string.discovery_similar_samples
-                    },
-                )
+                is ResultRequest.Smart -> if (request.type == SmartList.TOP &&
+                    request.year != null
+                ) {
+                    UiText.Res(R.string.discovery_top_year, request.year)
+                } else {
+                    UiText.Res(
+                        when (request.type) {
+                            SmartList.TOP -> R.string.discovery_top
+                            SmartList.RECENT -> R.string.discovery_recent
+                            SmartList.SAMPLE_NAMES -> R.string.discovery_similar_samples
+                        },
+                    )
+                }
 
                 else -> UiText.Res(title, query)
             },

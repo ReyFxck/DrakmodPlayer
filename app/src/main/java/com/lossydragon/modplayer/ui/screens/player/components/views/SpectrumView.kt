@@ -38,6 +38,7 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
     var bands by remember { mutableStateOf(FloatArray(BAND_COUNT)) }
     var wave by remember { mutableStateOf(FloatArray(256)) }
     var showWave by rememberSaveable { mutableStateOf(false) }
+    var displayedRate by remember { mutableIntStateOf(48000) }
     val color = MaterialTheme.colorScheme.primary
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
     DisposableEffect(Unit) {
@@ -47,9 +48,9 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
     LaunchedEffect(isPlaying, showWave) {
         val samples = ShortArray(FFT_SAMPLES)
         while (isPlaying) {
-            val next = withContext(Dispatchers.Default) {
+            val (rate, next) = withContext(Dispatchers.Default) {
                 val rate = Player.readSpectrumPcm(samples)
-                when {
+                rate to when {
                     rate <= 0 -> FloatArray(if (showWave) 256 else BAND_COUNT)
 
                     showWave -> FloatArray(256) { i ->
@@ -59,6 +60,7 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
                     else -> spectrumBands(samples, rate)
                 }
             }
+            if (rate > 0) displayedRate = rate
             if (showWave) {
                 wave = next
             } else {
@@ -128,7 +130,10 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
         }
         if (!showWave) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                for (label in listOf("40 Hz", "250 Hz", "1 kHz", "4 kHz", "16 kHz")) {
+                val high = min(16000.0, displayedRate / 2.0).coerceAtLeast(40.0)
+                for (i in 0..4) {
+                    val hz = (40 * (high / 40).pow(i / 4.0)).toInt()
+                    val label = if (hz < 1000) "$hz Hz" else "${hz / 1000f} kHz"
                     Text(label, style = MaterialTheme.typography.labelSmall)
                 }
             }

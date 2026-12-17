@@ -1,0 +1,304 @@
+package com.lossydragon.modplayer.ui.screens.player.components.views
+
+import android.net.Uri
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.lossydragon.modplayer.R
+import com.lossydragon.modplayer.player.AudioExportFormat
+import com.lossydragon.renderer.Player
+import com.lossydragon.renderer.RenderingBackend
+import com.lossydragon.renderer.model.ChannelInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Live decoder controls, intentionally separate from edits to the original module. */
+@Composable
+fun ChannelMixerView(
+    modulePath: String,
+    channels: Int,
+    instruments: List<String>,
+    ready: Boolean,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier,
+    exportingAudio: Boolean = false,
+    onExport: (AudioExportFormat) -> Unit = {}
+) {
+    val count = channels.coerceIn(0, 64)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var probe by remember(modulePath) {
+        mutableStateOf<List<Pair<RenderingBackend, String?>>?>(null)
+    }
+    var probing by remember(modulePath) { mutableStateOf(false) }
+    var waveform by remember(modulePath) { mutableStateOf(ByteArray(192)) }
+    val playing by rememberUpdatedState(isPlaying)
+    val backend = Player.renderingBackend
+    var selected by remember(modulePath, count) { mutableIntStateOf(0) }
+    var volume by remember(modulePath, count, selected) { mutableIntStateOf(64) }
+    var pan by remember(modulePath, count, selected) { mutableIntStateOf(128) }
+    var available by remember(modulePath, count, selected) { mutableStateOf(false) }
+    var muted by remember(modulePath, count) { mutableStateOf(List(count) { false }) }
+    var solo by remember(modulePath, count) { mutableIntStateOf(-1) }
+    var beforeSolo by remember(modulePath, count) { mutableStateOf<List<Boolean>?>(null) }
+    var meters by remember(modulePath, count) { mutableStateOf(List(count) { 0 }) }
+    var activeInstruments by remember(modulePath, count) { mutableStateOf(List(count) { 0 }) }
+
+    fun refreshMix() {
+        if (!ready || count == 0) {
+            available = false
+            return
+        }
+        val mix = Player.channelMix(selected)
+        available = mix >= 0
+        if (mix >= 0) {
+            volume = (mix shr 9).coerceIn(0, 64)
+            pan = (mix and 511).coerceIn(0, 256)
+        }
+    }
+
+    LaunchedEffect(modulePath, count, ready, backend) {
+        if (!ready || count == 0) return@LaunchedEffect
+        muted = withContext(Dispatchers.Default) { List(count) { Player.mute(it, -1) == 1 } }
+        val info = ChannelInfo()
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                if (playing) {
+                    val channel = selected.coerceIn(0, count - 1)
+                    val snapshot = withContext(Dispatchers.Default) {
+                        Player.getChannelData(info)
+                        val wave = ByteArray(192)
+                        if (info.periods[channel] > 0 && info.finalVols[channel] > 0) {
+                            Player.getSampleData(channel, wave.size, wave)
+                        }
+                        Triple(info.finalVols.take(count), info.instruments.take(count), wave)
+                    }
+                    meters = snapshot.first
+                    activeInstruments = snapshot.second
+                    waveform = snapshot.third
+                }
+                delay(100)
+            }
+        }
+    }
+    LaunchedEffect(selected, ready, backend, modulePath) { refreshMix() }
+
+    fun changeMute(index: Int) {
+        if (solo >= 0) {
+            beforeSolo?.forEachIndexed { channel, value ->
+                Player.mute(channel, if (value) 1 else 0)
+            }
+            muted = beforeSolo ?: List(count) { false }
+            beforeSolo = null
+            solo = -1
+        }
+        val next = !muted[index]
+        if (Player.mute(index, if (next) 1 else 0) >= 0) {
+            muted = muted.toMutableList().apply { this[index] = next }
+        }
+    }
+
+    fun changeSolo(index: Int) {
+        if (solo == index) {
+            val restored = beforeSolo ?: List(count) { false }
+            restored.forEachIndexed { channel, value -> Player.mute(channel, if (value) 1 else 0) }
+            muted = restored
+            beforeSolo = null
+            solo = -1
+        } else {
+            if (solo < 0) beforeSolo = muted
+            solo = index
+            muted = List(count) { channel ->
+                (channel != index).also { Player.mute(channel, if (it) 1 else 0) }
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            Text(
+                stringResource(R.string.player_channel_mixer),
+                style = MaterialTheme.typography.titleLarge
+            )
+            Text(
+                stringResource(R.string.player_channel_mix_hint),
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        item {
+            Text(
+                stringResource(R.string.player_export_hint),
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    modifier = Modifier.weight(1f),
+                    enabled = !exportingAudio,
+                    onClick = { onExport(AudioExportFormat.WAV) },
+                ) { Text("WAV") }
+                OutlinedButton(
+                    modifier = Modifier.weight(1f),
+                    enabled = !exportingAudio,
+                    onClick = { onExport(AudioExportFormat.FLAC) },
+                ) { Text("FLAC") }
+            }
+            if (exportingAudio) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            OutlinedButton(
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !probing,
+                onClick = {
+                    probing = true
+                    scope.launch {
+                        try {
+                            probe = withContext(Dispatchers.IO) {
+                                listOf(
+                                    RenderingBackend.OPENMPT,
+                                    RenderingBackend.LIBXMP
+                                ).map { decoder ->
+                                    val result = Player.probeBackend(
+                                        context,
+                                        Uri.parse(modulePath),
+                                        decoder
+                                    )
+                                    decoder to result?.type?.ifBlank { "OK" }
+                                }
+                            }
+                        } finally {
+                            probing = false
+                        }
+                    }
+                },
+            ) { Text(stringResource(R.string.player_decoder_compare)) }
+            if (probing) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            probe?.forEach { (decoder, type) ->
+                Text(
+                    "${decoder.name}: ${type ?: stringResource(
+                        R.string.player_decoder_not_recognized
+                    )}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        if (count > 0) {
+            item {
+                val instrument = instruments.getOrNull(activeInstruments[selected] - 1).orEmpty()
+                if (instrument.isNotBlank()) {
+                    Text(
+                        instrument,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+                val waveformColor = MaterialTheme.colorScheme.primary
+                val baselineColor = MaterialTheme.colorScheme.outlineVariant
+                Canvas(Modifier.height(72.dp).fillMaxWidth()) {
+                    val mid = size.height / 2
+                    drawLine(baselineColor, Offset(0f, mid), Offset(size.width, mid))
+                    val path = Path()
+                    waveform.forEachIndexed { index, sample ->
+                        val x = index * size.width / (waveform.size - 1)
+                        val y = if (isPlaying) mid - sample / 128f * mid else mid
+                        if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    drawPath(path, waveformColor, style = Stroke(1.5.dp.toPx()))
+                }
+                Text(
+                    "CH ${selected + 1} · ${stringResource(
+                        R.string.composer_fx_volume
+                    )}: $volume / 64"
+                )
+                Slider(
+                    value = volume.toFloat(),
+                    enabled = ready && available,
+                    onValueChange = { volume = it.toInt() },
+                    valueRange = 0f..64f,
+                    onValueChangeFinished = { Player.channelMix(selected, volume = volume) },
+                )
+                if (backend == RenderingBackend.OPENMPT) {
+                    Text("${stringResource(R.string.composer_live_pan)}: ${pan - 128}")
+                    Slider(
+                        value = pan.toFloat(),
+                        enabled = ready && available,
+                        onValueChange = { pan = it.toInt() },
+                        valueRange = 0f..256f,
+                        onValueChangeFinished = { Player.channelMix(selected, pan = pan) },
+                    )
+                } else {
+                    Text(
+                        stringResource(R.string.player_mix_pan_openmpt),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
+        items((0 until count).toList(), key = { it }) { index ->
+            val instrument = instruments.getOrNull(activeInstruments[index] - 1).orEmpty()
+            Surface(
+                color = if (selected == index) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainer
+                },
+                shape = MaterialTheme.shapes.medium,
+                onClick = { selected = index },
+            ) {
+                Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "CH ${index + 1}",
+                            modifier = Modifier.width(56.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        Text(instrument, Modifier.weight(1f), maxLines = 1)
+                        FilterChip(
+                            selected = muted[index],
+                            onClick = { changeMute(index) },
+                            enabled = ready,
+                            label = { Text("M") },
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        FilterChip(
+                            selected = solo == index,
+                            onClick = { changeSolo(index) },
+                            enabled = ready,
+                            label = { Text("S") },
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = {
+                            if (muted[index] ||
+                                !isPlaying
+                            ) {
+                                0f
+                            } else {
+                                (meters[index] / 64f).coerceIn(0f, 1f)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+}

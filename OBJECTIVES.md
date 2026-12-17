@@ -652,3 +652,24 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
   least 1.1 seconds apart. Added decade radio and optional competition podium
   filtering via Demozoo's official placing filter. Public builds keep personal
   Demozoo credentials device-local; private/local builds may provide a key.
+
+
+### Extended playback tools
+
+- Added a persisted player mixer view, with selected-channel waveform,
+  instrument label, volume meters, mute and solo with previous mute restoration.
+  Both OpenMPT and libxmp support volume; only OpenMPT supports live pan override.
+  The mixer never edits the original module.
+- Decoder comparison probes both backends independently and reports detected
+  format/compatibility, rather than claiming that one renderer sounds better.
+- Player WAV/FLAC exports use the independent OpenMPT render of the original
+  module, up to ten minutes, without altering playback or applying live EQ/mix.
+  FLAC encoder uses constant, fixed predictor/Rice and verbatim subframes and
+  is verified by byte-for-byte FFmpeg PCM round-trip including partial frames.
+- Sample matching now also indexes raw mono signed/unsigned IT and S3M samples;
+  packed, stereo, synthesized and unsupported sample encodings are skipped.
+- Added local genre radio and per-year local listening rankings.
+- Further work requiring dedicated validation: true crossfade between independent
+  audio streams, full native instrument/volume/effect command editing for every
+  XM/IT variant, global genre/catalogue radio and comprehensive cross-catalogue rankings. Existing
+  composer already provides MOD/XM/S3M/IT export and sample editing.

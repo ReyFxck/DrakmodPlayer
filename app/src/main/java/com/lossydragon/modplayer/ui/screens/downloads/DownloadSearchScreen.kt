@@ -51,7 +51,9 @@ fun DownloadSearchScreen(
     onConfigureDemozoo: () -> Unit = {},
     onConfigureModArchive: () -> Unit = {},
     onFavoriteArtists: () -> Unit = {},
-    onSmartList: (SmartList) -> Unit = {}
+    onSmartList: (SmartList) -> Unit = {},
+    availableGenres: List<String> = emptyList(),
+    onTopYear: (Int) -> Unit = {}
 ) {
     val resource = LocalResources.current
     val focusManager = LocalFocusManager.current
@@ -62,6 +64,7 @@ fun DownloadSearchScreen(
     var showYears by remember { mutableStateOf(false) }
     var format by rememberSaveable { mutableStateOf("") }
     var showFormats by remember { mutableStateOf(false) }
+    var showGenres by remember { mutableStateOf(false) }
     var maxKiB by rememberSaveable { mutableIntStateOf(0) }
     var podiumOnly by rememberSaveable { mutableStateOf(false) }
     var selectedYearSource by rememberSaveable { mutableStateOf(SearchType.SCENE) }
@@ -338,6 +341,34 @@ fun DownloadSearchScreen(
                     }
                 }
 
+                if (!radioStatus.active && availableGenres.isNotEmpty()) {
+                    Box {
+                        OutlinedButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { showGenres = true },
+                        ) { Text(stringResource(R.string.discovery_local_genres)) }
+                        DropdownMenu(
+                            expanded = showGenres,
+                            onDismissRequest = { showGenres = false },
+                            modifier = Modifier.heightIn(max = 320.dp),
+                        ) {
+                            availableGenres.forEach { genre ->
+                                DropdownMenuItem(
+                                    text = { Text(genre) },
+                                    onClick = {
+                                        showGenres = false
+                                        onStartRadio(
+                                            DiscoveryStation.LOCAL_GENRE,
+                                            null,
+                                            CatalogueFilter(genre = genre),
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
                 HorizontalDivider()
 
                 Surface(
@@ -518,6 +549,10 @@ fun DownloadSearchScreen(
                                 },
                             )
                         }
+                        OutlinedButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { onTopYear(year) },
+                        ) { Text(stringResource(R.string.discovery_top_year, year)) }
                         RadioProgress(radioStatus)
                         if (radioStatus.active) {
                             FilledTonalButton(

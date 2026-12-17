@@ -1,5 +1,7 @@
 package com.lossydragon.modplayer.ui.screens.player
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
@@ -26,6 +28,7 @@ import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.lossydragon.modplayer.R
+import com.lossydragon.modplayer.player.AudioExportFormat
 import com.lossydragon.modplayer.player.PlaybackStatus
 import com.lossydragon.modplayer.player.PlayerUiState
 import com.lossydragon.modplayer.player.PlayerView
@@ -42,6 +45,7 @@ import com.lossydragon.modplayer.ui.screens.player.components.PatternInfoRow
 import com.lossydragon.modplayer.ui.screens.player.components.PlaybackProgress
 import com.lossydragon.modplayer.ui.screens.player.components.QueueSheet
 import com.lossydragon.modplayer.ui.screens.player.components.TransportRow
+import com.lossydragon.modplayer.ui.screens.player.components.views.ChannelMixerView
 import com.lossydragon.modplayer.ui.screens.player.components.views.ChannelView
 import com.lossydragon.modplayer.ui.screens.player.components.views.DebugView
 import com.lossydragon.modplayer.ui.screens.player.components.views.PatternView
@@ -62,6 +66,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private sealed class PlayerAction {
+    data class OnExportAudio(val format: AudioExportFormat) : PlayerAction()
     data class OnDurationClick(val int: Int) : PlayerAction()
     data class OnDurationSheet(val open: Boolean) : PlayerAction()
     data class OnQueueClick(val int: Int) : PlayerAction()
@@ -94,6 +99,41 @@ fun PlayerScreen(
 
     val viewModel = activityViewModel<PlayerViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val exportState by viewModel.audioExport.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var pendingExportPath by rememberSaveable { mutableStateOf<String?>(null) }
+    val wavLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("audio/wav"),
+    ) { uri ->
+        val path = pendingExportPath
+        pendingExportPath = null
+        if (uri != null &&
+            path != null
+        ) {
+            viewModel.exportAudio(context, path, uri, AudioExportFormat.WAV)
+        }
+    }
+    val flacLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("audio/flac"),
+    ) { uri ->
+        val path = pendingExportPath
+        pendingExportPath = null
+        if (uri != null &&
+            path != null
+        ) {
+            viewModel.exportAudio(context, path, uri, AudioExportFormat.FLAC)
+        }
+    }
+    LaunchedEffect(exportState.result) {
+        exportState.result?.let { success ->
+            snackbarHostState.showSnackbar(
+                resource.getString(
+                    if (success) R.string.player_export_done else R.string.player_export_failed
+                ),
+            )
+            viewModel.clearAudioExportMessage()
+        }
+    }
     val queueSheetState = rememberBottomSheetState(
         initialValue = Hidden,
         enabledValues = setOf(Hidden, Expanded)
@@ -227,8 +267,22 @@ fun PlayerScreen(
         durationsSheetState = durationsSheetState,
         showQueue = showQueue,
         showDurations = showDurations,
+        exportingAudio = exportState.busy,
         onAction = { action ->
             when (action) {
+                is PlayerAction.OnExportAudio -> {
+                    val module = state.currentModule
+                    if (module != null && !exportState.busy) {
+                        pendingExportPath = module.filePath
+                        val name = module.filename.substringBeforeLast('.').ifBlank { "Track" }
+                        if (action.format == AudioExportFormat.WAV) {
+                            wavLauncher.launch("$name.wav")
+                        } else {
+                            flacLauncher.launch("$name.flac")
+                        }
+                    }
+                }
+
                 PlayerAction.OnBack -> onBack()
 
                 PlayerAction.OnPlayPause -> viewModel.togglePlayPause()
@@ -329,6 +383,7 @@ private fun PlayerScreenContent(
     showQueue: Boolean,
     showDurations: Boolean,
     modifier: Modifier = Modifier,
+    exportingAudio: Boolean = false,
     onAction: (PlayerAction) -> Unit
 ) {
     if (state.currentModule == null) {
@@ -593,6 +648,20 @@ private fun PlayerScreenContent(
                     PlayerView.SPECTRUM -> SpectrumView(
                         modifier = Modifier.fillMaxSize(),
                         isPlaying = isPlaying,
+                    )
+
+                    PlayerView.MIXER -> ChannelMixerView(
+                        modifier = Modifier.fillMaxSize(),
+                        modulePath = state.currentModule.filePath,
+                        channels = state.modVars.chn,
+                        instruments = state.instruments,
+                        ready = state.status in setOf(
+                            PlaybackStatus.PLAYING,
+                            PlaybackStatus.PAUSED
+                        ),
+                        isPlaying = isPlaying,
+                        exportingAudio = exportingAudio,
+                        onExport = { onAction(PlayerAction.OnExportAudio(it)) },
                     )
 
                     PlayerView.DEBUG -> DebugView(

@@ -9,6 +9,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaSession.MediaItemsWithStartPosition
 import androidx.media3.session.SessionCommand
 import androidx.room.Room
+import com.lossydragon.modplayer.R
 import com.lossydragon.modplayer.db.AppDatabase
 import com.lossydragon.modplayer.db.PlaybackState
 import com.lossydragon.modplayer.db.entity.ModuleEntity
@@ -260,11 +261,19 @@ class AutoBrowseCallbackTest {
     fun `buttons show the current modes and the subsong button only when useful`() {
         val app = RuntimeEnvironment.getApplication()
         val plain = SessionButtons.build(app, false, Player.REPEAT_MODE_OFF, hasSubsongs = false)
-        assertEquals(listOf("Shuffle Off", "Repeat Off"), plain.map { it.displayName.toString() })
+        assertEquals(
+            listOf(app.getString(R.string.desc_stop_button), "Shuffle Off", "Repeat Off"),
+            plain.map { it.displayName.toString() }
+        )
 
         val full = SessionButtons.build(app, true, Player.REPEAT_MODE_ONE, hasSubsongs = true)
         assertEquals(
-            listOf("Shuffle On", "Repeating One", "Next subsong"),
+            listOf(
+                app.getString(R.string.desc_stop_button),
+                "Shuffle On",
+                "Repeating One",
+                "Next subsong"
+            ),
             full.map { it.displayName.toString() }
         )
     }

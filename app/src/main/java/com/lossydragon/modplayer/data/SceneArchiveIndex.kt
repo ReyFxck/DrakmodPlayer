@@ -11,10 +11,12 @@ data class CatalogueFilter(
     val maxKiB: Int = 0,
     val fromYear: Int? = null,
     val toYear: Int? = null,
-    val podiumOnly: Boolean = false
+    val podiumOnly: Boolean = false,
+    val genre: String = ""
 ) {
     fun accepts(module: Module): Boolean =
-        (fromYear == null || (module.date.take(4).toIntOrNull() ?: 0) >= fromYear) &&
+        (genre.isBlank() || module.genretext.trim().equals(genre, ignoreCase = true)) &&
+            (fromYear == null || (module.date.take(4).toIntOrNull() ?: 0) >= fromYear) &&
             (toYear == null || (module.date.take(4).toIntOrNull() ?: Int.MAX_VALUE) <= toYear) &&
             (format.isBlank() || module.format.equals(format, ignoreCase = true)) &&
             (maxKiB <= 0 || (module.bytes > 0 && module.bytes.toLong() <= maxKiB.toLong() * 1024L))

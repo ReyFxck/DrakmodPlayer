@@ -1,5 +1,7 @@
 package com.lossydragon.modplayer.player
 
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import com.lossydragon.modplayer.data.OnlineModuleCache
 import com.lossydragon.modplayer.model.Module
 import kotlinx.coroutines.CancellationException
@@ -26,6 +28,7 @@ data class RadioStatus(
 }
 
 /** The singleton station follows the player even while the Downloads screen is not visible. */
+@OptIn(UnstableApi::class)
 class DiscoveryRadio(
     private val cache: OnlineModuleCache,
     private val player: ModPlayer,

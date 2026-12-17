@@ -125,6 +125,9 @@ object Player {
     external fun setAudioEq(low: Int, mid: Int, high: Int, echo: Int)
 
     external fun renderWavFd(inputFd: Int, outputFd: Int, soloChannel: Int = -1): Boolean
+
+    /** Convert the offline renderer's PCM WAV to a lossless FLAC stream. Owns both FDs. */
+    external fun encodeFlacFd(wavFd: Int, flacFd: Int): Boolean
     external fun seek(time: Int, precise: Boolean): Int
     external fun setBackend(backend: Int)
     external fun setLoopMode(loop: Boolean)
@@ -144,6 +147,13 @@ object Player {
      * Never throws: an unreadable URI (deleted file, revoked SAF grant) is reported as `false`.
      * The native side takes ownership of the detached fd and closes it.
      */
+    fun probeBackend(context: Context, uri: Uri, backend: RenderingBackend): ModInfo? {
+        if (backend == RenderingBackend.INVALID) return null
+        val fd = openFd(context, uri) ?: return null
+        val info = ModInfo()
+        return if (testModuleFdForBackend(fd, info, backend.id)) info else null
+    }
+
     fun testFromFd(context: Context, uri: Uri, modInfo: ModInfo = ModInfo()): Boolean {
         Log.d(TAG, "Testing: $uri")
         // Probe both independent decoders without changing the active playback backend.

@@ -12,6 +12,7 @@ jint xmp_getPatternRows(JNIEnv* env, jint pat);
 jint xmp_getPlayer(JNIEnv* env, jint parm);
 jint xmp_loadFd(JNIEnv* env, jint fd, jobject modInfo);
 jint xmp_mute(JNIEnv* env, jint chn, jint status);
+jint xmp_channelMix(jint channel, jint volume);
 jint xmp_releaseModule(JNIEnv* env);
 jint xmp_seek(JNIEnv* env, jint time, jboolean precise);
 jint xmp_setPlayer(JNIEnv* env, jint parm, jint value);

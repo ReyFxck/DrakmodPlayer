@@ -5,8 +5,8 @@ import java.io.InputStream
 import java.security.MessageDigest
 
 /**
- * Indexes actual signed PCM, not the displayed sample name. Only canonical mono PCM MOD/XM
- * layouts are supported. Hashes are exact (8-bit is promoted to 16-bit), not acoustic guesses.
+ * Indexes actual signed PCM, not the displayed sample name. Canonical mono PCM MOD/XM/S3M/IT
+ * layouts are supported; stereo, compression and synthesized patches are skipped. Hashes are exact (8-bit is promoted to 16-bit), not acoustic guesses.
  */
 internal object SampleFingerprints {
     private const val MAX_BYTES = 20 * 1024 * 1024
@@ -32,6 +32,8 @@ internal object SampleFingerprints {
             val result = linkedSetOf<String>()
             when {
                 b.matches(0, "Extended Module: ") -> xm(b, result)
+                b.matches(44, "SCRM") -> s3m(b, result)
+                b.matches(0, "IMPM") -> it(b, result)
                 else -> mod(b, result)
             }
             result.take(MAX_HASHES)
@@ -112,13 +114,77 @@ internal object SampleFingerprints {
         }
     }
 
+    private fun s3m(b: Reader, result: MutableSet<String>) {
+        require(b.size >= 96)
+        val orders = b.le16(32)
+        val count = b.le16(34)
+        val ffi = b.le16(42)
+        require(count <= 256 && orders <= 256 && ffi in 1..2)
+        val table = b.advance(96, orders)
+        b.advance(table, count * 2)
+        repeat(count) { index ->
+            if (result.size >= MAX_HASHES) return
+            val header = b.le16(table + index * 2) * 16
+            if (header == 0) return@repeat
+            b.advance(header, 80)
+            if (b.u8(header) != 1 || !b.matches(header + 76, "SCRS") ||
+                b.u8(header + 30) != 0 || b.u8(header + 31) and 2 != 0
+            ) {
+                return@repeat
+            }
+            val wide = b.u8(header + 31) and 4 != 0
+            val start = ((b.u8(header + 13) shl 16) or b.le16(header + 14)) * 16
+            val bytes = b.le32(header + 16).toLong() * if (wide) 2 else 1
+            if (bytes == 0L) return@repeat
+            require(start > 0)
+            b.advance(start, bytes)
+            fingerprint(b, start, bytes.toInt(), wide, false, unsigned = ffi == 2)?.let(result::add)
+        }
+    }
+
+    private fun it(b: Reader, result: MutableSet<String>) {
+        require(b.size >= 192)
+        val orders = b.le16(32)
+        val instruments = b.le16(34)
+        val count = b.le16(36)
+        require(orders <= 256 && instruments <= 256 && count <= 256)
+        val table = b.advance(b.advance(192, orders), instruments * 4)
+        b.advance(table, count * 4)
+        repeat(count) { index ->
+            if (result.size >= MAX_HASHES) return
+            val header = b.le32(table + index * 4)
+            if (header == 0) return@repeat
+            b.advance(header, 80)
+            if (!b.matches(header, "IMPS")) return@repeat
+            val flags = b.u8(header + 18)
+            val convert = b.u8(header + 46)
+            // Only little-endian raw mono PCM. Ignore compressed, stereo and special conversion flags.
+            if (flags and 1 == 0 || flags and 12 != 0 || convert !in 0..1) return@repeat
+            val wide = flags and 2 != 0
+            val start = b.le32(header + 72)
+            val bytes = b.le32(header + 48).toLong() * if (wide) 2 else 1
+            if (bytes == 0L) return@repeat
+            require(start > 0)
+            b.advance(start, bytes)
+            fingerprint(
+                b,
+                start,
+                bytes.toInt(),
+                wide,
+                false,
+                unsigned = convert == 0
+            )?.let(result::add)
+        }
+    }
+
     /** Canonical signed 16-bit PCM; skip tiny and silent/constant samples. */
     private fun fingerprint(
         reader: Reader,
         offset: Int,
         length: Int,
         wide: Boolean,
-        delta: Boolean
+        delta: Boolean,
+        unsigned: Boolean = false
     ): String? {
         val stride = if (wide) 2 else 1
         if (length / stride < 32) return null
@@ -132,7 +198,8 @@ internal object SampleFingerprints {
             val raw = if (wide) reader.le16(offset + i) else reader.u8(offset + i)
             val value = if (delta) previous + raw else raw
             previous = value and (if (wide) 65535 else 255)
-            val signed = if (wide) previous.toShort().toInt() else previous.toByte().toInt() shl 8
+            val canonical = if (unsigned) previous xor (if (wide) 32768 else 128) else previous
+            val signed = if (wide) canonical.toShort().toInt() else canonical.toByte().toInt() shl 8
             if (i == 0) {
                 first = signed
             } else if (first != signed) {

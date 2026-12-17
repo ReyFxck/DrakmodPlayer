@@ -2,10 +2,12 @@
 // Created by Lossy on 6/10/2026.
 //
 #include <exception>
+#include <memory>
 #include <type_traits>
 #include "player-common.h"
 #include "player.h"
 #include "audio.h"
+#include "flac-export.h"
 
 constexpr const char* TAG = "Drakplayer JNI";
 
@@ -160,6 +162,19 @@ METHOD(jboolean, renderWavFd)(JNIEnv*, jobject, jint inputFd, jint outputFd, jin
   });
 }
 
+METHOD(jboolean, encodeFlacFd)(JNIEnv*, jobject, jint wavFd, jint flacFd) {
+  UniqueFd input(wavFd), output(flacFd);
+  return guarded("encodeFlacFd", JNI_FALSE, [&]() -> jboolean {
+    std::unique_ptr<FILE, decltype(&fclose)> wav(fdopen(input.fd, "rb"), fclose);
+    if (!wav) return JNI_FALSE;
+    input.fd = -1;
+    std::unique_ptr<FILE, decltype(&fclose)> flac(fdopen(output.fd, "wb"), fclose);
+    if (!flac) return JNI_FALSE;
+    output.fd = -1;
+    return drakflac::encode(wav.get(), flac.get()) ? JNI_TRUE : JNI_FALSE;
+  });
+}
+
 METHOD(jint, startPlayer)(JNIEnv* env, jobject, jint rate, jint format) {
   return dispatch(env, "startPlayer", -1, openmpt_startPlayer, xmp_startPlayer, rate, format);
 }
@@ -208,7 +223,9 @@ METHOD(jboolean, patchModCells)(JNIEnv* env, jobject, jintArray cells, jint chan
 
 METHOD(jint, channelMix)(JNIEnv*, jobject, jint channel, jint volume, jint pan) {
   return guarded("channelMix", -1, [&]() -> jint {
-    return isOpenMpt() ? openmpt_channelMix(channel, volume, pan) : -1;
+    if (g_backend == BACKEND_INVALID) return -1;
+    if (isOpenMpt()) return openmpt_channelMix(channel, volume, pan);
+    return pan == -1 ? xmp_channelMix(channel, volume) : -1;
   });
 }
 

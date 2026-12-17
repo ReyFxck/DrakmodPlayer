@@ -35,7 +35,7 @@
     <string name="discovery_top">Mais ouvidas</string>
     <string name="discovery_recent">Ouvidas recentemente</string>
     <string name="discovery_similar_samples">Samples em comum (locais)</string>
-    <string name="discovery_similar_samples_help">A comparação de áudio usa módulos MOD/XM já ouvidos. Outras correspondências usam os nomes dos samples.</string>
+    <string name="discovery_similar_samples_help">A comparação de áudio usa módulos MOD/XM/S3M/IT já ouvidos. Outras correspondências usam os nomes dos samples.</string>
     <string name="discovery_spectrum">Espectro em tempo real</string>
     <string name="discovery_spectrum_range">Graves → agudos · áudio após equalização</string>
     <string name="discovery_play_count">%d reproduções</string>
@@ -50,4 +50,14 @@
     <string name="spectrum_waveform_hint">Forma de onda mono em tempo real · áudio após equalização</string>
     <string name="discovery_radio_decade">Rádio · década de %d</string>
     <string name="discovery_podium">Somente pódios de competições</string>
+    <string name="player_channel_mixer">Mixer de canais</string>
+    <string name="player_channel_mix_hint">Controles ao vivo · M: silenciar · S: solo · o arquivo original não é alterado.</string>
+    <string name="player_mix_pan_openmpt">O panorama ao vivo está disponível com OpenMPT.</string>
+    <string name="player_export_hint">Exportação offline via OpenMPT (até 10 minutos). Módulo original, sem o EQ ou mixer ao vivo.</string>
+    <string name="player_export_done">Áudio exportado</string>
+    <string name="player_export_failed">Não foi possível exportar. Verifique o acesso ao arquivo, o formato e o limite de 10 minutos.</string>
+    <string name="player_decoder_compare">Comparar compatibilidade dos decodificadores</string>
+    <string name="player_decoder_not_recognized">Não reconhecido</string>
+    <string name="discovery_local_genres">Rádio por gênero · histórico e favoritos</string>
+    <string name="discovery_top_year">Mais ouvidas por você · %d</string>
 </resources>

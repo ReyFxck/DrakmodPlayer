@@ -40,7 +40,8 @@ private sealed interface NavKeyDownload : NavKey {
 
     @Serializable data class Smart(
         val type: SmartList,
-        val seed: com.lossydragon.modplayer.model.Module? = null
+        val seed: com.lossydragon.modplayer.model.Module? = null,
+        val year: Int? = null
     ) : NavKeyDownload
 
     @Serializable data class DemozooArtist(val id: Int, val alias: String) : NavKeyDownload
@@ -86,6 +87,7 @@ fun NavDownloads(
     val backStack = rememberNavBackStack(NavKeyDownload.Search)
     val scope = rememberCoroutineScope()
     val radioStatus by downloadsViewModel.radioStatus.collectAsStateWithLifecycle()
+    val availableGenres by downloadsViewModel.availableGenres.collectAsStateWithLifecycle()
     val prefs = rememberAppPreferences()
     val favoriteArtists by downloadsViewModel.favoriteArtists.collectAsStateWithLifecycle()
     var showArchiveDialog by remember { mutableStateOf(false) }
@@ -176,6 +178,10 @@ fun NavDownloads(
                     onFavoriteArtists = { backStack.add(NavKeyDownload.FavoriteArtists) },
                     onSmartList = { backStack.add(NavKeyDownload.Smart(it)) },
                     radioStatus = radioStatus,
+                    availableGenres = availableGenres,
+                    onTopYear = { year ->
+                        backStack.add(NavKeyDownload.Smart(SmartList.TOP, year = year))
+                    },
                     onStartRadio = { station, year, filter ->
                         downloadsViewModel.startRadio(
                             station,
@@ -218,7 +224,7 @@ fun NavDownloads(
             }
 
             entry<NavKeyDownload.Smart> {
-                results(ResultRequest.Smart(it.type, it.seed))
+                results(ResultRequest.Smart(it.type, it.seed, it.year))
             }
 
             entry<NavKeyDownload.FavoriteArtists> {
