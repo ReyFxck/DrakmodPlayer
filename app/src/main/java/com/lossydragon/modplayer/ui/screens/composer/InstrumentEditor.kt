@@ -396,6 +396,30 @@ internal fun InstrumentEditor(
                                         onEdit { p -> p.editSample(index) { it.reverse() } }
                                     },
                                 ) { Text(stringResource(R.string.composer_reverse_sample)) }
+                                TextButton(
+                                    enabled = !busy,
+                                    onClick = {
+                                        onEdit { p -> p.editSample(index) { it.fade(true) } }
+                                    },
+                                ) { Text(stringResource(R.string.composer_sample_fade_in)) }
+                                TextButton(
+                                    enabled = !busy,
+                                    onClick = {
+                                        onEdit { p -> p.editSample(index) { it.fade(false) } }
+                                    },
+                                ) { Text(stringResource(R.string.composer_sample_fade_out)) }
+                                TextButton(
+                                    enabled = !busy,
+                                    onClick = {
+                                        onEdit { p -> p.editSample(index) { it.removeDcOffset() } }
+                                    },
+                                ) { Text(stringResource(R.string.composer_sample_remove_dc)) }
+                                TextButton(
+                                    enabled = !busy && sample.loopEnabled,
+                                    onClick = {
+                                        onEdit { p -> p.editSample(index) { it.snapLoop() } }
+                                    },
+                                ) { Text(stringResource(R.string.composer_sample_snap_loop)) }
                             }
                         }
                     }

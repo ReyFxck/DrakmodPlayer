@@ -38,6 +38,7 @@ import com.lossydragon.modplayer.composer.ComposerViewModel
 import com.lossydragon.modplayer.composer.EMPTY_NOTE
 import com.lossydragon.modplayer.composer.HOLD_NOTE
 import com.lossydragon.modplayer.composer.KEY_OFF_NOTE
+import com.lossydragon.modplayer.composer.MAX_INSTRUMENTS
 import com.lossydragon.modplayer.composer.MAX_PATTERNS
 import com.lossydragon.modplayer.composer.MAX_PATTERN_ROWS
 import com.lossydragon.modplayer.composer.MAX_TRACK_CHANNELS
@@ -45,6 +46,7 @@ import com.lossydragon.modplayer.composer.MidiKeyboard
 import com.lossydragon.modplayer.composer.NO_EFFECT
 import com.lossydragon.modplayer.composer.NoteEntrySession
 import com.lossydragon.modplayer.composer.PianoGeometry
+import com.lossydragon.modplayer.composer.SampleAsset
 import com.lossydragon.modplayer.composer.TRACK_CHANNELS
 import com.lossydragon.modplayer.composer.TRACK_ROWS
 import com.lossydragon.modplayer.composer.TrackerBlock
@@ -197,6 +199,18 @@ fun ComposerScreen(
             chosenPattern = 0
             chosenChannel = 0
             chosenRow = 0
+        }
+    }
+    var sampleBank by remember { mutableStateOf<List<SampleAsset>>(emptyList()) }
+    var pickedSamples by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    val importSampleBank = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let {
+            viewModel.readModuleSamples(it) { samples ->
+                pickedSamples = emptySet()
+                sampleBank = samples
+            }
         }
     }
     val remixModule = rememberLauncherForActivityResult(
@@ -487,6 +501,81 @@ fun ComposerScreen(
         )
     }
 
+    if (sampleBank.isNotEmpty()) {
+        val availableSlots = MAX_INSTRUMENTS - project.instrumentCount
+        AlertDialog(
+            onDismissRequest = { sampleBank = emptyList() },
+            title = { Text(stringResource(R.string.composer_import_samples)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        stringResource(R.string.composer_import_samples_hint, availableSlots),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
+                        sampleBank.forEachIndexed { index, asset ->
+                            val compatible =
+                                (project.format != TrackerFormat.MOD || asset.bitsPerSample == 8) &&
+                                    (
+                                        project.format in setOf(
+                                            TrackerFormat.S3M,
+                                            TrackerFormat.IT
+                                        ) ||
+                                            asset.channels == 1
+                                        )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = index in pickedSamples,
+                                    enabled =
+                                        compatible &&
+                                            (
+                                                index in pickedSamples ||
+                                                    pickedSamples.size < availableSlots
+                                                ),
+                                    onCheckedChange = { checked ->
+                                        pickedSamples =
+                                            if (checked) {
+                                                pickedSamples + index
+                                            } else {
+                                                pickedSamples -
+                                                    index
+                                            }
+                                    },
+                                )
+                                Text(
+                                    "${asset.name.ifBlank {
+                                        "Sample ${index + 1}"
+                                    }} · ${asset.bitsPerSample}-bit · ${asset.channels}ch",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled =
+                        pickedSamples.isNotEmpty() && pickedSamples.size <= availableSlots &&
+                            !state.busy,
+                    onClick = {
+                        val selected = pickedSamples.sorted().map { sampleBank[it] }
+                        viewModel.edit { old ->
+                            selected.fold(old) { p, asset -> p.addSample(asset) }
+                        }
+                        sampleBank = emptyList()
+                        pickedSamples = emptySet()
+                    },
+                ) { Text(stringResource(R.string.composer_import_samples)) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    sampleBank = emptyList()
+                }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+
     if (showInstruments) {
         InstrumentEditor(
             project = project,
@@ -759,6 +848,11 @@ fun ComposerScreen(
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_import_mod)) },
                         onClick = close { importMod.launch(arrayOf("*/*")) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_import_samples)) },
+                        enabled = !state.busy && project.instrumentCount < MAX_INSTRUMENTS,
+                        onClick = close { importSampleBank.launch(arrayOf("*/*")) },
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_remix)) },

@@ -28,7 +28,8 @@ data class DiscoveryPlay(
     val starts: Int = 1,
     val lastPlayedAt: Long = 0L,
     val sampleHashes: List<String> = emptyList(),
-    val sampleScanDone: Boolean = false
+    val sampleScanDone: Boolean = false,
+    val yearlyStarts: Map<Int, Int> = emptyMap()
 )
 
 internal fun Module.discoveryMetadata() = copy(
@@ -89,4 +90,62 @@ internal fun relatedSamples(
             }.thenByDescending { it.third }
         )
         .map { it.first }
+}
+
+/** Local recommendations are based only on available metadata and exact indexed sample matches.
+ * Avoid claiming acoustic similarity or access to catalogues that were not searched. */
+internal fun recommendedModules(
+    records: List<DiscoveryPlay>,
+    favorites: List<Module>
+): List<Module> {
+    val anchors = (
+        records.sortedByDescending { it.starts }.take(20).map { it.module } +
+            favorites.take(20)
+        ).distinctBy { it.discoveryKey }
+    val artists = anchors.mapNotNull { it.discoveryArtist()?.key }.toSet()
+    val genres = anchors.map { catalogueSearchKey(it.genretext) }.filter { it.isNotBlank() }.toSet()
+    val formats = anchors.map { it.format.lowercase() }.filter { it.isNotBlank() }.toSet()
+    val anchorKeys = anchors.map { it.discoveryKey }.toSet()
+    val preferredSamples = records.filter { it.module.discoveryKey in anchorKeys }
+        .flatMap { it.sampleHashes }.toSet()
+    val hashes = records.associate { it.module.discoveryKey to it.sampleHashes }
+    val counts = records.associate { it.module.discoveryKey to it.starts }
+    return (records.map { it.module } + favorites).distinctBy { it.discoveryKey }
+        .map { item ->
+            val shared = hashes[item.discoveryKey].orEmpty().count { it in preferredSamples }
+            val score = (if (item.discoveryArtist()?.key in artists) 8 else 0) +
+                (if (catalogueSearchKey(item.genretext) in genres) 5 else 0) +
+                (if (item.format.lowercase() in formats) 2 else 0) +
+                shared.coerceAtMost(8) * 3
+            item to (score * 10 - (counts[item.discoveryKey] ?: 0).coerceAtMost(50))
+        }
+        .filter { it.second > 0 }
+        .sortedByDescending { it.second }
+        .map { it.first }
+}
+
+data class ListeningStats(
+    val year: Int = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR),
+    val starts: Long = 0,
+    val tracks: Int = 0,
+    val formats: List<Pair<String, Long>> = emptyList(),
+    val artists: List<Pair<String, Long>> = emptyList()
+)
+
+internal fun listeningStats(records: List<DiscoveryPlay>, year: Int): ListeningStats {
+    val counted = records.mapNotNull { record ->
+        val count = record.yearlyStarts[year] ?: 0
+        if (count > 0) record.module to count.toLong() else null
+    }
+    fun ranked(label: (Module) -> String): List<Pair<String, Long>> =
+        counted.groupBy { label(it.first) }.filterKeys { it.isNotBlank() }
+            .map { (name, items) -> name to items.sumOf { it.second } }
+            .sortedByDescending { it.second }.take(5)
+    return ListeningStats(
+        year,
+        counted.sumOf { it.second },
+        counted.size,
+        ranked { it.format.uppercase() },
+        ranked { it.discoveryArtist()?.alias.orEmpty() },
+    )
 }

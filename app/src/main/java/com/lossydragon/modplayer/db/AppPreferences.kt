@@ -186,12 +186,20 @@ open class AppPreferences(context: Context) {
         discoveryStore.edit { prefs ->
             val current = decodeList<DiscoveryPlay>(prefs[playsJson])
             val previous = current.firstOrNull { it.module.discoveryKey == module.discoveryKey }
+            val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+            val yearly = previous?.yearlyStarts.orEmpty().toMutableMap()
+            yearly[year] = ((yearly[year] ?: 0) + 1).coerceAtMost(1_000_000)
             val record = DiscoveryPlay(
                 module.discoveryMetadata(),
                 ((previous?.starts ?: 0) + 1).coerceAtMost(1_000_000),
                 System.currentTimeMillis(),
                 previous?.sampleHashes.orEmpty(),
                 previous?.sampleScanDone ?: false,
+                yearly.toSortedMap(
+                    compareByDescending {
+                        it
+                    }
+                ).entries.take(10).associate { it.toPair() },
             )
             val next = (
                 listOf(record) + current.filterNot {

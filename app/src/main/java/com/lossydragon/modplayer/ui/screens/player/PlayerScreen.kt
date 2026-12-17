@@ -48,6 +48,7 @@ import com.lossydragon.modplayer.ui.screens.player.components.TransportRow
 import com.lossydragon.modplayer.ui.screens.player.components.views.ChannelMixerView
 import com.lossydragon.modplayer.ui.screens.player.components.views.ChannelView
 import com.lossydragon.modplayer.ui.screens.player.components.views.DebugView
+import com.lossydragon.modplayer.ui.screens.player.components.views.PatternInspectionView
 import com.lossydragon.modplayer.ui.screens.player.components.views.PatternView
 import com.lossydragon.modplayer.ui.screens.player.components.views.SpectrumView
 import com.lossydragon.modplayer.ui.theme.AppTheme
@@ -102,6 +103,7 @@ fun PlayerScreen(
     val exportState by viewModel.audioExport.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var pendingExportPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingChannelCount by rememberSaveable { mutableIntStateOf(0) }
     val wavLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("audio/wav"),
     ) { uri ->
@@ -122,6 +124,17 @@ fun PlayerScreen(
             path != null
         ) {
             viewModel.exportAudio(context, path, uri, AudioExportFormat.FLAC)
+        }
+    }
+    val stemsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        val path = pendingExportPath
+        val channels = pendingChannelCount
+        pendingExportPath = null
+        pendingChannelCount = 0
+        if (uri != null && path != null && channels > 0) {
+            viewModel.exportAudio(context, path, uri, AudioExportFormat.STEMS, channels)
         }
     }
     LaunchedEffect(exportState.result) {
@@ -268,6 +281,9 @@ fun PlayerScreen(
         showQueue = showQueue,
         showDurations = showDurations,
         exportingAudio = exportState.busy,
+        loadPattern = { index ->
+            withContext(Dispatchers.Default) { viewModel.getPatternData(index) }
+        },
         onAction = { action ->
             when (action) {
                 is PlayerAction.OnExportAudio -> {
@@ -275,10 +291,15 @@ fun PlayerScreen(
                     if (module != null && !exportState.busy) {
                         pendingExportPath = module.filePath
                         val name = module.filename.substringBeforeLast('.').ifBlank { "Track" }
-                        if (action.format == AudioExportFormat.WAV) {
-                            wavLauncher.launch("$name.wav")
-                        } else {
-                            flacLauncher.launch("$name.flac")
+                        when (action.format) {
+                            AudioExportFormat.WAV -> wavLauncher.launch("$name.wav")
+
+                            AudioExportFormat.FLAC -> flacLauncher.launch("$name.flac")
+
+                            AudioExportFormat.STEMS -> {
+                                pendingChannelCount = state.modVars.chn
+                                stemsLauncher.launch("$name-stems.zip")
+                            }
                         }
                     }
                 }
@@ -384,6 +405,7 @@ private fun PlayerScreenContent(
     showDurations: Boolean,
     modifier: Modifier = Modifier,
     exportingAudio: Boolean = false,
+    loadPattern: suspend (Int) -> PatternData = { PatternData() },
     onAction: (PlayerAction) -> Unit
 ) {
     if (state.currentModule == null) {
@@ -662,6 +684,15 @@ private fun PlayerScreenContent(
                         isPlaying = isPlaying,
                         exportingAudio = exportingAudio,
                         onExport = { onAction(PlayerAction.OnExportAudio(it)) },
+                    )
+
+                    PlayerView.INSPECTOR -> PatternInspectionView(
+                        modifier = Modifier.fillMaxSize(),
+                        modulePath = state.currentModule.filePath,
+                        patternCount = state.modVars.pat,
+                        livePattern = patternData,
+                        currentRow = { row },
+                        loadPattern = loadPattern,
                     )
 
                     PlayerView.DEBUG -> DebugView(

@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
 enum class PlaybackStatus { IDLE, LOADING, PLAYING, PAUSED }
 
 /** The player visualisations; persisted by ordinal. */
-enum class PlayerView { PATTERN, CHANNELS, DEBUG, SPECTRUM, MIXER }
+enum class PlayerView { PATTERN, CHANNELS, DEBUG, SPECTRUM, MIXER, INSPECTOR }
 
 @Immutable
 data class PlayerUiState(
@@ -219,13 +219,19 @@ class PlayerViewModel(
         _audioExport.update { it.copy(result = null) }
     }
 
-    fun exportAudio(context: Context, path: String, output: Uri, format: AudioExportFormat) {
+    fun exportAudio(
+        context: Context,
+        path: String,
+        output: Uri,
+        format: AudioExportFormat,
+        channelCount: Int = 0
+    ) {
         if (_audioExport.value.busy) return
         _audioExport.value = AudioExportState(busy = true)
         val app = context.applicationContext
         viewModelScope.launch {
             try {
-                exportModuleAudio(app, Uri.parse(path), output, format)
+                exportModuleAudio(app, Uri.parse(path), output, format, channelCount)
                 _audioExport.value = AudioExportState(result = true)
             } catch (e: CancellationException) {
                 _audioExport.value = AudioExportState()

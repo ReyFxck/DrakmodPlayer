@@ -90,6 +90,7 @@ fun NavDownloads(
     val availableGenres by downloadsViewModel.availableGenres.collectAsStateWithLifecycle()
     val prefs = rememberAppPreferences()
     val favoriteArtists by downloadsViewModel.favoriteArtists.collectAsStateWithLifecycle()
+    val listeningSummary by downloadsViewModel.listeningSummary.collectAsStateWithLifecycle()
     var showArchiveDialog by remember { mutableStateOf(false) }
     if (showArchiveDialog) {
         ModArchiveKeyDialog(onDismiss = { showArchiveDialog = false })
@@ -179,6 +180,7 @@ fun NavDownloads(
                     onSmartList = { backStack.add(NavKeyDownload.Smart(it)) },
                     radioStatus = radioStatus,
                     availableGenres = availableGenres,
+                    listeningSummary = listeningSummary,
                     onTopYear = { year ->
                         backStack.add(NavKeyDownload.Smart(SmartList.TOP, year = year))
                     },

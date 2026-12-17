@@ -20,9 +20,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.lossydragon.modplayer.R
 import com.lossydragon.modplayer.player.AudioExportFormat
+import com.lossydragon.modplayer.player.WavAnalysis
+import com.lossydragon.modplayer.player.analyseModule
 import com.lossydragon.renderer.Player
 import com.lossydragon.renderer.RenderingBackend
 import com.lossydragon.renderer.model.ChannelInfo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -48,6 +51,10 @@ fun ChannelMixerView(
     var probe by remember(modulePath) {
         mutableStateOf<List<Pair<RenderingBackend, String?>>?>(null)
     }
+    var analysis by remember(modulePath) { mutableStateOf<WavAnalysis?>(null) }
+    var analysisBusy by remember(modulePath) { mutableStateOf(false) }
+    var analysisFailed by remember(modulePath) { mutableStateOf(false) }
+    var analysedChannel by remember(modulePath) { mutableIntStateOf(-1) }
     var probing by remember(modulePath) { mutableStateOf(false) }
     var waveform by remember(modulePath) { mutableStateOf(ByteArray(192)) }
     val playing by rememberUpdatedState(isPlaying)
@@ -164,6 +171,15 @@ fun ChannelMixerView(
                     onClick = { onExport(AudioExportFormat.FLAC) },
                 ) { Text("FLAC") }
             }
+            OutlinedButton(
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !exportingAudio && count > 0,
+                onClick = { onExport(AudioExportFormat.STEMS) },
+            ) { Text(stringResource(R.string.player_export_stems)) }
+            Text(
+                stringResource(R.string.player_stems_hint),
+                style = MaterialTheme.typography.bodySmall,
+            )
             if (exportingAudio) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             OutlinedButton(
                 modifier = Modifier.fillMaxWidth(),
@@ -185,6 +201,10 @@ fun ChannelMixerView(
                                     decoder to result?.type?.ifBlank { "OK" }
                                 }
                             }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            probe = null
                         } finally {
                             probing = false
                         }
@@ -199,6 +219,105 @@ fun ChannelMixerView(
                     )}",
                     style = MaterialTheme.typography.bodySmall,
                 )
+            }
+        }
+        item {
+            Text(
+                stringResource(R.string.player_audio_analysis),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(R.string.player_analysis_hint),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    modifier = Modifier.weight(1f),
+                    enabled = !analysisBusy && !exportingAudio,
+                    onClick = {
+                        analysisBusy = true
+                        analysisFailed = false
+                        analysis = null
+                        analysedChannel = -1
+                        scope.launch {
+                            try {
+                                analysis = analyseModule(context, Uri.parse(modulePath))
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                analysisFailed = true
+                            } finally {
+                                analysisBusy = false
+                            }
+                        }
+                    },
+                ) { Text(stringResource(R.string.player_analyse_mix)) }
+                OutlinedButton(
+                    modifier = Modifier.weight(1f),
+                    enabled = !analysisBusy && !exportingAudio && count > 0,
+                    onClick = {
+                        val channel = selected
+                        analysisBusy = true
+                        analysisFailed = false
+                        analysis = null
+                        analysedChannel = channel
+                        scope.launch {
+                            try {
+                                analysis = analyseModule(context, Uri.parse(modulePath), channel)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                analysisFailed = true
+                            } finally {
+                                analysisBusy = false
+                            }
+                        }
+                    },
+                ) { Text(stringResource(R.string.player_analyse_channel, selected + 1)) }
+            }
+            if (analysisBusy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            if (analysisFailed) Text(stringResource(R.string.player_analysis_failed))
+            analysis?.let { result ->
+                val label = if (analysedChannel < 0) {
+                    stringResource(R.string.player_analyse_mix)
+                } else {
+                    stringResource(R.string.player_analyse_channel, analysedChannel + 1)
+                }
+                Text(
+                    stringResource(
+                        R.string.player_analysis_summary,
+                        label,
+                        result.seconds,
+                        result.sampleRate,
+                    ),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                result.channels.forEachIndexed { index, channel ->
+                    val peak = if (channel.peak == 0) {
+                        "−∞"
+                    } else {
+                        stringResource(R.string.player_analysis_db, channel.peakDbfs)
+                    }
+                    val rms = if (channel.rms == 0.0) {
+                        "−∞"
+                    } else {
+                        stringResource(R.string.player_analysis_db, channel.rmsDbfs)
+                    }
+                    Text(
+                        stringResource(
+                            R.string.player_analysis_channel,
+                            if (index == 0) "L" else "R",
+                            peak,
+                            rms,
+                            channel.fullScaleSamples,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    LinearProgressIndicator(
+                        progress = { (channel.peak / 32768f).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
         if (count > 0) {

@@ -115,6 +115,86 @@ data class SampleAsset(
         return copy(pcmBase64 = Base64.getEncoder().encodeToString(normalized))
     }
 
+    /** Apply a frame-aligned gain without changing sample format, pitch, or loop positions. */
+    private fun transformPcm(transform: (Int, Int, Int) -> Int): SampleAsset {
+        val data = nativePcm.copyOf()
+        val bytes = bitsPerSample / 8
+        val min = if (bitsPerSample == 16) -32768 else -128
+        val max = if (bitsPerSample == 16) 32767 else 127
+        repeat(size) { frame ->
+            repeat(channels) { channel ->
+                val index = (frame * channels + channel) * bytes
+                val value = pcmValue(frame, channel)
+                val changed = transform(frame, channel, value).coerceIn(min, max)
+                data[index] = changed.toByte()
+                if (bytes == 2) data[index + 1] = (changed shr 8).toByte()
+            }
+        }
+        return copy(pcmBase64 = Base64.getEncoder().encodeToString(data))
+    }
+
+    private fun pcmValue(frame: Int, channel: Int): Int {
+        val bytes = bitsPerSample / 8
+        val offset = (frame * channels + channel) * bytes
+        return if (bytes == 1) {
+            nativePcm[offset].toInt()
+        } else {
+            (nativePcm[offset].toInt() and 255) or (nativePcm[offset + 1].toInt() shl 8)
+        }
+    }
+
+    /** A short fade at either end, preserving the rest of the waveform. */
+    fun fade(inward: Boolean, frames: Int = maxOf(2, size / 10)): SampleAsset {
+        val length = frames.coerceIn(2, size)
+        return transformPcm { frame, _, value ->
+            val position = if (inward) frame else size - 1 - frame
+            if (position >= length) {
+                value
+            } else {
+                (value.toLong() * position / (length - 1)).toInt()
+            }
+        }
+    }
+
+    /** Remove DC bias independently per stereo side, keeping the native bit depth. */
+    fun removeDcOffset(): SampleAsset {
+        val means = IntArray(channels) { channel ->
+            ((0 until size).sumOf { pcmValue(it, channel).toLong() } / size).toInt()
+        }
+        return transformPcm { _, channel, value -> value - means[channel] }
+    }
+
+    /** Move loop boundaries to nearby aligned, low-amplitude points. */
+    fun snapLoop(): SampleAsset {
+        fun snap(center: Int, from: Int, to: Int): Int {
+            var best = center
+            var bestScore = Long.MAX_VALUE
+            for (candidate in from..to step 2) {
+                val frame = candidate.coerceAtMost(size - 1)
+                val level = (0 until channels).sumOf {
+                    kotlin.math.abs(pcmValue(frame, it)).toLong()
+                }
+                val score = level * 16 + kotlin.math.abs(candidate - center)
+                if (score < bestScore) {
+                    bestScore = score
+                    best = candidate
+                }
+            }
+            return best
+        }
+        val start = snap(
+            loopStart,
+            maxOf(0, loopStart - 64),
+            minOf(
+                loopEnd - minimumRange,
+                loopStart + 64
+            )
+        )
+        val end =
+            snap(loopEnd, maxOf(start + minimumRange, loopEnd - 64), minOf(size, loopEnd + 64))
+        return copy(loopStart = start, loopEnd = end)
+    }
+
     companion object {
         fun fromPcm(name: String, pcm: ByteArray, bits: Int = 8, channels: Int = 1): SampleAsset {
             require(bits == 8 || bits == 16)

@@ -673,3 +673,30 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
   audio streams, full native instrument/volume/effect command editing for every
   XM/IT variant, global genre/catalogue radio and comprehensive cross-catalogue rankings. Existing
   composer already provides MOD/XM/S3M/IT export and sample editing.
+
+### Studio and discovery expansion
+
+- Player mixer can render a ZIP of isolated stereo WAV channels using independent
+  OpenMPT instances, with a 10-minute module limit and 512 MiB aggregate PCM
+  budget. The live mix and EQ are intentionally not baked into these stems.
+- Offline PCM analysis measures left/right peak, RMS and full-scale sample counts
+  for the mix or selected solo channel; full-scale is a warning, not proof of clipping.
+- Pattern inspector follows playback or loads another pattern without seeking.
+  MOD/XM/S3M/IT basic order tables are read from the original header, otherwise a
+  pattern list is shown. The event heat map identifies actual note/effect cells.
+- Added a perspective, rolling FFT history to the spectrum view.
+- Piano roll/step grid uses lazy time columns, sticky pitch labels and adjustable
+  cell widths, keeping both editors on the same project model.
+- Added per-project selective sample import from modules in the existing editable
+  PCM subset, with compatible native bit depths/channel layouts only. Import
+  preserves base PCM and loops, not the source XM instrument envelope or layers.
+- Sample processing now provides fades, per-side DC removal and near-zero loop
+  alignment without changing sample format or the original file.
+- Mixed radio loads independent catalogue candidates with timeouts and permits
+  artist, genre, format, size and year filters. Local recommendations rank known
+  tracks by artist, format, genre and exact sample fingerprints.
+- Listening recap records yearly online play starts from this update forward,
+  without assigning old cumulative counts to an invented listening year.
+- Pending: independent A/B decoder audio preview, crossfade, complete native
+  XM/IT editing for all variants, broader offline catalogue index, persistent
+  custom station presets, global genre/popularity data and device verification.

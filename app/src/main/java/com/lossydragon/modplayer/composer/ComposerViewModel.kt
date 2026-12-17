@@ -521,6 +521,19 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
         message(success)
     }
 
+    /** Import sample PCM only from the supported editable module subset. The song stays intact. */
+    fun readModuleSamples(uri: Uri, onReady: (List<SampleAsset>) -> Unit) = operation {
+        val samples = withContext(Dispatchers.IO) {
+            val stream = context.contentResolver.openInputStream(uri)
+                ?: error("Could not open module")
+            stream.use { ModuleImporter.decode(readBounded(it)) }.customSamples
+                .filterNot { it.emptySlot }
+                .map { it.copy(xmSettings = XmInstrumentSettings(), muted = false) }
+        }
+        require(samples.isNotEmpty()) { "No editable PCM samples in this module" }
+        onReady(samples)
+    }
+
     fun importModule(uri: Uri, remix: Boolean = false) = operation {
         val imported = withContext(Dispatchers.IO) {
             val stream = context.contentResolver.openInputStream(uri)

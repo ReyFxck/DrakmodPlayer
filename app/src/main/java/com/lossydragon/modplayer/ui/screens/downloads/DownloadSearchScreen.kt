@@ -22,6 +22,7 @@ import com.lossydragon.modplayer.core.Constants
 import com.lossydragon.modplayer.data.CatalogueFilter
 import com.lossydragon.modplayer.data.publicModArchiveLink
 import com.lossydragon.modplayer.data.trackerExtensions
+import com.lossydragon.modplayer.model.ListeningStats
 import com.lossydragon.modplayer.model.Module
 import com.lossydragon.modplayer.player.RadioPhase
 import com.lossydragon.modplayer.player.RadioStatus
@@ -53,7 +54,8 @@ fun DownloadSearchScreen(
     onFavoriteArtists: () -> Unit = {},
     onSmartList: (SmartList) -> Unit = {},
     availableGenres: List<String> = emptyList(),
-    onTopYear: (Int) -> Unit = {}
+    onTopYear: (Int) -> Unit = {},
+    listeningSummary: ListeningStats = ListeningStats()
 ) {
     val resource = LocalResources.current
     val focusManager = LocalFocusManager.current
@@ -65,6 +67,9 @@ fun DownloadSearchScreen(
     var format by rememberSaveable { mutableStateOf("") }
     var showFormats by remember { mutableStateOf(false) }
     var showGenres by remember { mutableStateOf(false) }
+    var customArtist by rememberSaveable { mutableStateOf("") }
+    var customGenre by rememberSaveable { mutableStateOf("") }
+    var customYearOnly by rememberSaveable { mutableStateOf(false) }
     var maxKiB by rememberSaveable { mutableIntStateOf(0) }
     var podiumOnly by rememberSaveable { mutableStateOf(false) }
     var selectedYearSource by rememberSaveable { mutableStateOf(SearchType.SCENE) }
@@ -81,6 +86,7 @@ fun DownloadSearchScreen(
     )
     var showPublicLink by rememberSaveable { mutableStateOf(false) }
     var showExtras by remember { mutableStateOf(false) }
+    var showListeningStats by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var selectedType by rememberSaveable { mutableStateOf<SearchType?>(null) }
     val type = selectedType ?: if (hasApiKey) SearchType.TITLE else SearchType.MODLAND
@@ -112,6 +118,50 @@ fun DownloadSearchScreen(
         }
     }
 
+    if (showListeningStats) {
+        AlertDialog(
+            onDismissRequest = { showListeningStats = false },
+            title = { Text(stringResource(R.string.discovery_stats_title, listeningSummary.year)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(R.string.discovery_stats_hint),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        stringResource(
+                            R.string.discovery_stats_overview,
+                            listeningSummary.starts,
+                            listeningSummary.tracks,
+                        )
+                    )
+                    if (listeningSummary.formats.isNotEmpty()) {
+                        Text(
+                            stringResource(R.string.discovery_format_filter),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        listeningSummary.formats.forEach { (name, count) ->
+                            Text("$name · $count")
+                        }
+                    }
+                    if (listeningSummary.artists.isNotEmpty()) {
+                        Text(
+                            stringResource(R.string.discovery_filter_artist),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        listeningSummary.artists.forEach { (name, count) ->
+                            Text("$name · $count")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showListeningStats = false
+                }) { Text(stringResource(android.R.string.ok)) }
+            },
+        )
+    }
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -130,6 +180,20 @@ fun DownloadSearchScreen(
                             expanded = showExtras,
                             onDismissRequest = { showExtras = false },
                         ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        stringResource(
+                                            R.string.discovery_stats_title,
+                                            listeningSummary.year
+                                        )
+                                    )
+                                },
+                                onClick = {
+                                    showExtras = false
+                                    showListeningStats = true
+                                },
+                            )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.pref_api_key)) },
                                 onClick = {
@@ -306,6 +370,10 @@ fun DownloadSearchScreen(
                     ) { Text(stringResource(R.string.discovery_recent)) }
                 }
 
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onSmartList(SmartList.RECOMMENDED) },
+                ) { Text(stringResource(R.string.discovery_recommended)) }
                 Text(
                     stringResource(R.string.discovery_stations),
                     style = MaterialTheme.typography.titleMedium,
@@ -319,6 +387,11 @@ fun DownloadSearchScreen(
                 } else {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val stations = listOf(
+                            DiscoveryStation.MIXED to stringResource(
+                                R.string.discovery_mixed_radio
+                            ),
+                            DiscoveryStation.RECOMMENDED to
+                                stringResource(R.string.discovery_recommended),
                             DiscoveryStation.MODLAND to "Modland",
                             DiscoveryStation.MODARCHIVE to "ModArchive",
                             DiscoveryStation.DEMOZOO to "Demozoo",
@@ -553,6 +626,53 @@ fun DownloadSearchScreen(
                             modifier = Modifier.fillMaxWidth(),
                             onClick = { onTopYear(year) },
                         ) { Text(stringResource(R.string.discovery_top_year, year)) }
+                        if (!radioStatus.active) {
+                            Text(
+                                stringResource(R.string.discovery_custom_radio),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            OutlinedTextField(
+                                value = customArtist,
+                                onValueChange = { customArtist = it.take(100) },
+                                label = { Text(stringResource(R.string.discovery_filter_artist)) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = customGenre,
+                                onValueChange = { customGenre = it.take(100) },
+                                label = { Text(stringResource(R.string.discovery_filter_genre)) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            FilterChip(
+                                selected = customYearOnly,
+                                onClick = { customYearOnly = !customYearOnly },
+                                label = {
+                                    Text(stringResource(R.string.discovery_filter_year_only, year))
+                                },
+                            )
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onStartRadio(
+                                        DiscoveryStation.MIXED,
+                                        year.takeIf { customYearOnly },
+                                        CatalogueFilter(
+                                            format = format,
+                                            maxKiB = maxKiB,
+                                            genre = customGenre.trim(),
+                                            artist = customArtist.trim(),
+                                        ),
+                                    )
+                                },
+                            ) { Text(stringResource(R.string.discovery_mixed_radio)) }
+                            Text(
+                                stringResource(R.string.discovery_custom_radio_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                         RadioProgress(radioStatus)
                         if (radioStatus.active) {
                             FilledTonalButton(

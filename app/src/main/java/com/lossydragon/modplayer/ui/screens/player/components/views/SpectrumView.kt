@@ -38,6 +38,8 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
     var bands by remember { mutableStateOf(FloatArray(BAND_COUNT)) }
     var wave by remember { mutableStateOf(FloatArray(256)) }
     var showWave by rememberSaveable { mutableStateOf(false) }
+    var showWaterfall by rememberSaveable { mutableStateOf(false) }
+    var waterfall by remember { mutableStateOf<List<FloatArray>>(emptyList()) }
     var displayedRate by remember { mutableIntStateOf(48000) }
     val color = MaterialTheme.colorScheme.primary
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -45,7 +47,7 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
         Player.setSpectrumCapture(true)
         onDispose { Player.setSpectrumCapture(false) }
     }
-    LaunchedEffect(isPlaying, showWave) {
+    LaunchedEffect(isPlaying, showWave, showWaterfall) {
         val samples = ShortArray(FFT_SAMPLES)
         while (isPlaying) {
             val (rate, next) = withContext(Dispatchers.Default) {
@@ -66,30 +68,68 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
             } else {
                 // Fast attack and slower release, without fabricating energy in silent bands.
                 bands = FloatArray(BAND_COUNT) { i -> max(next[i], bands[i] * 0.75f) }
+                if (showWaterfall) waterfall = (waterfall + listOf(next)).takeLast(24)
             }
             delay(50)
         }
         bands = FloatArray(BAND_COUNT)
         wave = FloatArray(256)
+        waterfall = emptyList()
     }
     Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             stringResource(R.string.discovery_spectrum),
             style = MaterialTheme.typography.titleLarge,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
-                selected = !showWave,
-                onClick = { showWave = false },
+                selected = !showWave && !showWaterfall,
+                onClick = {
+                    showWave = false
+                    showWaterfall = false
+                },
                 label = { Text(stringResource(R.string.spectrum_bars)) },
             )
             FilterChip(
                 selected = showWave,
-                onClick = { showWave = true },
+                onClick = {
+                    showWave = true
+                    showWaterfall = false
+                },
                 label = { Text(stringResource(R.string.spectrum_waveform)) },
+            )
+            FilterChip(
+                selected = showWaterfall,
+                onClick = {
+                    showWave = false
+                    showWaterfall = true
+                    waterfall = emptyList()
+                },
+                label = { Text(stringResource(R.string.spectrum_waterfall)) },
             )
         }
         Canvas(Modifier.weight(1f).fillMaxWidth()) {
+            if (showWaterfall) {
+                // Perspective history of actual recent FFT frames (oldest at the back).
+                waterfall.forEachIndexed { index, frame ->
+                    val depth = (24 - waterfall.size + index) / 23f
+                    val width = size.width * (0.44f + depth * 0.52f)
+                    val base = size.height * (0.36f + depth * 0.58f)
+                    val left = (size.width - width) / 2f
+                    val path = Path()
+                    frame.forEachIndexed { bin, level ->
+                        val x = left + width * bin / (frame.size - 1)
+                        val y = base - level.coerceIn(0f, 1f) * size.height * (0.22f + depth * 0.2f)
+                        if (bin == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    drawPath(
+                        path,
+                        color.copy(alpha = 0.22f + depth * 0.78f),
+                        style = Stroke((1f + depth) * 1.dp.toPx()),
+                    )
+                }
+                return@Canvas
+            }
             if (showWave) {
                 val mid = size.height / 2f
                 drawLine(

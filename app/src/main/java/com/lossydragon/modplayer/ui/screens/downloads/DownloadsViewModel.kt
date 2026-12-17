@@ -28,12 +28,15 @@ import com.lossydragon.modplayer.db.entity.ModuleEntity
 import com.lossydragon.modplayer.model.ArtistResult
 import com.lossydragon.modplayer.model.DiscoveryArtist
 import com.lossydragon.modplayer.model.DiscoveryPlay
+import com.lossydragon.modplayer.model.ListeningStats
 import com.lossydragon.modplayer.model.Module
 import com.lossydragon.modplayer.model.ModuleResult
 import com.lossydragon.modplayer.model.ResultItem
 import com.lossydragon.modplayer.model.SearchListResult
 import com.lossydragon.modplayer.model.TypeResult
 import com.lossydragon.modplayer.model.discoveryKey
+import com.lossydragon.modplayer.model.listeningStats
+import com.lossydragon.modplayer.model.recommendedModules
 import com.lossydragon.modplayer.model.relatedSamples
 import com.lossydragon.modplayer.player.DiscoveryListeningHistory
 import com.lossydragon.modplayer.player.DiscoveryRadio
@@ -52,6 +55,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -69,7 +74,9 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 
 enum class SearchType { ARTIST, TITLE, MODLAND, SCENE, DEMOZOO }
@@ -82,10 +89,12 @@ enum class DiscoveryStation {
     FAVORITES,
     TOP,
     RECENT,
-    LOCAL_GENRE
+    LOCAL_GENRE,
+    MIXED,
+    RECOMMENDED
 }
 
-enum class SmartList { TOP, RECENT, SAMPLE_NAMES }
+enum class SmartList { TOP, RECENT, SAMPLE_NAMES, RECOMMENDED }
 
 enum class SearchResultType { NONE, MODULES, ARTISTS }
 
@@ -203,6 +212,10 @@ class DownloadsViewModel(
             .filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.sorted()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    val listeningSummary = plays.map { records ->
+        listeningStats(records, java.util.Calendar.getInstance().get(java.util.Calendar.YEAR))
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ListeningStats())
+
     val radioStatus: StateFlow<RadioStatus> = radio.status
 
     fun startRadio(
@@ -235,6 +248,11 @@ class DownloadsViewModel(
 
                 DiscoveryStation.RECENT -> plays.value.map { it.module }.filter(filter::accepts)
 
+                DiscoveryStation.MIXED -> mixedCandidates(year, filter)
+
+                DiscoveryStation.RECOMMENDED ->
+                    recommendedModules(plays.value, favorites.value).filter(filter::accepts)
+
                 DiscoveryStation.LOCAL_GENRE ->
                     (plays.value.map { it.module } + favorites.value)
                         .distinctBy { it.discoveryKey }.filter(filter::accepts)
@@ -244,6 +262,49 @@ class DownloadsViewModel(
         onStarted = onStarted,
         onError = onError,
     )
+
+    /** Each catalogue is independent: timeout or missing key on one never blocks the others. */
+    private suspend fun mixedCandidates(
+        year: Int?,
+        filter: CatalogueFilter
+    ): List<Module> = supervisorScope {
+        suspend fun safe(load: suspend () -> List<Module>): List<Module> = try {
+            withTimeoutOrNull(55_000) { load() }.orEmpty()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val range = if (year == null) filter else filter.copy(fromYear = year, toYear = year)
+        listOf(
+            async { safe { publicCatalog.sceneRadioCandidates(year, range).getOrThrow() } },
+            async { safe { publicCatalog.modlandRadioCandidates(range).getOrThrow() } },
+            async {
+                safe {
+                    if (prefs.getDemozooKey().isBlank()) {
+                        emptyList()
+                    } else {
+                        demozoo.randomCandidates(year, range).getOrThrow()
+                    }
+                }
+            },
+            async {
+                safe {
+                    if (prefs.getApiKey().isBlank()) return@safe emptyList()
+                    buildList {
+                        repeat(4) {
+                            add(service.getRandomModule().getOrThrow().module)
+                            delay(1100)
+                        }
+                    }.filter(range::accepts)
+                }
+            },
+            async {
+                (plays.value.map { it.module } + favorites.value).filter(range::accepts)
+            },
+        ).awaitAll().flatMap { source -> source.filter(range::accepts).shuffled().take(80) }
+            .distinctBy { it.discoveryKey }
+    }
 
     fun toggleFavoriteArtist(artist: DiscoveryArtist) {
         viewModelScope.launch { prefs.toggleFavoriteArtist(artist) }
@@ -293,6 +354,8 @@ class DownloadsViewModel(
                         }
 
                         SmartList.RECENT -> records.map { it.module }
+
+                        SmartList.RECOMMENDED -> recommendedModules(records, saved)
 
                         SmartList.SAMPLE_NAMES -> request.seed?.let {
                             relatedSamples(it, records, saved)
@@ -683,6 +746,7 @@ class DownloadsViewModel(
                             SmartList.TOP -> R.string.discovery_top
                             SmartList.RECENT -> R.string.discovery_recent
                             SmartList.SAMPLE_NAMES -> R.string.discovery_similar_samples
+                            SmartList.RECOMMENDED -> R.string.discovery_recommended
                         },
                     )
                 }

@@ -171,4 +171,10 @@
     <string name="composer_orientation_portrait_desc">Manter o compositor na vertical</string>
     <string name="composer_orientation_landscape">Horizontal</string>
     <string name="composer_orientation_landscape_desc">Manter o compositor na horizontal</string>
+    <string name="composer_sample_fade_in">Fade de entrada</string>
+    <string name="composer_sample_fade_out">Fade de saída</string>
+    <string name="composer_sample_remove_dc">Remover offset DC</string>
+    <string name="composer_sample_snap_loop">Ajustar loop</string>
+    <string name="composer_import_samples">Importar samples de módulo</string>
+    <string name="composer_import_samples_hint">Selecione PCM de um módulo seu ou com licença para reutilização. Slots livres: %1$d. Bits ou estéreo incompatíveis são desativados; envelopes de instrumentos não são importados.</string>
 </resources>

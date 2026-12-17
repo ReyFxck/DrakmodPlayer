@@ -171,4 +171,10 @@
     <string name="composer_orientation_portrait_desc">Keep the composer in portrait</string>
     <string name="composer_orientation_landscape">Landscape</string>
     <string name="composer_orientation_landscape_desc">Keep the composer in landscape</string>
+    <string name="composer_sample_fade_in">Fade in</string>
+    <string name="composer_sample_fade_out">Fade out</string>
+    <string name="composer_sample_remove_dc">Remove DC offset</string>
+    <string name="composer_sample_snap_loop">Snap loop</string>
+    <string name="composer_import_samples">Import module samples</string>
+    <string name="composer_import_samples_hint">Select PCM from a module you own or have permission to reuse. Available slots: %1$d. Unsupported bit depth or stereo is disabled; instrument envelopes are not imported.</string>
 </resources>
