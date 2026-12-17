@@ -100,6 +100,19 @@ class ModPlayerTest {
 
     private fun loadPath(i: Int) = engine.calls("load:")[i]
 
+    @Test
+    fun `radio confirms only the actual playing item`() {
+        engine.loadDelayMs = 200L
+        player.reserveRadio(42L)
+        assertTrue(player.startRadio(42L, files[0]))
+        assertFalse(player.isRadioPlaying(42L, files[0].filePath))
+        await("radio engine playing") { player.isRadioPlaying(42L, files[0].filePath) }
+        assertFalse(player.isRadioPlaying(42L, files[1].filePath))
+        player.loadQueue(files, 1)
+        assertFalse(player.hasRadio(42L))
+        assertFalse(player.isRadioPlaying(42L, files[0].filePath))
+    }
+
     // --- loading ------------------------------------------------------------------------
 
     @Test

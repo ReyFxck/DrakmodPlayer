@@ -31,7 +31,7 @@ class PublicModuleCatalogTest {
         val module = sceneModule("/music/artist/song.it", 1234)!!
         assertEquals("https://files.scene.org/get/music/artist/song.it", module.url)
         assertEquals(
-            "https://files.scene.org/get:fi-https/music/artist/song.it",
+            "https://archive.scene.org/pub/music/artist/song.it",
             module.downloadUrl,
         )
         assertEquals("song.it", module.downloadFilename)
@@ -91,6 +91,15 @@ class PublicModuleCatalogTest {
         assertEquals("MOD", amiga.format)
         assertEquals("mod.Example", amiga.downloadFilename)
         assertNull(modlandModule("1234\tProtracker/Artist/mod.example.zip"))
+    }
+
+    @Test
+    fun unfilteredCatalogueAcceptsRareFormatsAndLargerModules() {
+        val track = sceneModule("/music/artist/song.med", 12L * 1024 * 1024)!!
+        assertEquals(true, CatalogueFilter().accepts(track))
+        assertEquals(false, CatalogueFilter("XM").accepts(track))
+        assertEquals(false, CatalogueFilter(maxKiB = 5120).accepts(track))
+        assertNull(sceneModule("/music/artist/song.med", 21L * 1024 * 1024))
     }
 
     @Test

@@ -11,6 +11,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+enum class RadioPhase { IDLE, CATALOGUE, DOWNLOAD, STARTING, ACTIVE, ERROR }
+
+data class RadioStatus(
+    val phase: RadioPhase = RadioPhase.IDLE,
+    val title: String = "",
+    val attempt: Int = 1,
+    val error: String = ""
+) {
+    val active: Boolean
+        get() = phase != RadioPhase.IDLE && phase != RadioPhase.ERROR
+}
 
 /** The singleton station follows the player even while the Downloads screen is not visible. */
 class DiscoveryRadio(
@@ -21,8 +34,8 @@ class DiscoveryRadio(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
     private var generation = 0L
-    private val _active = MutableStateFlow(false)
-    val active: StateFlow<Boolean> = _active
+    private val _status = MutableStateFlow(RadioStatus())
+    val status: StateFlow<RadioStatus> = _status
 
     fun start(
         loadCandidates: suspend () -> List<Module>,
@@ -33,12 +46,14 @@ class DiscoveryRadio(
         stop()
         val session = ++generation
         player.reserveRadio(session)
-        _active.value = true
+        _status.value = RadioStatus(RadioPhase.CATALOGUE)
         job = scope.launch {
             try {
-                var candidates = loadCandidates().distinctBy { it.url }.shuffled()
+                var candidates = withTimeoutOrNull(90_000) { loadCandidates() }
+                    ?.distinctBy { it.url }?.shuffled()
+                    ?: error("Radio catalogue timed out")
                 require(candidates.isNotEmpty()) { "No modules match this station" }
-                var remaining = candidates.iterator()
+                var remaining = prioritizeFirstRadioTrack(candidates).iterator()
                 var lastUrl = ""
                 var started = false
                 val rejected = mutableSetOf<String>()
@@ -50,7 +65,9 @@ class DiscoveryRadio(
                     }
                     if (!remaining.hasNext()) {
                         if (refreshCandidates) {
-                            candidates = loadCandidates().distinctBy { it.url }
+                            candidates = withTimeoutOrNull(90_000) { loadCandidates() }
+                                ?.distinctBy { it.url }
+                                ?: error("Radio catalogue timed out")
                             rejected.clear()
                         }
                         val next = candidates.filterNot { it.url in rejected }.shuffled()
@@ -58,16 +75,25 @@ class DiscoveryRadio(
                         remaining = avoidImmediateRepeat(next, lastUrl).iterator()
                     }
                     val module = remaining.next()
+                    if (!started) {
+                        _status.value = RadioStatus(
+                            RadioPhase.DOWNLOAD,
+                            module.songtitle.ifBlank { module.filename },
+                            consecutiveFailures + 1,
+                        )
+                    }
                     val file = try {
-                        cache.prepare(module) {
-                            player.queueFlow.value.mapTo(mutableSetOf()) { it.filePath }
-                        }
+                        withTimeoutOrNull(if (started) 60_000L else 25_000L) {
+                            cache.prepare(module) {
+                                player.queueFlow.value.mapTo(mutableSetOf()) { it.filePath }
+                            }
+                        } ?: error("Radio download timed out")
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
                         rejected.add(module.url)
                         consecutiveFailures++
-                        require(rejected.size < candidates.size && consecutiveFailures < 8) {
+                        require(rejected.size < candidates.size && consecutiveFailures < 5) {
                             "Radio could not download a playable module"
                         }
                         delay(500)
@@ -77,12 +103,31 @@ class DiscoveryRadio(
                     if (!player.hasRadio(session)) break
                     listeningHistory.register(file.filePath, module)
                     val accepted = if (!started) {
-                        player.startRadio(session, file).also {
-                            if (it) {
-                                started = true
-                                onStarted()
+                        _status.value = RadioStatus(RadioPhase.STARTING, file.moduleName)
+                        if (!player.startRadio(session, file)) break
+                        // Read the real engine phase rather than treating an accepted queue as audio.
+                        val playing = withTimeoutOrNull(20_000L) {
+                            while (player.hasRadio(session) &&
+                                !player.isRadioPlaying(session, file.filePath)
+                            ) {
+                                delay(100)
                             }
+                            player.isRadioPlaying(session, file.filePath)
                         }
+                        if (playing != true) {
+                            if (player.hasRadio(session)) {
+                                player.stop()
+                                error("Radio playback did not start")
+                            }
+                            if (player.radioPlaybackFailed(session)) {
+                                error("Radio playback failed")
+                            }
+                            break
+                        }
+                        started = true
+                        _status.value = RadioStatus(RadioPhase.ACTIVE)
+                        onStarted()
+                        true
                     } else {
                         player.appendRadio(session, file)
                     }
@@ -92,20 +137,33 @@ class DiscoveryRadio(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (player.hasRadio(session)) onError(e.message ?: "Radio unavailable")
+                if (generation == session) {
+                    val message = if (_status.value.phase == RadioPhase.STARTING) {
+                        "Radio playback did not start"
+                    } else {
+                        e.message ?: "Radio unavailable"
+                    }
+                    _status.value = RadioStatus(RadioPhase.ERROR, error = message)
+                    onError(message)
+                }
             } finally {
                 player.endRadio(session)
-                if (generation == session) _active.value = false
+                if (generation == session && _status.value.phase != RadioPhase.ERROR) {
+                    _status.value = RadioStatus()
+                }
             }
         }
     }
 
     fun stop() {
+        if (player.hasRadio(generation) && _status.value.phase == RadioPhase.STARTING) {
+            player.stop()
+        }
         player.endRadio(generation)
         generation++
         job?.cancel()
         job = null
-        _active.value = false
+        _status.value = RadioStatus()
     }
 }
 
@@ -115,3 +173,13 @@ internal fun avoidImmediateRepeat(modules: List<Module>, lastUrl: String): List<
     } else {
         modules
     }
+
+/** Pick a random small first track if available; leave all other formats and sizes in the queue. */
+internal fun prioritizeFirstRadioTrack(modules: List<Module>): List<Module> {
+    val first = modules.indexOfFirst { it.bytes in 1..1024 * 1024 }
+    return if (first > 0) {
+        listOf(modules[first]) + modules.take(first) + modules.drop(first + 1)
+    } else {
+        modules
+    }
+}

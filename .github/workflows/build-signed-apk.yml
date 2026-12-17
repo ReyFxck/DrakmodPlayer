@@ -86,6 +86,9 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/master' }}
 
+      - name: Install pinned Android NDK with retries
+        run: bash tools/ci/install-ndk.sh
+
       - name: Cache CMake build outputs
         uses: actions/cache@v4
         with:

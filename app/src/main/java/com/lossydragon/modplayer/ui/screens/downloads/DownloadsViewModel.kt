@@ -37,6 +37,7 @@ import com.lossydragon.modplayer.model.relatedSamples
 import com.lossydragon.modplayer.player.DiscoveryListeningHistory
 import com.lossydragon.modplayer.player.DiscoveryRadio
 import com.lossydragon.modplayer.player.ModPlayer
+import com.lossydragon.modplayer.player.RadioStatus
 import com.lossydragon.modplayer.util.UiText
 import com.lossydragon.renderer.model.ModInfo
 import io.ktor.client.HttpClient
@@ -183,7 +184,7 @@ class DownloadsViewModel(
     private val plays: StateFlow<List<DiscoveryPlay>> = prefs.getDiscoveryPlaysFlow()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val radioActive: StateFlow<Boolean> = radio.active
+    val radioStatus: StateFlow<RadioStatus> = radio.status
 
     fun startRadio(
         station: DiscoveryStation,

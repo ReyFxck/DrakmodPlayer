@@ -7,6 +7,8 @@ plugins {
 android {
     namespace = "com.lossydragon.renderer"
 
+    ndkVersion = "28.2.13676358"
+
     compileSdk {
         version = release(37)
     }

@@ -39,4 +39,10 @@
     <string name="discovery_spectrum">Live spectrum</string>
     <string name="discovery_spectrum_range">Low frequencies → high frequencies · post-EQ audio</string>
     <string name="discovery_play_count">%d plays</string>
+    <string name="discovery_other_formats">Other formats</string>
+    <string name="discovery_size_limit">All supported sizes, up to 20 MiB per track.</string>
+    <string name="discovery_radio_catalogue">Finding tracks in the catalogue…</string>
+    <string name="discovery_radio_download">Preparing %1$s (attempt %2$d)…</string>
+    <string name="discovery_radio_starting">Starting %s…</string>
+    <string name="discovery_radio_error">Radio could not start or continue: %s</string>
 </resources>

@@ -21,7 +21,10 @@ import com.lossydragon.modplayer.R
 import com.lossydragon.modplayer.core.Constants
 import com.lossydragon.modplayer.data.CatalogueFilter
 import com.lossydragon.modplayer.data.publicModArchiveLink
+import com.lossydragon.modplayer.data.trackerExtensions
 import com.lossydragon.modplayer.model.Module
+import com.lossydragon.modplayer.player.RadioPhase
+import com.lossydragon.modplayer.player.RadioStatus
 import com.lossydragon.modplayer.ui.components.BackButton
 import com.lossydragon.modplayer.ui.theme.AppTheme
 import kotlinx.coroutines.launch
@@ -41,7 +44,7 @@ fun DownloadSearchScreen(
     onCatalogueYear: (SearchType, Int, CatalogueFilter) -> Unit = { _, _, _ -> },
     onRandomYear: (SearchType, Int, CatalogueFilter) -> Unit = { _, _, _ -> },
     onFavorites: () -> Unit = {},
-    radioActive: Boolean = false,
+    radioStatus: RadioStatus = RadioStatus(),
     onStartRadio: (DiscoveryStation, Int?, CatalogueFilter) -> Unit = { _, _, _ -> },
     onStopRadio: () -> Unit = {},
     hasDemozooKey: Boolean = false,
@@ -58,6 +61,7 @@ fun DownloadSearchScreen(
     var year by rememberSaveable { mutableIntStateOf(currentYear) }
     var showYears by remember { mutableStateOf(false) }
     var format by rememberSaveable { mutableStateOf("") }
+    var showFormats by remember { mutableStateOf(false) }
     var maxKiB by rememberSaveable { mutableIntStateOf(0) }
     var selectedYearSource by rememberSaveable { mutableStateOf(SearchType.SCENE) }
     val yearSource = if (hasDemozooKey) selectedYearSource else SearchType.SCENE
@@ -298,7 +302,8 @@ fun DownloadSearchScreen(
                     stringResource(R.string.discovery_stations),
                     style = MaterialTheme.typography.titleMedium,
                 )
-                if (radioActive) {
+                RadioProgress(radioStatus)
+                if (radioStatus.active) {
                     FilledTonalButton(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = onStopRadio,
@@ -394,17 +399,10 @@ fun DownloadSearchScreen(
                             stringResource(R.string.discovery_format_filter),
                             style = MaterialTheme.typography.labelLarge,
                         )
+                        val commonFormats =
+                            listOf("", "MOD", "XM", "S3M", "IT", "MPTM", "AHX", "HVL")
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (option in listOf(
-                                "",
-                                "MOD",
-                                "XM",
-                                "S3M",
-                                "IT",
-                                "MPTM",
-                                "AHX",
-                                "HVL"
-                            )) {
+                            for (option in commonFormats) {
                                 FilterChip(
                                     selected = format == option,
                                     onClick = { format = option },
@@ -416,6 +414,40 @@ fun DownloadSearchScreen(
                                         )
                                     },
                                 )
+                            }
+                            Box {
+                                FilterChip(
+                                    selected = format !in commonFormats,
+                                    onClick = { showFormats = true },
+                                    label = {
+                                        Text(
+                                            if (format !in commonFormats) {
+                                                format
+                                            } else {
+                                                stringResource(R.string.discovery_other_formats)
+                                            },
+                                        )
+                                    },
+                                    trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) },
+                                )
+                                DropdownMenu(
+                                    expanded = showFormats,
+                                    onDismissRequest = { showFormats = false },
+                                    modifier = Modifier.heightIn(max = 340.dp),
+                                ) {
+                                    trackerExtensions.map { it.uppercase() }
+                                        .filterNot {
+                                            it in commonFormats
+                                        }.sorted().forEach { option ->
+                                            DropdownMenuItem(
+                                                text = { Text(option) },
+                                                onClick = {
+                                                    format = option
+                                                    showFormats = false
+                                                },
+                                            )
+                                        }
+                                }
                             }
                         }
                         if (yearSource == SearchType.SCENE) {
@@ -442,6 +474,13 @@ fun DownloadSearchScreen(
                                 }
                             }
                         }
+                        if (yearSource == SearchType.SCENE && maxKiB == 0) {
+                            Text(
+                                stringResource(R.string.discovery_size_limit),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -467,7 +506,8 @@ fun DownloadSearchScreen(
                                 },
                             )
                         }
-                        if (radioActive) {
+                        RadioProgress(radioStatus)
+                        if (radioStatus.active) {
                             FilledTonalButton(
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = onStopRadio,
@@ -502,6 +542,37 @@ fun DownloadSearchScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RadioProgress(status: RadioStatus) {
+    val label = when (status.phase) {
+        RadioPhase.IDLE, RadioPhase.ACTIVE -> return
+
+        RadioPhase.CATALOGUE -> stringResource(R.string.discovery_radio_catalogue)
+
+        RadioPhase.DOWNLOAD -> stringResource(
+            R.string.discovery_radio_download,
+            status.title,
+            status.attempt,
+        )
+
+        RadioPhase.STARTING -> stringResource(R.string.discovery_radio_starting, status.title)
+
+        RadioPhase.ERROR -> stringResource(R.string.discovery_radio_error, status.error)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (status.active) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (status.phase == RadioPhase.ERROR) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
     }
 }
 

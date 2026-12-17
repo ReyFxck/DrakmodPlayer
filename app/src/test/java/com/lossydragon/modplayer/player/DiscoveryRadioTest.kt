@@ -9,6 +9,20 @@ import org.junit.jupiter.api.Test
 class DiscoveryRadioTest {
 
     @Test
+    fun startsWithSmallTrackWithoutDiscardingOtherFormatsOrSizes() {
+        val large = Module(url = "large", bytes = 8 * 1024 * 1024)
+        val small = Module(url = "small", bytes = 1024)
+        val unknown = Module(url = "unknown")
+        assertEquals(
+            listOf(small, large, unknown),
+            prioritizeFirstRadioTrack(listOf(large, small, unknown))
+        )
+        assertEquals(listOf(large, unknown), prioritizeFirstRadioTrack(listOf(large, unknown)))
+        assertEquals(false, RadioStatus(RadioPhase.ERROR).active)
+        assertEquals(true, RadioStatus(RadioPhase.CATALOGUE).active)
+    }
+
+    @Test
     fun consecutiveStationCyclesDoNotStartWithTheLastTrack() {
         val a = Module(url = "https://files.scene.org/get/a.mod")
         val b = Module(url = "https://files.scene.org/get/b.xm")

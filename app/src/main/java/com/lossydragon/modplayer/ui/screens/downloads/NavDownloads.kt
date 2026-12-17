@@ -84,7 +84,7 @@ fun NavDownloads(
 
     val backStack = rememberNavBackStack(NavKeyDownload.Search)
     val scope = rememberCoroutineScope()
-    val radioActive by downloadsViewModel.radioActive.collectAsStateWithLifecycle()
+    val radioStatus by downloadsViewModel.radioStatus.collectAsStateWithLifecycle()
     val prefs = rememberAppPreferences()
     val favoriteArtists by downloadsViewModel.favoriteArtists.collectAsStateWithLifecycle()
     var showArchiveDialog by remember { mutableStateOf(false) }
@@ -173,7 +173,7 @@ fun NavDownloads(
                     onFavorites = { backStack.add(NavKeyDownload.Favorites) },
                     onFavoriteArtists = { backStack.add(NavKeyDownload.FavoriteArtists) },
                     onSmartList = { backStack.add(NavKeyDownload.Smart(it)) },
-                    radioActive = radioActive,
+                    radioStatus = radioStatus,
                     onStartRadio = { station, year, filter ->
                         downloadsViewModel.startRadio(
                             station,

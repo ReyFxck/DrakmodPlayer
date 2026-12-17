@@ -85,6 +85,7 @@ class ModPlayer(
 
     private val queue = QueueController<ModuleEntity>()
     private var radioSession: Long? = null
+    private var failedRadioSession: Long? = null
 
     /** [QueueController.items] as [MediaItem]s for [getState]; the loaded one has real metadata. */
     private val playlist = mutableListOf<MediaItem>()
@@ -195,6 +196,7 @@ class ModPlayer(
     /** A station reservation is invalidated by normal queue loads, stop or clear. */
     fun reserveRadio(session: Long) {
         radioSession = session
+        failedRadioSession = null
     }
 
     fun hasRadio(session: Long): Boolean = radioSession == session
@@ -205,6 +207,11 @@ class ModPlayer(
         radioSession = session
         return true
     }
+
+    fun isRadioPlaying(session: Long, path: String): Boolean =
+        hasRadio(session) && phase == Phase.PLAYING && queue.current?.filePath == path
+
+    fun radioPlaybackFailed(session: Long): Boolean = failedRadioSession == session
 
     fun wantsRadioTrack(session: Long): Boolean = hasRadio(session) &&
         !queue.isEmpty && (playWhenReady || phase == Phase.ENDED) &&
@@ -587,7 +594,9 @@ class ModPlayer(
             LoadResult.OK -> Unit
 
             LoadResult.UNPLAYABLE -> {
-                perform(queue.onLoadFailed())
+                val step = queue.onLoadFailed()
+                if (step == QueueStep.Clear) failedRadioSession = radioSession
+                perform(step)
                 return
             }
 
@@ -667,6 +676,7 @@ class ModPlayer(
 
     /** Goes idle with an error, keeping the queue and position. Media3 only allows an error in STATE_IDLE. */
     private fun failPlayback(message: String) {
+        failedRadioSession = radioSession
         radioSession = null
         playerError = playbackError(message)
         loadGeneration++

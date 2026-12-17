@@ -39,4 +39,10 @@
     <string name="discovery_spectrum">Espectro em tempo real</string>
     <string name="discovery_spectrum_range">Graves → agudos · áudio após equalização</string>
     <string name="discovery_play_count">%d reproduções</string>
+    <string name="discovery_other_formats">Outros formatos</string>
+    <string name="discovery_size_limit">Todos os tamanhos suportados, até 20 MiB por track.</string>
+    <string name="discovery_radio_catalogue">Buscando tracks no catálogo…</string>
+    <string name="discovery_radio_download">Preparando %1$s (tentativa %2$d)…</string>
+    <string name="discovery_radio_starting">Iniciando %s…</string>
+    <string name="discovery_radio_error">Não foi possível iniciar ou continuar a rádio: %s</string>
 </resources>

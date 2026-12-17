@@ -41,6 +41,8 @@ dependencyAnalysis {
 
 android {
     namespace = "com.lossydragon.modplayer"
+    ndkVersion = "28.2.13676358"
+
     compileSdk {
         version = release(37) {
             minorApiLevel = 2

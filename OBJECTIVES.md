@@ -615,3 +615,23 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
   committed to the repo or injected into public APKs.
 - Master CI does not cancel a release already being signed because a newer
   commit arrived; superseded pull request checks may still be cancelled.
+
+
+### December radio startup and catalogue audit
+
+- The year filter accepts all recognized tracker extensions when no format is selected.
+  The Scene.org/Modland catalogue and online cache enforce a 20 MiB per-module
+  safety limit even when no smaller maximum is selected. All supported extensions
+  are now selectable via the additional format menu.
+- Scene.org downloads use the archive's HTTPS endpoint directly. The public index
+  was checked against the live gzip archive: 75 eligible event modules for 2026
+  at test time. Results depend on the current archive and decoder compatibility.
+- Radio reports catalogue loading, first download attempts and engine startup;
+  it navigates only after the original radio item reaches the playing engine
+  phase. Unresponsive downloads time out; the first track prefers a randomly
+  ordered smaller candidate without dropping larger tracks from the station.
+- Added CI NDK preinstallation with bounded retries for corrupt SDK downloads.
+- Remaining validation: exercise both orientations, all station sources, audio
+  focus and background playback on actual Android hardware. Future ideas:
+  station persistence, queue controls, cross-catalogue artist discovery,
+  channel mixer and lossless audio export.

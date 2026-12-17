@@ -103,10 +103,10 @@ data class Module(
         get() {
             val source = url.trim()
             // Scene.org's automatic mirror can redirect to FTP or cleartext HTTP.
-            // Select its official HTTPS archive without changing catalogue IDs/history URLs.
+            // Fetch directly from the official HTTPS archive without changing catalogue IDs/history URLs.
             val scenePrefix = "https://files.scene.org/get/"
             return if (source.startsWith(scenePrefix)) {
-                "https://files.scene.org/get:fi-https/" + source.removePrefix(scenePrefix)
+                "https://archive.scene.org/pub/" + source.removePrefix(scenePrefix)
             } else {
                 source
             }
