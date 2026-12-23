@@ -99,12 +99,26 @@ class SkipKeyHoldTest {
     @Test
     fun `a tap skips on release`() {
         play()
+        // ModPlayer intentionally publishes the previous Media3 state during a quick load.
+        // Make the asynchronous transition explicit instead of racing the engine thread.
+        engine.loadDelayMs = 100L
         assertTrue(down(KeyEvent.KEYCODE_MEDIA_NEXT))
+        engine.drain()
         assertEquals(1, player.currentMediaItemIndex)
+        assertEquals(listOf("load:content://mods/b"), engine.calls("load:"))
+
         assertTrue(up(KeyEvent.KEYCODE_MEDIA_NEXT))
-        assertEquals(2, player.currentMediaItemIndex)
+        await("next item published and playing") {
+            player.currentMediaItemIndex == 2 && player.isPlaying &&
+                engine.calls("play").size == 2
+        }
+
         advance(2_000L)
         assertEquals(2, player.currentMediaItemIndex)
+        assertEquals(
+            listOf("load:content://mods/b", "load:content://mods/c"),
+            engine.calls("load:")
+        )
         assertEquals(emptyList<Long>(), seeks())
     }
 
