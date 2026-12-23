@@ -205,7 +205,6 @@ fun DownloadSearchScreen(
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize().padding(horizontal = 16.dp),
@@ -312,15 +311,17 @@ fun DownloadSearchScreen(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            CatalogueChoice(
-                                label = stringResource(R.string.discovery_year),
-                                selected = yearValue?.toString() ?: any,
-                                options =
-                                    listOf(0 to any) +
-                                        (currentYear downTo 1987).map { it to it.toString() },
-                                onSelect = { year = it },
-                                modifier = Modifier.weight(1f),
-                            )
+                            if (station != DiscoveryStation.MODLAND) {
+                                CatalogueChoice(
+                                    label = stringResource(R.string.discovery_year),
+                                    selected = yearValue?.toString() ?: any,
+                                    options =
+                                        listOf(0 to any) +
+                                            (currentYear downTo 1987).map { it to it.toString() },
+                                    onSelect = { year = it },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                             CatalogueChoice(
                                 label = stringResource(R.string.discovery_format_filter),
                                 selected = format.ifBlank { any },

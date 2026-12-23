@@ -242,9 +242,8 @@ class PlayerViewModel(
         }
     }
 
-    fun onPlayerView() {
-        val next = (state.value.playerView.ordinal + 1) % PlayerView.entries.size
-        viewModelScope.launch { prefs.setPlayerView(next) }
+    fun selectPlayerView(view: PlayerView) {
+        viewModelScope.launch { prefs.setPlayerView(view.ordinal) }
     }
 
     fun getPatternData(patternIndex: Int) = engine.getPatternData(patternIndex)

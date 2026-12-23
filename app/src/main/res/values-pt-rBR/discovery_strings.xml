@@ -96,4 +96,7 @@
     <string name="discovery_filters">Filtros</string>
     <string name="discovery_start_radio">Iniciar rádio</string>
     <string name="player_note_dots">Mapa de notas</string>
+    <string name="player_view_patterns">Padrões</string>
+    <string name="player_view_channels">Osciloscópios dos canais</string>
+    <string name="player_view_debug">Diagnóstico</string>
 </resources>

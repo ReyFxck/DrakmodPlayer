@@ -113,6 +113,20 @@ class ModPlayerTest {
         assertFalse(player.isRadioPlaying(42L, files[0].filePath))
     }
 
+    @Test
+    fun `radio can retry an unplayable first file but not reclaim a stopped queue`() {
+        engine.failPaths = setOf(files[0].filePath)
+        player.reserveRadio(42L)
+        assertTrue(player.startRadio(42L, files[0]))
+        await("failed radio load") { player.radioPlaybackFailed(42L) }
+        assertFalse(player.hasRadio(42L))
+        player.stop()
+        assertFalse(player.radioPlaybackFailed(42L))
+        player.reserveRadio(42L)
+        assertTrue(player.startRadio(42L, files[1]))
+        await("radio retry playing") { player.isRadioPlaying(42L, files[1].filePath) }
+    }
+
     // --- loading ------------------------------------------------------------------------
 
     @Test

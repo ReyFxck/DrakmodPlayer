@@ -82,7 +82,7 @@ private sealed class PlayerAction {
     data object OnModInfo : PlayerAction()
     data object OnNext : PlayerAction()
     data object OnPlayPause : PlayerAction()
-    data object OnPlayerView : PlayerAction()
+    data class OnPlayerView(val view: PlayerView) : PlayerAction()
     data object OnPrevious : PlayerAction()
     data object OnShuffle : PlayerAction()
     data object OnSongMessage : PlayerAction()
@@ -347,7 +347,7 @@ fun PlayerScreen(
                     }
                 }
 
-                PlayerAction.OnPlayerView -> viewModel.onPlayerView()
+                is PlayerAction.OnPlayerView -> viewModel.selectPlayerView(action.view)
 
                 is PlayerAction.OnSeek -> viewModel.seek(action.seek)
 
@@ -420,11 +420,15 @@ private fun PlayerScreenContent(
 
     // Not delegated: read only inside PatternView's draw lambda, and only redrawn per row.
     val frame = frameInfo.collectAsStateWithLifecycle()
-    // Holds the last row while the next pattern's data is still loading.
-    val row = remember(frame, patternData) {
-        derivedStateOf {
-            val fi = frame.value
-            fi.row.coerceIn(0, (patternData.numRows - 1).coerceAtLeast(0))
+    // Retain the last matching row until the new pattern is available.
+    val row = remember(patternData.patternIndex, patternData.numRows) {
+        mutableIntStateOf(frame.value.row.coerceIn(0, (patternData.numRows - 1).coerceAtLeast(0)))
+    }
+    LaunchedEffect(frame, patternData.patternIndex, patternData.numRows) {
+        snapshotFlow { frame.value }.collect { fi ->
+            if (fi.pattern == patternData.patternIndex) {
+                row.intValue = fi.row.coerceIn(0, (patternData.numRows - 1).coerceAtLeast(0))
+            }
         }
     }
 
@@ -505,15 +509,42 @@ private fun PlayerScreenContent(
                             )
                         }
                     }
-                    IconButton(
-                        onClick = { onAction(PlayerAction.OnPlayerView) },
-                        content = {
+                    Box {
+                        var showViews by remember { mutableStateOf(false) }
+                        IconButton(onClick = { showViews = true }) {
                             Icon(
-                                imageVector = Icons.Default.ViewCarousel,
-                                contentDescription = stringResource(R.string.desc_player_view)
+                                Icons.Default.ViewCarousel,
+                                stringResource(R.string.desc_player_view)
                             )
                         }
-                    )
+                        DropdownMenu(expanded = showViews, onDismissRequest = {
+                            showViews = false
+                        }) {
+                            PlayerView.entries.forEach { view ->
+                                val label = when (view) {
+                                    PlayerView.PATTERN -> R.string.player_view_patterns
+                                    PlayerView.CHANNELS -> R.string.player_view_channels
+                                    PlayerView.DEBUG -> R.string.player_view_debug
+                                    PlayerView.SPECTRUM -> R.string.discovery_spectrum
+                                    PlayerView.MIXER -> R.string.player_channel_mixer
+                                    PlayerView.INSPECTOR -> R.string.player_pattern_inspector
+                                    PlayerView.DOTS -> R.string.player_note_dots
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(label)) },
+                                    trailingIcon = if (view == state.playerView) {
+                                        { Icon(Icons.Default.Check, null) }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        showViews = false
+                                        onAction(PlayerAction.OnPlayerView(view))
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
             )
         },

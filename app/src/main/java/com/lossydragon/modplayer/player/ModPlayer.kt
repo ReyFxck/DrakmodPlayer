@@ -378,6 +378,7 @@ class ModPlayer(
     }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+        if (radioSession == null) failedRadioSession = null
         Timber.d("handleSetPlayWhenReady: $playWhenReady phase=$phase queue=${queue.size}")
         if (!playWhenReady) {
             setPlayWhenReadyInternal(false)
@@ -616,8 +617,9 @@ class ModPlayer(
 
             LoadResult.UNPLAYABLE -> {
                 val step = queue.onLoadFailed()
-                if (step == QueueStep.Clear) failedRadioSession = radioSession
+                val failedSession = radioSession.takeIf { step == QueueStep.Clear }
                 perform(step)
+                if (failedSession != null) failedRadioSession = failedSession
                 return
             }
 
