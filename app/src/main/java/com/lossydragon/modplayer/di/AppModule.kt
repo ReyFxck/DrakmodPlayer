@@ -116,7 +116,12 @@ val appModule = module {
             }
         }
     }
-    single { PublicModuleCatalog(get(named(MODULE_HTTP)), androidContext().cacheDir) }
+    single {
+        PublicModuleCatalog(
+            get(named(MODULE_HTTP)),
+            androidContext().filesDir.resolve("catalogues")
+        )
+    }
     single { OnlineModuleCache(get(named(MODULE_HTTP)), get(), androidContext().cacheDir) }
     single(named("demozooHttp")) {
         HttpClient(engineFactory = Android) {

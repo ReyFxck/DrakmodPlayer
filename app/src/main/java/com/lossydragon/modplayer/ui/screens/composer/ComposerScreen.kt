@@ -1,6 +1,7 @@
 package com.lossydragon.modplayer.ui.screens.composer
 
 import android.Manifest
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
@@ -201,6 +202,11 @@ fun ComposerScreen(
             chosenRow = 0
         }
     }
+    var nativeUri by remember { mutableStateOf<Uri?>(null) }
+    val openNative = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+        nativeUri = it
+    }
+    nativeUri?.let { NativePatternEditorDialog(it) { nativeUri = null } }
     var sampleBank by remember { mutableStateOf<List<SampleAsset>>(emptyList()) }
     var pickedSamples by remember { mutableStateOf<Set<Int>>(emptySet()) }
     val importSampleBank = rememberLauncherForActivityResult(
@@ -848,6 +854,10 @@ fun ComposerScreen(
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_import_mod)) },
                         onClick = close { importMod.launch(arrayOf("*/*")) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.composer_native_edit)) },
+                        onClick = close { openNative.launch(arrayOf("*/*")) },
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_import_samples)) },

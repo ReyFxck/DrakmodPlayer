@@ -29,6 +29,9 @@ import kotlinx.serialization.json.Json
 
 /** Public, token-free catalogues also used by Aura Player. No audio conversion. */
 class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
+    init {
+        cacheDir.mkdirs()
+    }
     private val index = File(cacheDir, "modland-allmods.zip")
     private val indexLock = Mutex()
     private val sceneIndex = File(cacheDir, "scene-ls-lR.gz")
@@ -40,10 +43,15 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
     suspend fun searchModland(
         query: String,
         page: Int,
-        artistOnly: Boolean = false
+        artistOnly: Boolean = false,
+        offlineOnly: Boolean = false
     ): Result<SearchListResult> = search {
         indexLock.withLock {
-            refreshIndex()
+            if (offlineOnly) {
+                check(index.isFile) { "Download the Modland catalogue first" }
+            } else {
+                refreshIndex()
+            }
             ZipFile(index).use { zip ->
                 val entry = zip.entries().asSequence().firstOrNull {
                     !it.isDirectory && it.name.substringAfterLast('/').equals("allmods.txt", true)
@@ -75,10 +83,47 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
         }
     }
 
-    suspend fun searchScene(query: String, page: Int): Result<SearchListResult> = search {
-        val matches = fetchSceneModules(query)
+    suspend fun searchScene(
+        query: String,
+        page: Int,
+        offlineOnly: Boolean = false
+    ): Result<SearchListResult> = search {
+        val matches = if (offlineOnly) {
+            searchSceneIndex(query)
+        } else {
+            try {
+                fetchSceneModules(query)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!sceneIndex.isFile) throw e
+                searchSceneIndex(query)
+            }
+        }
         val offset = ((page - 1) * PAGE_SIZE).coerceAtLeast(0)
         pageResult(matches.drop(offset).take(PAGE_SIZE), matches.size)
+    }
+
+    private suspend fun searchSceneIndex(query: String): List<Module> {
+        val modules = sceneLock.withLock {
+            cachedSceneIndex ?: readSceneFile(sceneIndex).also {
+                cachedSceneIndex = it
+                cachedSceneAt = sceneIndex.lastModified()
+            }
+        }
+        val terms = catalogueSearchKey(query).split(Regex("\\s+")).filter { it.isNotBlank() }
+        return modules.filter { module ->
+            val searchable =
+                catalogueSearchKey("${module.filename} ${module.songtitle} ${module.url}")
+            terms.all { searchable.contains(it) }
+        }
+    }
+
+    /** Persist indexes, not the audio files themselves. */
+    suspend fun prepareOfflineCatalogues(): Result<Pair<Int, Long>> = search {
+        indexLock.withLock { refreshIndex() }
+        val sceneCount = sceneModules().size
+        sceneCount to (index.length() + sceneIndex.length())
     }
 
     private suspend fun fetchSceneModules(query: String): List<Module> {
@@ -321,9 +366,9 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
         output.toByteArray()
     }
 
-    private suspend fun search(
-        block: suspend CoroutineScope.() -> SearchListResult
-    ): Result<SearchListResult> = withContext(Dispatchers.IO) {
+    private suspend fun <T> search(
+        block: suspend CoroutineScope.() -> T
+    ): Result<T> = withContext(Dispatchers.IO) {
         try {
             Result.success(block())
         } catch (e: CancellationException) {

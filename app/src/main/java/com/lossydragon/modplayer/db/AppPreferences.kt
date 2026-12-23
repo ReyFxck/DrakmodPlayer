@@ -14,6 +14,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.lossydragon.modplayer.BuildConfig
 import com.lossydragon.modplayer.data.DemozooCredential
 import com.lossydragon.modplayer.data.ModArchiveCredential
+import com.lossydragon.modplayer.data.RadioPreset
+import com.lossydragon.modplayer.data.updateRadioPresets
 import com.lossydragon.modplayer.db.entity.ModuleEntity
 import com.lossydragon.modplayer.model.DiscoveryArtist
 import com.lossydragon.modplayer.model.DiscoveryPlay
@@ -163,6 +165,35 @@ open class AppPreferences(context: Context) {
         runCatching<List<T>> {
             if (value.isNullOrBlank()) emptyList() else Json.decodeFromString<List<T>>(value)
         }.getOrDefault(emptyList())
+
+    private val radioPresetsJson = stringPreferencesKey("radio_presets")
+    private val offlineCatalogue = booleanPreferencesKey("offline_catalogue")
+
+    fun getRadioPresetsFlow(): Flow<List<RadioPreset>> = discoveryStore.data
+        .map { decodeList<RadioPreset>(it[radioPresetsJson]) }.distinctUntilChanged()
+
+    suspend fun saveRadioPreset(preset: RadioPreset) {
+        discoveryStore.edit { prefs ->
+            prefs[radioPresetsJson] = Json.encodeToString(
+                updateRadioPresets(decodeList(prefs[radioPresetsJson]), preset),
+            )
+        }
+    }
+
+    suspend fun deleteRadioPreset(preset: RadioPreset) {
+        discoveryStore.edit { prefs ->
+            prefs[radioPresetsJson] = Json.encodeToString(
+                decodeList<RadioPreset>(prefs[radioPresetsJson]).filterNot { it.key == preset.key },
+            )
+        }
+    }
+
+    fun getOfflineCatalogueFlow(): Flow<Boolean> = discoveryStore.data
+        .map { it[offlineCatalogue] ?: false }.distinctUntilChanged()
+
+    suspend fun setOfflineCatalogue(enabled: Boolean) {
+        discoveryStore.edit { it[offlineCatalogue] = enabled }
+    }
 
     fun getFavoriteArtistsFlow(): Flow<List<DiscoveryArtist>> = discoveryStore.data
         .map { decodeList<DiscoveryArtist>(it[artistFavoritesJson]) }.distinctUntilChanged()

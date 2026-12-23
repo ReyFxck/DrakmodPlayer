@@ -51,6 +51,8 @@ void set_render_callback(AudioRenderCallback callback); // nullptr = silence
 
 void set_playing(int val); // 0 = silence+drain in-flight callback, 1 = play (clears module_ended)
 
+void fade_out_for_transition(void);
+
 int pause_render(void); // silence + drain; returns previous playing state for resume_render
 
 void resume_render(int was_playing); // restores playing without touching module_ended

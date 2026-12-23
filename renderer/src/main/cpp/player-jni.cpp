@@ -156,6 +156,26 @@ METHOD(void, setAudioEq)(JNIEnv*, jobject, jint low, jint mid, jint high, jint e
   set_audio_eq(low, mid, high, echo);
 }
 
+METHOD(void, fadeOutForTransition)(JNIEnv*, jobject) {
+  fade_out_for_transition();
+}
+
+METHOD(jshortArray, renderPreviewPcmFd)(JNIEnv* env, jobject, jint fd, jint backend, jint seconds) {
+  return guarded("renderPreviewPcmFd", static_cast<jshortArray>(nullptr), [&]() -> jshortArray {
+    if (seconds < 1 || seconds > 20 || (backend != BACKEND_OPENMPT && backend != BACKEND_LIBXMP)) {
+      UniqueFd invalid(fd);
+      return nullptr;
+    }
+    auto pcm = backend == BACKEND_OPENMPT
+        ? openmpt_previewPcm(fd, seconds * 44100)
+        : xmp_previewPcm(fd, seconds * 44100);
+    if (pcm.empty()) return nullptr;
+    auto output = env->NewShortArray(static_cast<jsize>(pcm.size()));
+    if (output) env->SetShortArrayRegion(output, 0, static_cast<jsize>(pcm.size()), pcm.data());
+    return output;
+  });
+}
+
 METHOD(jboolean, renderWavFd)(JNIEnv*, jobject, jint inputFd, jint outputFd, jint soloChannel) {
   return guarded("renderWavFd", JNI_FALSE, [&]() -> jboolean {
     return openmpt_renderWavFd(inputFd, outputFd, soloChannel);

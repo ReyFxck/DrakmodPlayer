@@ -1,6 +1,7 @@
 #include "audio.h"
 #include "audio-eq.h"
 #include "log.h"
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <memory>
@@ -35,6 +36,45 @@ static std::atomic<AudioRenderCallback> render_callback(nullptr);
 static std::atomic<int32_t> underrun_count(0);
 static std::atomic<uint32_t> eq_controls(AudioEq::flat);
 static AudioEq equalizer;
+// Per-stream gain ramp. Controller only publishes atomics; the audio thread owns gain.
+static std::atomic<uint32_t> fade_generation(0);
+static std::atomic<bool> fade_out(false);
+static std::atomic<bool> fade_silent(false);
+static uint32_t audio_fade_generation = 0;
+static int32_t gain_q16 = 0;
+
+template<typename Sample>
+static void apply_transition(Sample* pcm, int frames, int channels, int rate) {
+  const auto generation = fade_generation.load(std::memory_order_acquire);
+  if (generation != audio_fade_generation) {
+    audio_fade_generation = generation;
+    gain_q16 = 0;
+  }
+  const int32_t target = fade_out.load(std::memory_order_acquire) ? 0 : 65536;
+  const int32_t step = 65536 / (rate / 40 + 1) + 1; // approximately 25 ms
+  if (gain_q16 == 65536 && target == 65536) return;
+  for (int f = 0; f < frames; ++f) {
+    if (gain_q16 < target) gain_q16 = std::min(target, gain_q16 + step);
+    else if (gain_q16 > target) gain_q16 = std::max(target, gain_q16 - step);
+    for (int c = 0; c < channels; ++c) {
+      const int i = f * channels + c;
+      pcm[i] = static_cast<Sample>((static_cast<int64_t>(pcm[i]) * gain_q16) / 65536);
+    }
+  }
+  if (target == 0 && gain_q16 == 0) fade_silent.store(true, std::memory_order_release);
+}
+
+void fade_out_for_transition(void) {
+  if (!playing.load(std::memory_order_acquire) || module_ended.load(std::memory_order_acquire)) return;
+  fade_silent.store(false, std::memory_order_release);
+  fade_out.store(true, std::memory_order_release);
+  // Engine thread only; bounded even when the device has disconnected or stopped callbacks.
+  const timespec interval{0, 2000000};
+  for (int i = 0; i < 30 && !fade_silent.load(std::memory_order_acquire) &&
+       !module_ended.load(std::memory_order_acquire); ++i) {
+    nanosleep(&interval, nullptr);
+  }
+}
 
 // A dedicated single-writer PCM tap, enabled only while the spectrum is visible.
 // Lock-free 32-bit atomics work on both supported ARM ABIs. No FFT on the audio thread.
@@ -177,11 +217,15 @@ public:
         if (bytesPerSample == 4) {
           equalizer.process(static_cast<int32_t*>(audioData), numFrames, numChannels,
                             audioStream->getSampleRate(), controls);
+          apply_transition(static_cast<int32_t*>(audioData), numFrames, numChannels,
+                           audioStream->getSampleRate());
           capture_spectrum(static_cast<int32_t*>(audioData), numFrames, numChannels,
                            audioStream->getSampleRate());
         } else {
           equalizer.process(static_cast<int16_t*>(audioData), numFrames, numChannels,
                             audioStream->getSampleRate(), controls);
+          apply_transition(static_cast<int16_t*>(audioData), numFrames, numChannels,
+                           audioStream->getSampleRate());
           capture_spectrum(static_cast<int16_t*>(audioData), numFrames, numChannels,
                            audioStream->getSampleRate());
         }
@@ -227,6 +271,10 @@ void set_playing(int val) {
     spectrum_written.store(0, std::memory_order_release);
     spectrum_rate.store(0, std::memory_order_release);
   } else {
+    if (!playing.load(std::memory_order_seq_cst) || fade_out.load(std::memory_order_acquire)) {
+      fade_out.store(false, std::memory_order_release);
+      fade_generation.fetch_add(1, std::memory_order_release);
+    }
     module_ended.store(false, std::memory_order_release);
     playing.store(true, std::memory_order_seq_cst);
   }

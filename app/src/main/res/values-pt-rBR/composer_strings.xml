@@ -177,4 +177,6 @@
     <string name="composer_sample_snap_loop">Ajustar loop</string>
     <string name="composer_import_samples">Importar samples de módulo</string>
     <string name="composer_import_samples_hint">Selecione PCM de um módulo seu ou com licença para reutilização. Slots livres: %1$d. Bits ou estéreo incompatíveis são desativados; envelopes de instrumentos não são importados.</string>
+    <string name="composer_native_edit">Native pattern editor (XM, S3M, IT)</string>
+    <string name="composer_native_save">Save a copy</string>
 </resources>

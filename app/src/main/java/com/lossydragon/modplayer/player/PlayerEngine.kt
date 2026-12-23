@@ -181,6 +181,7 @@ class PlayerEngine(
     override fun load(file: ModuleEntity): LoadResult {
         val p = prefs()
         Timber.d("load: '${file.filename}' backend=${p.backend} initialized=$initialized")
+        if (initialized && playingFlow.value) Player.fadeOutForTransition()
         for (backend in p.backend.playbackOrder()) {
             selectBackend(backend)
             reopenAudioIfConfigChanged(p.audio)

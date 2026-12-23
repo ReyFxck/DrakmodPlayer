@@ -6,6 +6,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavKey
@@ -14,6 +15,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.lossydragon.modplayer.BuildConfig
+import com.lossydragon.modplayer.R
 import com.lossydragon.modplayer.data.CatalogueFilter
 import com.lossydragon.modplayer.model.DiscoveryArtist
 import com.lossydragon.modplayer.model.Module
@@ -89,9 +91,13 @@ fun NavDownloads(
 
     val backStack = rememberNavBackStack(NavKeyDownload.Search)
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val radioStatus by downloadsViewModel.radioStatus.collectAsStateWithLifecycle()
     val availableGenres by downloadsViewModel.availableGenres.collectAsStateWithLifecycle()
     val prefs = rememberAppPreferences()
+    val stationPresets by prefs.getRadioPresetsFlow().collectAsStateWithLifecycle(emptyList())
+    val offlineCatalogue by prefs.getOfflineCatalogueFlow().collectAsStateWithLifecycle(false)
+    var preparingCatalogue by remember { mutableStateOf(false) }
     val favoriteArtists by downloadsViewModel.favoriteArtists.collectAsStateWithLifecycle()
     val listeningSummary by downloadsViewModel.listeningSummary.collectAsStateWithLifecycle()
     var showArchiveDialog by remember { mutableStateOf(false) }
@@ -183,6 +189,40 @@ fun NavDownloads(
                     },
                     onRandomFiltered = { source, year, filter ->
                         backStack.add(NavKeyDownload.Random(source, year, filter))
+                    },
+                    presets = stationPresets,
+                    onSavePreset = { preset -> scope.launch { prefs.saveRadioPreset(preset) } },
+                    onDeletePreset = { preset -> scope.launch { prefs.deleteRadioPreset(preset) } },
+                    offlineCatalogue = offlineCatalogue,
+                    onOfflineCatalogue = { enabled ->
+                        scope.launch { prefs.setOfflineCatalogue(enabled) }
+                    },
+                    preparingCatalogue = preparingCatalogue,
+                    onPrepareCatalogue = {
+                        scope.launch {
+                            preparingCatalogue = true
+                            try {
+                                val result = downloadsViewModel.prepareOfflineCatalogues()
+                                result.fold(
+                                    onSuccess = { (count, bytes) ->
+                                        snackbarHostState.showSnackbar(
+                                            context.getString(
+                                                R.string.discovery_catalogue_saved,
+                                                count,
+                                                bytes / 1024 / 1024
+                                            ),
+                                        )
+                                    },
+                                    onFailure = {
+                                        snackbarHostState.showSnackbar(
+                                            context.getString(R.string.download_error_failed),
+                                        )
+                                    },
+                                )
+                            } finally {
+                                preparingCatalogue = false
+                            }
+                        }
                     },
                     onFavorites = { backStack.add(NavKeyDownload.Favorites) },
                     onFavoriteArtists = { backStack.add(NavKeyDownload.FavoriteArtists) },

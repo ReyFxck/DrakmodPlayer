@@ -99,4 +99,14 @@
     <string name="player_view_patterns">Patterns</string>
     <string name="player_view_channels">Channel oscilloscopes</string>
     <string name="player_view_debug">Diagnostics</string>
+    <string name="discovery_save_station">Save station</string>
+    <string name="discovery_saved_stations">Saved stations</string>
+    <string name="discovery_no_stations">No saved stations</string>
+    <string name="discovery_offline_search">Offline catalogue search</string>
+    <string name="discovery_cache_catalogues">Download catalogues</string>
+    <string name="discovery_catalogue_saved">%1$d Scene modules · %2$d MiB indexes</string>
+    <string name="player_ab_title">Compare audio A/B</string>
+    <string name="player_ab_preview">%d s · 44.1 kHz stereo · original module</string>
+    <string name="player_ab_unsupported">One decoder could not render this module.</string>
+    <string name="player_ab_pause">Pause playback to compare.</string>
 </resources>

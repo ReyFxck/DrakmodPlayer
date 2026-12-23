@@ -99,4 +99,14 @@
     <string name="player_view_patterns">Padrões</string>
     <string name="player_view_channels">Osciloscópios dos canais</string>
     <string name="player_view_debug">Diagnóstico</string>
+    <string name="discovery_save_station">Salvar estação</string>
+    <string name="discovery_saved_stations">Estações salvas</string>
+    <string name="discovery_no_stations">Nenhuma estação salva</string>
+    <string name="discovery_offline_search">Pesquisa offline</string>
+    <string name="discovery_cache_catalogues">Baixar catálogos</string>
+    <string name="discovery_catalogue_saved">%1$d módulos do Scene · %2$d MiB de índices</string>
+    <string name="player_ab_title">Comparar áudio A/B</string>
+    <string name="player_ab_preview">%d s · 44,1 kHz estéreo · módulo original</string>
+    <string name="player_ab_unsupported">Um dos decodificadores não conseguiu reproduzir o módulo.</string>
+    <string name="player_ab_pause">Pause a reprodução para comparar.</string>
 </resources>

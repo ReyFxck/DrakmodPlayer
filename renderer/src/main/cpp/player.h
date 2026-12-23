@@ -1,5 +1,10 @@
 #pragma once
 #include <jni.h>
+#include <cstdint>
+#include <vector>
+
+std::vector<int16_t> openmpt_previewPcm(int fd, int frames);
+std::vector<int16_t> xmp_previewPcm(int fd, int frames);
 
 // libxmp
 

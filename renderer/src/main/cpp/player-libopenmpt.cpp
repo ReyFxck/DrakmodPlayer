@@ -300,6 +300,30 @@ jboolean openmpt_setSequence(JNIEnv* env, jint seq) {
   return JNI_TRUE;
 }
 
+// Bounded comparison preview; own decoder and no active player state.
+std::vector<int16_t> openmpt_previewPcm(int fd, int frames) {
+  UniqueFd input(fd);
+  auto data = readFd(fd);
+  if (data.empty() || frames <= 0 || frames > 44100 * 20) return {};
+  int error = OPENMPT_ERROR_OK;
+  const char* message = nullptr;
+  ModulePtr mod(openmpt_module_create_from_memory2(
+      data.data(), data.size(), nullptr, nullptr, nullptr, nullptr, &error, &message, nullptr));
+  openmpt_free_string(message);
+  if (!mod) return {};
+  openmpt_module_set_repeat_count(mod.get(), 0);
+  std::vector<int16_t> pcm(static_cast<size_t>(frames) * 2);
+  size_t offset = 0;
+  while (offset < static_cast<size_t>(frames)) {
+    const size_t count = openmpt_module_read_interleaved_stereo(
+        mod.get(), 44100, std::min<size_t>(4096, frames - offset), pcm.data() + offset * 2);
+    if (!count) break;
+    offset += count;
+  }
+  pcm.resize(offset * 2);
+  return pcm;
+}
+
 // Independent offline render: never accesses the active audio context or its globals.
 jboolean openmpt_renderWavFd(jint inputFd, jint outputFd, jint soloChannel) {
   UniqueFd input(inputFd), output(outputFd);

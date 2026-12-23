@@ -197,6 +197,44 @@ jboolean xmp_setSequence(JNIEnv* env, jint seq) {
   return JNI_TRUE;
 }
 
+// Bounded 16-bit stereo preview from an independent libxmp context.
+std::vector<int16_t> xmp_previewPcm(int fd, int frames) {
+  UniqueFd input(fd);
+  auto data = readFd(fd);
+  if (data.empty() || frames <= 0 || frames > 44100 * 20) return {};
+  struct Context {
+    xmp_context ctx = xmp_create_context();
+    bool loaded = false;
+    bool started = false;
+    ~Context() {
+      if (!ctx) return;
+      if (started) xmp_end_player(ctx);
+      if (loaded) xmp_release_module(ctx);
+      xmp_free_context(ctx);
+    }
+  } preview;
+  if (!preview.ctx || xmp_load_module_from_memory(
+      preview.ctx, data.data(), static_cast<long>(data.size())) != 0) return {};
+  preview.loaded = true;
+  if (xmp_start_player(preview.ctx, 44100, 0) != 0) return {};
+  preview.started = true;
+  std::vector<int16_t> pcm;
+  pcm.reserve(static_cast<size_t>(frames) * 2);
+  // xmp_play_frame gives the exact amount of PCM and avoids padding the end of a song.
+  while (pcm.size() < static_cast<size_t>(frames) * 2) {
+    if (xmp_play_frame(preview.ctx) != 0) break;
+    xmp_frame_info frame{};
+    xmp_get_frame_info(preview.ctx, &frame);
+    if (frame.loop_count > 0 || !frame.buffer || frame.buffer_size <= 0) break;
+    const size_t count = std::min(static_cast<size_t>(frame.buffer_size / 4) * 2,
+        static_cast<size_t>(frames) * 2 - pcm.size());
+    if (!count) break;
+    const auto* samples = static_cast<const int16_t*>(frame.buffer);
+    pcm.insert(pcm.end(), samples, samples + count);
+  }
+  return pcm;
+}
+
 jboolean xmp_testFd(JNIEnv* env, jint fd, jobject modInfo) {
   LOG_INFO("testModuleFd() called - fd: %d, tid: %d", fd, gettid());
 

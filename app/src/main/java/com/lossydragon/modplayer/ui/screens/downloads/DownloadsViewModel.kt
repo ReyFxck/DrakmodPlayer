@@ -65,6 +65,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -217,6 +218,8 @@ class DownloadsViewModel(
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ListeningStats())
 
     val radioStatus: StateFlow<RadioStatus> = radio.status
+
+    suspend fun prepareOfflineCatalogues() = publicCatalog.prepareOfflineCatalogues()
 
     fun startRadio(
         station: DiscoveryStation,
@@ -397,14 +400,24 @@ class DownloadsViewModel(
 
                 is ResultRequest.Search if request.type == SearchType.MODLAND ->
                     pager(SearchListResult::module) {
-                        publicCatalog.searchModland(request.query, it)
+                        publicCatalog.searchModland(
+                            request.query,
+                            it,
+                            offlineOnly = prefs.getOfflineCatalogueFlow().first()
+                        )
                     }
 
                 is ResultRequest.Search if request.type == SearchType.DEMOZOO ->
                     pager(SearchListResult::module) { demozoo.search(request.query, it) }
 
                 is ResultRequest.Search if request.type == SearchType.SCENE ->
-                    pager(SearchListResult::module) { publicCatalog.searchScene(request.query, it) }
+                    pager(SearchListResult::module) {
+                        publicCatalog.searchScene(
+                            request.query,
+                            it,
+                            offlineOnly = prefs.getOfflineCatalogueFlow().first()
+                        )
+                    }
 
                 is ResultRequest.Search -> pager(SearchListResult::module) {
                     service.searchByFileNameOrTitle(request.query, it)

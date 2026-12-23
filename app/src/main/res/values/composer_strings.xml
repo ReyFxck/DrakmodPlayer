@@ -177,4 +177,6 @@
     <string name="composer_sample_snap_loop">Snap loop</string>
     <string name="composer_import_samples">Import module samples</string>
     <string name="composer_import_samples_hint">Select PCM from a module you own or have permission to reuse. Available slots: %1$d. Unsupported bit depth or stereo is disabled; instrument envelopes are not imported.</string>
+    <string name="composer_native_edit">Native pattern editor (XM, S3M, IT)</string>
+    <string name="composer_native_save">Save a copy</string>
 </resources>

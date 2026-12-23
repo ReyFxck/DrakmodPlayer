@@ -19,6 +19,7 @@ import androidx.compose.ui.tooling.preview.*
 import androidx.compose.ui.unit.*
 import com.lossydragon.modplayer.R
 import com.lossydragon.modplayer.data.CatalogueFilter
+import com.lossydragon.modplayer.data.RadioPreset
 import com.lossydragon.modplayer.data.publicModArchiveLink
 import com.lossydragon.modplayer.data.trackerExtensions
 import com.lossydragon.modplayer.model.ListeningStats
@@ -47,6 +48,13 @@ fun DownloadSearchScreen(
         if (year == null) onRandom(type) else onRandomYear(type, year, filter)
     },
     onFavorites: () -> Unit = {},
+    presets: List<RadioPreset> = emptyList(),
+    onSavePreset: (RadioPreset) -> Unit = {},
+    onDeletePreset: (RadioPreset) -> Unit = {},
+    offlineCatalogue: Boolean = false,
+    onOfflineCatalogue: (Boolean) -> Unit = {},
+    preparingCatalogue: Boolean = false,
+    onPrepareCatalogue: () -> Unit = {},
     radioStatus: RadioStatus = RadioStatus(),
     onStartRadio: (DiscoveryStation, Int?, CatalogueFilter) -> Unit = { _, _, _ -> },
     onStopRadio: () -> Unit = {},
@@ -77,6 +85,9 @@ fun DownloadSearchScreen(
     var menu by remember { mutableStateOf(false) }
     var showLink by rememberSaveable { mutableStateOf(false) }
     var stats by rememberSaveable { mutableStateOf(false) }
+    var showPresets by rememberSaveable { mutableStateOf(false) }
+    var savePreset by rememberSaveable { mutableStateOf(false) }
+    var presetName by rememberSaveable { mutableStateOf("") }
     val archive = source == SearchType.ARTIST || source == SearchType.TITLE
     val configureKey = if (archive) onConfigureModArchive else onConfigureDemozoo
     val canSearch = (!archive || hasApiKey) && (source != SearchType.DEMOZOO || hasDemozooKey)
@@ -102,6 +113,80 @@ fun DownloadSearchScreen(
         genre = genre.trim(),
         artist = artist.trim(),
     )
+    if (savePreset) {
+        AlertDialog(
+            onDismissRequest = { savePreset = false },
+            title = { Text(stringResource(R.string.discovery_save_station)) },
+            text = {
+                OutlinedTextField(
+                    presetName,
+                    { presetName = it.take(80) },
+                    label = { Text(stringResource(R.string.name)) },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = presetName.isNotBlank(),
+                    onClick = {
+                        onSavePreset(
+                            RadioPreset(presetName.trim(), station.name, yearValue, filter)
+                        )
+                        savePreset = false
+                    },
+                ) { Text(stringResource(R.string.save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    savePreset = false
+                }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+    if (showPresets) {
+        AlertDialog(
+            onDismissRequest = { showPresets = false },
+            title = { Text(stringResource(R.string.discovery_saved_stations)) },
+            text = {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    if (presets.isEmpty()) Text(stringResource(R.string.discovery_no_stations))
+                    presets.forEach { preset ->
+                        val savedStation = DiscoveryStation.entries.firstOrNull {
+                            it.name ==
+                                preset.station
+                        }
+                        if (savedStation != null) {
+                            ListItem(
+                                headlineContent = { Text(preset.name) },
+                                supportingContent = { Text(stationLabel(savedStation)) },
+                                trailingContent = {
+                                    IconButton(onClick = { onDeletePreset(preset) }) {
+                                        Icon(Icons.Default.Delete, stringResource(R.string.delete))
+                                    }
+                                },
+                                modifier = Modifier.clickable {
+                                    station = savedStation
+                                    year = preset.year ?: 0
+                                    format = preset.filter.format
+                                    maxKiB = preset.filter.maxKiB
+                                    genre = preset.filter.genre
+                                    artist = preset.filter.artist
+                                    podium = preset.filter.podiumOnly
+                                    tab = 1
+                                    showPresets = false
+                                },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showPresets = false
+                }) { Text(stringResource(R.string.close)) }
+            },
+        )
+    }
     val submit: () -> Unit = {
         if (canSearch && query.trim().length >= if (source == SearchType.ARTIST) 1 else MIN_QUERY) {
             focus.clearFocus()
@@ -374,6 +459,22 @@ fun DownloadSearchScreen(
                                 }
                             }
                         }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(onClick = {
+                                presetName = ""
+                                savePreset = true
+                            }, modifier = Modifier.weight(1f)) {
+                                Text(stringResource(R.string.discovery_save_station))
+                            }
+                            OutlinedButton(onClick = {
+                                showPresets = true
+                            }, modifier = Modifier.weight(1f)) {
+                                Text(stringResource(R.string.discovery_saved_stations))
+                            }
+                        }
                         if (!stationAvailable) {
                             Button(
                                 onClick = if (station ==
@@ -430,6 +531,35 @@ fun DownloadSearchScreen(
                     }
 
                     else -> {
+                        Surface(
+                            shape = MaterialTheme.shapes.extraLarge,
+                            color = MaterialTheme.colorScheme.surfaceContainer
+                        ) {
+                            Column(Modifier.padding(12.dp)) {
+                                ListItem(
+                                    headlineContent = {
+                                        Text(stringResource(R.string.discovery_offline_search))
+                                    },
+                                    supportingContent = { Text("Scene.org · Modland") },
+                                    trailingContent = {
+                                        Switch(offlineCatalogue, onOfflineCatalogue)
+                                    },
+                                    colors = ListItemDefaults.colors(
+                                        containerColor = Color.Transparent
+                                    ),
+                                )
+                                FilledTonalButton(
+                                    onClick = onPrepareCatalogue,
+                                    enabled = !preparingCatalogue,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { Text(stringResource(R.string.discovery_cache_catalogues)) }
+                                if (preparingCatalogue) {
+                                    LinearProgressIndicator(
+                                        Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
                         val items = listOf(
                             Triple(
                                 R.string.discovery_favorites,

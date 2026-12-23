@@ -125,6 +125,9 @@ object Player {
     external fun getAudioEq(): Int
     external fun setAudioEq(low: Int, mid: Int, high: Int, echo: Int)
 
+    /** Independent preview, interleaved 44.1 kHz stereo PCM; takes ownership of fd. */
+    external fun renderPreviewPcmFd(fd: Int, backend: Int, seconds: Int): ShortArray?
+
     external fun renderWavFd(inputFd: Int, outputFd: Int, soloChannel: Int = -1): Boolean
 
     /** Convert the offline renderer's PCM WAV to a lossless FLAC stream. Owns both FDs. */
@@ -133,6 +136,7 @@ object Player {
     external fun setBackend(backend: Int)
     external fun setLoopMode(loop: Boolean)
     external fun setPlayer(parm: Int, value: Int): Int
+    external fun fadeOutForTransition()
     external fun setPlaying(value: Boolean)
     external fun setResampler(mode: Int): Int
     external fun setSequence(seq: Int): Boolean

@@ -48,6 +48,11 @@ fun ChannelMixerView(
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var compare by remember(modulePath) { mutableStateOf(false) }
+    LaunchedEffect(isPlaying) {
+        if (isPlaying) compare = false
+    }
+    if (compare && !isPlaying) DecoderComparisonDialog(modulePath) { compare = false }
     var probe by remember(modulePath) {
         mutableStateOf<List<Pair<RenderingBackend, String?>>?>(null)
     }
@@ -214,6 +219,19 @@ fun ChannelMixerView(
                         R.string.player_decoder_not_recognized
                     )}",
                     style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        item {
+            OutlinedButton(
+                modifier = Modifier.fillMaxWidth(),
+                enabled = ready && !isPlaying,
+                onClick = { compare = true },
+            ) { Text(stringResource(R.string.player_ab_title)) }
+            if (isPlaying) {
+                Text(
+                    stringResource(R.string.player_ab_pause),
+                    style = MaterialTheme.typography.labelSmall
                 )
             }
         }
