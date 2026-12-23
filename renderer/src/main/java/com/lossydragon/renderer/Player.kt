@@ -87,6 +87,7 @@ object Player {
     external fun getAudioStats(stats: AudioStats)
     external fun setSpectrumCapture(enabled: Boolean)
     external fun readSpectrumPcm(output: ShortArray): Int
+    external fun readSpectrumStereo(output: ShortArray): Int
     external fun getChannelData(ci: ChannelInfo)
     fun getFormats(backend: RenderingBackend): Array<String> = getFormats(backend.id)
     private external fun getFormats(backend: Int): Array<String>

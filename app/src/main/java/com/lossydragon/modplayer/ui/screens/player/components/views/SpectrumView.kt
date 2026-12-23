@@ -36,30 +36,39 @@ private const val BAND_COUNT = 28
 @Composable
 fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
     var bands by remember { mutableStateOf(FloatArray(BAND_COUNT)) }
-    var wave by remember { mutableStateOf(FloatArray(256)) }
+    var wave by remember { mutableStateOf(FloatArray(512)) }
     var showWave by rememberSaveable { mutableStateOf(false) }
     var showWaterfall by rememberSaveable { mutableStateOf(false) }
     var waterfall by remember { mutableStateOf<List<FloatArray>>(emptyList()) }
     var displayedRate by remember { mutableIntStateOf(48000) }
     val color = MaterialTheme.colorScheme.primary
+    val rightColor = MaterialTheme.colorScheme.tertiary
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
     DisposableEffect(Unit) {
         Player.setSpectrumCapture(true)
         onDispose { Player.setSpectrumCapture(false) }
     }
     LaunchedEffect(isPlaying, showWave, showWaterfall) {
-        val samples = ShortArray(FFT_SAMPLES)
+        val samples = ShortArray(FFT_SAMPLES * 2)
+        val left = ShortArray(FFT_SAMPLES)
+        val right = ShortArray(FFT_SAMPLES)
         while (isPlaying) {
             val (rate, next) = withContext(Dispatchers.Default) {
-                val rate = Player.readSpectrumPcm(samples)
+                val rate = Player.readSpectrumStereo(samples)
                 rate to when {
-                    rate <= 0 -> FloatArray(if (showWave) 256 else BAND_COUNT)
+                    rate <= 0 -> FloatArray(if (showWave) 512 else BAND_COUNT)
 
-                    showWave -> FloatArray(256) { i ->
-                        samples[samples.size - 256 + i] / 32768f
+                    showWave -> stereoWaveform(samples, rate)
+
+                    else -> {
+                        for (i in left.indices) {
+                            left[i] = samples[2 * i]
+                            right[i] = samples[2 * i + 1]
+                        }
+                        val l = spectrumBands(left, rate)
+                        val r = spectrumBands(right, rate)
+                        FloatArray(BAND_COUNT) { i -> max(l[i], r[i]) }
                     }
-
-                    else -> spectrumBands(samples, rate)
                 }
             }
             if (rate > 0) displayedRate = rate
@@ -73,7 +82,7 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
             delay(50)
         }
         bands = FloatArray(BAND_COUNT)
-        wave = FloatArray(256)
+        wave = FloatArray(512)
         waterfall = emptyList()
     }
     Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -131,20 +140,27 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
                 return@Canvas
             }
             if (showWave) {
-                val mid = size.height / 2f
-                drawLine(
-                    trackColor,
-                    Offset(0f, mid),
-                    Offset(size.width, mid),
-                    strokeWidth = 1.dp.toPx()
-                )
-                val path = Path()
-                wave.forEachIndexed { index, value ->
-                    val x = size.width * index / (wave.size - 1)
-                    val y = mid - value.coerceIn(-1f, 1f) * mid
-                    if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                for (channel in 0..1) {
+                    val mid = size.height * (0.25f + 0.50f * channel)
+                    drawLine(trackColor, Offset(0f, mid), Offset(size.width, mid), 1.dp.toPx())
+                    val path = Path()
+                    for (i in 0 until wave.size / 2) {
+                        val x = size.width * i / (wave.size / 2 - 1)
+                        val y = mid - wave[i * 2 + channel].coerceIn(-1f, 1f) * size.height * 0.22f
+                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    drawPath(
+                        path,
+                        if (channel ==
+                            0
+                        ) {
+                            color
+                        } else {
+                            rightColor
+                        },
+                        style = Stroke(1.5.dp.toPx())
+                    )
                 }
-                drawPath(path, color, style = Stroke(2.dp.toPx()))
                 return@Canvas
             }
             val gap = 3.dp.toPx()
@@ -178,12 +194,32 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
                 }
             }
         }
-        Text(
-            stringResource(
-                if (showWave) R.string.spectrum_waveform_hint else R.string.discovery_spectrum_range
-            ),
-            style = MaterialTheme.typography.labelMedium,
-        )
+        if (showWave) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("L", color = color)
+                Text("R", color = rightColor)
+            }
+        }
+    }
+}
+
+/** A shared 24 ms stereo window, triggered by a rising zero crossing. */
+internal fun stereoWaveform(samples: ShortArray, rate: Int): FloatArray {
+    val frames = samples.size / 2
+    if (frames < 2 || rate <= 0) return FloatArray(512)
+    val window = (rate * 24 / 1000).coerceIn(2, frames)
+    val latest = frames - window
+    val earliest = (latest - rate / 100).coerceAtLeast(0)
+    var start = latest
+    for (i in latest downTo maxOf(1, earliest)) {
+        if (samples[2 * (i - 1)] <= 0 && samples[2 * i] > 0) {
+            start = i
+            break
+        }
+    }
+    return FloatArray(512) { i ->
+        val sample = start + (i / 2) * (window - 1) / 255
+        samples[2 * sample + i % 2] / 32768f
     }
 }
 

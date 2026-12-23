@@ -1,5 +1,8 @@
 package com.lossydragon.modplayer.ui.screens.downloads
 
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -151,6 +154,9 @@ fun NavDownloads(
     NavDisplay(
         backStack = backStack,
         onBack = { backStack.removeLastOrNull() },
+        transitionSpec = { fadeIn() togetherWith fadeOut() },
+        popTransitionSpec = { fadeIn() togetherWith fadeOut() },
+        predictivePopTransitionSpec = { fadeIn() togetherWith fadeOut() },
         entryDecorators = listOf(
             rememberSaveableStateHolderNavEntryDecorator(),
             rememberViewModelStoreNavEntryDecorator(),
@@ -173,6 +179,9 @@ fun NavDownloads(
                         backStack.add(NavKeyDownload.SceneYear(year, filter, source))
                     },
                     onRandomYear = { source, year, filter ->
+                        backStack.add(NavKeyDownload.Random(source, year, filter))
+                    },
+                    onRandomFiltered = { source, year, filter ->
                         backStack.add(NavKeyDownload.Random(source, year, filter))
                     },
                     onFavorites = { backStack.add(NavKeyDownload.Favorites) },

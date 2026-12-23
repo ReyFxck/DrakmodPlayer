@@ -141,14 +141,8 @@ fun MainNavigation(
             }
         }
     ) { padding ->
-        AnimatedContent(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxSize(),
-            targetState = currentTab,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
-            label = "tab",
-        ) { tab ->
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            val tab = currentTab
             tabStateHolder.SaveableStateProvider(tab.title) {
                 val contentModifier = Modifier.consumeWindowInsets(padding)
                 when (tab) {

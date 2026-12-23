@@ -233,7 +233,9 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
             }
         }
 
-    suspend fun randomModland(): Result<SearchListResult> = search {
+    suspend fun randomModland(
+        filter: CatalogueFilter = CatalogueFilter()
+    ): Result<SearchListResult> = search {
         indexLock.withLock {
             refreshIndex()
             ZipFile(index).use { zip ->
@@ -252,7 +254,11 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
                         readChars += line.length + 1
                         require(readChars <= MAX_TEXT_BYTES)
                         val module = modlandModule(line) ?: continue
-                        if (Random.nextInt(++count) == 0) selected = module
+                        if (filter.accepts(module) &&
+                            Random.nextInt(++count) == 0
+                        ) {
+                            selected = module
+                        }
                     }
                     pageResult(listOfNotNull(selected), if (selected == null) 0 else 1)
                 }
@@ -260,8 +266,10 @@ class PublicModuleCatalog(private val client: HttpClient, cacheDir: File) {
         }
     }
 
-    suspend fun randomScene(): Result<SearchListResult> = search {
-        val module = sceneModules().randomOrNull()
+    suspend fun randomScene(
+        filter: CatalogueFilter = CatalogueFilter()
+    ): Result<SearchListResult> = search {
+        val module = sceneModules().filter(filter::accepts).randomOrNull()
         pageResult(listOfNotNull(module), if (module == null) 0 else 1)
     }
 

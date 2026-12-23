@@ -55,8 +55,8 @@ android {
         minSdk = 26
         targetSdk = 37
 
-        versionCode = 24
-        versionName = "1.1.0"
+        versionCode = 25
+        versionName = "1.2.0"
 
         //noinspection ChromeOsAbiSupport
         ndk.abiFilters += listOf("armeabi-v7a", "arm64-v8a")
@@ -72,7 +72,7 @@ android {
             .replace("\t", "\\t")
         buildConfigField("String", "API_KEY", "\"$apiKeyLiteral\"")
 
-        // An optional local/private-build credential; never publish personal tokens.
+        // Optional build credential. A distributed APK does not keep it secret.
         val demozooKey = providers.environmentVariable("ORG_GRADLE_PROJECT_demozooApiKey")
             .orElse(providers.gradleProperty("demozooApiKey"))
             .orNull.orEmpty().removeSurrounding("\"")

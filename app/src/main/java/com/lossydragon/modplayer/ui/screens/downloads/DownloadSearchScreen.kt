@@ -18,7 +18,6 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.tooling.preview.*
 import androidx.compose.ui.unit.*
 import com.lossydragon.modplayer.R
-import com.lossydragon.modplayer.core.Constants
 import com.lossydragon.modplayer.data.CatalogueFilter
 import com.lossydragon.modplayer.data.publicModArchiveLink
 import com.lossydragon.modplayer.data.trackerExtensions
@@ -44,6 +43,9 @@ fun DownloadSearchScreen(
     onPublicModule: (Module) -> Unit = {},
     onCatalogueYear: (SearchType, Int, CatalogueFilter) -> Unit = { _, _, _ -> },
     onRandomYear: (SearchType, Int, CatalogueFilter) -> Unit = { _, _, _ -> },
+    onRandomFiltered: (SearchType, Int?, CatalogueFilter) -> Unit = { type, year, filter ->
+        if (year == null) onRandom(type) else onRandomYear(type, year, filter)
+    },
     onFavorites: () -> Unit = {},
     radioStatus: RadioStatus = RadioStatus(),
     onStartRadio: (DiscoveryStation, Int?, CatalogueFilter) -> Unit = { _, _, _ -> },
@@ -58,106 +60,98 @@ fun DownloadSearchScreen(
     listeningSummary: ListeningStats = ListeningStats()
 ) {
     val resource = LocalResources.current
-    val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
-    val uriHandler = LocalUriHandler.current
+    val focus = LocalFocusManager.current
     val currentYear = remember { java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) }
-    var year by rememberSaveable { mutableIntStateOf(currentYear) }
-    var showYears by remember { mutableStateOf(false) }
-    var format by rememberSaveable { mutableStateOf("") }
-    var showFormats by remember { mutableStateOf(false) }
-    var showGenres by remember { mutableStateOf(false) }
-    var customArtist by rememberSaveable { mutableStateOf("") }
-    var customGenre by rememberSaveable { mutableStateOf("") }
-    var customYearOnly by rememberSaveable { mutableStateOf(false) }
-    var maxKiB by rememberSaveable { mutableIntStateOf(0) }
-    var podiumOnly by rememberSaveable { mutableStateOf(false) }
-    var selectedYearSource by rememberSaveable { mutableStateOf(SearchType.SCENE) }
-    val yearSource = if (hasDemozooKey) selectedYearSource else SearchType.SCENE
-    val yearStation = if (yearSource == SearchType.DEMOZOO) {
-        DiscoveryStation.DEMOZOO
-    } else {
-        DiscoveryStation.SCENE
-    }
-    val filter = CatalogueFilter(
-        format,
-        if (yearSource == SearchType.DEMOZOO) 0 else maxKiB,
-        podiumOnly = yearSource == SearchType.DEMOZOO && podiumOnly,
-    )
-    var showPublicLink by rememberSaveable { mutableStateOf(false) }
-    var showExtras by remember { mutableStateOf(false) }
-    var showListeningStats by remember { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var source by rememberSaveable { mutableStateOf(SearchType.MODLAND) }
+    var station by rememberSaveable { mutableStateOf(DiscoveryStation.MIXED) }
     var query by rememberSaveable { mutableStateOf("") }
-    var selectedType by rememberSaveable { mutableStateOf<SearchType?>(null) }
-    val type = selectedType ?: if (hasApiKey) SearchType.TITLE else SearchType.MODLAND
-    val isArchive = type == SearchType.TITLE || type == SearchType.ARTIST
-    val canSearch = (!isArchive || hasApiKey) && (type != SearchType.DEMOZOO || hasDemozooKey)
-    val minQuery = if (type == SearchType.ARTIST) 1 else MIN_QUERY
-
-    if (showPublicLink) {
-        PublicModuleLinkDialog(
-            onDismiss = { showPublicLink = false },
-            onOpen = { module ->
-                showPublicLink = false
-                onPublicModule(module)
-            },
-        )
+    var year by rememberSaveable { mutableIntStateOf(0) }
+    var format by rememberSaveable { mutableStateOf("") }
+    var maxKiB by rememberSaveable { mutableIntStateOf(0) }
+    var genre by rememberSaveable { mutableStateOf("") }
+    var artist by rememberSaveable { mutableStateOf("") }
+    var podium by rememberSaveable { mutableStateOf(false) }
+    var showFilters by rememberSaveable { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var showLink by rememberSaveable { mutableStateOf(false) }
+    var stats by rememberSaveable { mutableStateOf(false) }
+    val archive = source == SearchType.ARTIST || source == SearchType.TITLE
+    val configureKey = if (archive) onConfigureModArchive else onConfigureDemozoo
+    val canSearch = (!archive || hasApiKey) && (source != SearchType.DEMOZOO || hasDemozooKey)
+    val randomType = when (station) {
+        DiscoveryStation.SCENE -> SearchType.SCENE
+        DiscoveryStation.MODLAND -> SearchType.MODLAND
+        DiscoveryStation.MODARCHIVE -> SearchType.TITLE
+        DiscoveryStation.DEMOZOO -> SearchType.DEMOZOO
+        else -> null
     }
-
+    val stationAvailable = when (station) {
+        DiscoveryStation.MODARCHIVE -> hasApiKey
+        DiscoveryStation.DEMOZOO -> hasDemozooKey
+        else -> true
+    }
+    val yearValue = year.takeIf { it != 0 }
+    val filter = CatalogueFilter(
+        format = format,
+        maxKiB = if (station == DiscoveryStation.DEMOZOO) 0 else maxKiB,
+        fromYear = yearValue,
+        toYear = yearValue,
+        podiumOnly = station == DiscoveryStation.DEMOZOO && podium,
+        genre = genre.trim(),
+        artist = artist.trim(),
+    )
     val submit: () -> Unit = {
-        val error = when {
-            !canSearch -> R.string.snack_no_api
-            query.trim().length < minQuery -> R.string.snack_query_too_short
-            else -> null
-        }
-        if (error == null) {
-            focusManager.clearFocus()
-            onSearch(query.trim(), type)
+        if (canSearch && query.trim().length >= if (source == SearchType.ARTIST) 1 else MIN_QUERY) {
+            focus.clearFocus()
+            onSearch(query.trim(), source)
         } else {
-            scope.launch { snackbarHostState.showSnackbar(resource.getString(error)) }
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    resource.getString(
+                        if (canSearch) R.string.snack_query_too_short else R.string.snack_no_api
+                    ),
+                )
+            }
         }
     }
-
-    if (showListeningStats) {
+    val any = stringResource(R.string.discovery_any)
+    if (showLink) {
+        PublicModuleLinkDialog({ showLink = false }) {
+            showLink = false
+            onPublicModule(it)
+        }
+    }
+    if (stats) {
         AlertDialog(
-            onDismissRequest = { showListeningStats = false },
+            onDismissRequest = { stats = false },
             title = { Text(stringResource(R.string.discovery_stats_title, listeningSummary.year)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        stringResource(R.string.discovery_stats_hint),
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Text(
                         stringResource(
                             R.string.discovery_stats_overview,
                             listeningSummary.starts,
-                            listeningSummary.tracks,
+                            listeningSummary.tracks
                         )
                     )
-                    if (listeningSummary.formats.isNotEmpty()) {
-                        Text(
-                            stringResource(R.string.discovery_format_filter),
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        listeningSummary.formats.forEach { (name, count) ->
-                            Text("$name · $count")
-                        }
-                    }
-                    if (listeningSummary.artists.isNotEmpty()) {
-                        Text(
-                            stringResource(R.string.discovery_filter_artist),
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        listeningSummary.artists.forEach { (name, count) ->
-                            Text("$name · $count")
-                        }
+                    listeningSummary.formats.forEach { (name, count) -> Text("$name · $count") }
+                    listeningSummary.artists.forEach { (name, count) -> Text("$name · $count") }
+                    TextButton(onClick = {
+                        stats = false
+                        onTopYear(listeningSummary.year)
+                    }) {
+                        Text(stringResource(R.string.discovery_top_year, listeningSummary.year))
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    showListeningStats = false
+                    stats = false
                 }) { Text(stringResource(android.R.string.ok)) }
             },
         )
@@ -173,554 +167,371 @@ fun DownloadSearchScreen(
                         Icon(Icons.Default.History, stringResource(R.string.history))
                     }
                     Box {
-                        IconButton(onClick = { showExtras = true }) {
+                        IconButton(onClick = { menu = true }) {
                             Icon(Icons.Default.MoreVert, stringResource(R.string.discovery_more))
                         }
-                        DropdownMenu(
-                            expanded = showExtras,
-                            onDismissRequest = { showExtras = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        stringResource(
-                                            R.string.discovery_stats_title,
-                                            listeningSummary.year
-                                        )
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("Mod Archive · API") }, onClick = {
+                                menu =
+                                    false
+                                onConfigureModArchive()
+                            })
+                            DropdownMenuItem(text = { Text("Demozoo · API") }, onClick = {
+                                menu =
+                                    false
+                                onConfigureDemozoo()
+                            })
+                            DropdownMenuItem(text = {
+                                Text(
+                                    stringResource(
+                                        R.string.discovery_stats_title,
+                                        listeningSummary.year
                                     )
-                                },
-                                onClick = {
-                                    showExtras = false
-                                    showListeningStats = true
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.pref_api_key)) },
-                                onClick = {
-                                    showExtras = false
-                                    onConfigureModArchive()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(stringResource(R.string.search_open_public_archive))
-                                },
-                                onClick = {
-                                    showExtras = false
-                                    uriHandler.openUri(Constants.TMA_BASE_URL)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.search_paste_archive_link)) },
-                                onClick = {
-                                    showExtras = false
-                                    showPublicLink = true
-                                },
-                            )
+                                )
+                            }, onClick = {
+                                menu =
+                                    false
+                                stats = true
+                            })
+                            DropdownMenuItem(text = {
+                                Text(stringResource(R.string.search_paste_archive_link))
+                            }, onClick = {
+                                menu =
+                                    false
+                                showLink = true
+                            })
                         }
                     }
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxSize()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            Modifier.padding(padding).fillMaxSize().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            val tabs = listOf(
+                stringResource(R.string.discovery_tab_search),
+                stringResource(R.string.search_discover),
+                stringResource(R.string.discovery_tab_library),
+            )
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                tabs.forEachIndexed { index, label ->
+                    SegmentedButton(
+                        selected = tab == index,
+                        onClick = { tab = index },
+                        shape = SegmentedButtonDefaults.itemShape(index, tabs.size),
+                        label = { Text(label, maxLines = 1) },
+                    )
+                }
+            }
             Column(
-                modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.discovery_catalogue),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    FilterChip(
-                        selected = type == SearchType.MODLAND,
-                        onClick = { selectedType = SearchType.MODLAND },
-                        label = { Text(stringResource(R.string.search_source_modland)) },
-                    )
-                    FilterChip(
-                        selected = type == SearchType.SCENE,
-                        onClick = { selectedType = SearchType.SCENE },
-                        label = { Text(stringResource(R.string.search_source_scene)) },
-                    )
-                    FilterChip(
-                        selected = type == SearchType.DEMOZOO,
-                        onClick = { selectedType = SearchType.DEMOZOO },
-                        label = { Text("Demozoo") },
-                    )
-                    FilterChip(
-                        selected = isArchive,
-                        onClick = { selectedType = SearchType.TITLE },
-                        label = { Text(stringResource(R.string.search_source_modarchive)) },
-                    )
-                }
-                if (type == SearchType.DEMOZOO && !hasDemozooKey) {
-                    Text(
-                        stringResource(R.string.discovery_demozoo_key_help),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    OutlinedButton(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = onConfigureDemozoo,
-                    ) { Text(stringResource(R.string.discovery_demozoo_key)) }
-                } else if (isArchive && !hasApiKey) {
-                    Text(
-                        text = stringResource(R.string.discovery_archive_key_required),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Button(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = onConfigureModArchive,
-                    ) { Text(stringResource(R.string.pref_api_key)) }
-                    OutlinedButton(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { uriHandler.openUri(Constants.TMA_BASE_URL) },
-                    ) {
-                        Text(stringResource(R.string.search_open_public_archive))
-                    }
-                } else {
-                    if (isArchive) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
-                                selected = type == SearchType.TITLE,
-                                onClick = { selectedType = SearchType.TITLE },
-                                label = { Text(stringResource(R.string.search_selection_title)) },
+                when (tab) {
+                    0 -> {
+                        val sources =
+                            listOf(
+                                SearchType.MODLAND,
+                                SearchType.SCENE,
+                                SearchType.TITLE,
+                                SearchType.DEMOZOO
                             )
-                            FilterChip(
-                                selected = type == SearchType.ARTIST,
-                                onClick = { selectedType = SearchType.ARTIST },
-                                label = { Text(stringResource(R.string.search_selection_artist)) },
-                            )
-                        }
-                    }
-                    if (type == SearchType.DEMOZOO) {
-                        Text(
-                            stringResource(R.string.discovery_demozoo_query_help),
-                            style = MaterialTheme.typography.bodyMedium,
+                        CatalogueChoice(
+                            label = stringResource(R.string.discovery_catalogue),
+                            selected = catalogueLabel(source),
+                            options = sources.map { it to catalogueLabel(it) },
+                            onSelect = { source = it },
                         )
-                    }
-                    SearchField(
-                        query = query,
-                        enabled = true,
-                        isError = false,
-                        onQueryChange = { query = it },
-                        onSubmit = submit,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        DiscoverButton(
-                            modifier = Modifier.weight(1f),
-                            icon = Icons.Default.Search,
-                            label = stringResource(R.string.search),
-                            enabled = query.trim().length >= minQuery,
-                            onClick = submit,
-                        )
-                        DiscoverButton(
-                            modifier = Modifier.weight(1f),
-                            icon = Icons.Default.Shuffle,
-                            label = stringResource(R.string.random),
-                            enabled = true,
-                            onClick = {
-                                focusManager.clearFocus()
-                                onRandom(type)
-                            },
-                        )
-                    }
-                }
-
-                OutlinedButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = onFavorites,
-                ) {
-                    Icon(Icons.Default.FavoriteBorder, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.discovery_favorites))
-                }
-
-                OutlinedButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = onFavoriteArtists,
-                ) {
-                    Icon(Icons.Default.Person, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.discovery_favorite_artists))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        modifier = Modifier.weight(1f),
-                        onClick = { onSmartList(SmartList.TOP) },
-                    ) { Text(stringResource(R.string.discovery_top)) }
-                    OutlinedButton(
-                        modifier = Modifier.weight(1f),
-                        onClick = { onSmartList(SmartList.RECENT) },
-                    ) { Text(stringResource(R.string.discovery_recent)) }
-                }
-
-                OutlinedButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { onSmartList(SmartList.RECOMMENDED) },
-                ) { Text(stringResource(R.string.discovery_recommended)) }
-                Text(
-                    stringResource(R.string.discovery_stations),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                RadioProgress(radioStatus)
-                if (radioStatus.active) {
-                    FilledTonalButton(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = onStopRadio,
-                    ) { Text(stringResource(R.string.discovery_stop_radio)) }
-                } else {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val stations = listOf(
-                            DiscoveryStation.MIXED to stringResource(
-                                R.string.discovery_mixed_radio
-                            ),
-                            DiscoveryStation.RECOMMENDED to
-                                stringResource(R.string.discovery_recommended),
-                            DiscoveryStation.MODLAND to "Modland",
-                            DiscoveryStation.MODARCHIVE to "ModArchive",
-                            DiscoveryStation.DEMOZOO to "Demozoo",
-                            DiscoveryStation.FAVORITES to
-                                stringResource(R.string.discovery_favorites),
-                            DiscoveryStation.TOP to stringResource(R.string.discovery_top),
-                            DiscoveryStation.RECENT to stringResource(R.string.discovery_recent),
-                        )
-                        for ((station, name) in stations) {
-                            val enabled = when (station) {
-                                DiscoveryStation.MODARCHIVE -> hasApiKey
-                                DiscoveryStation.DEMOZOO -> hasDemozooKey
-                                else -> true
-                            }
-                            OutlinedButton(
-                                enabled = enabled,
-                                onClick = { onStartRadio(station, null, CatalogueFilter()) },
-                            ) { Text(name) }
-                        }
-                    }
-                }
-
-                if (!radioStatus.active && availableGenres.isNotEmpty()) {
-                    Box {
-                        OutlinedButton(
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = { showGenres = true },
-                        ) { Text(stringResource(R.string.discovery_local_genres)) }
-                        DropdownMenu(
-                            expanded = showGenres,
-                            onDismissRequest = { showGenres = false },
-                            modifier = Modifier.heightIn(max = 320.dp),
-                        ) {
-                            availableGenres.forEach { genre ->
-                                DropdownMenuItem(
-                                    text = { Text(genre) },
-                                    onClick = {
-                                        showGenres = false
-                                        onStartRadio(
-                                            DiscoveryStation.LOCAL_GENRE,
-                                            null,
-                                            CatalogueFilter(genre = genre),
-                                        )
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-
-                HorizontalDivider()
-
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = MaterialTheme.shapes.extraLarge,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.discovery_by_year),
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                        Text(
-                            text = stringResource(
-                                if (yearSource == SearchType.DEMOZOO) {
-                                    R.string.discovery_demozoo_year_explanation
-                                } else {
-                                    R.string.discovery_year_explanation
-                                },
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (hasDemozooKey) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(
-                                    selected = yearSource == SearchType.SCENE,
-                                    onClick = { selectedYearSource = SearchType.SCENE },
-                                    label = { Text("Scene.org") },
-                                )
-                                FilterChip(
-                                    selected = yearSource == SearchType.DEMOZOO,
-                                    onClick = { selectedYearSource = SearchType.DEMOZOO },
-                                    label = { Text("Demozoo") },
-                                )
-                            }
-                        }
-                        Box {
-                            OutlinedButton(onClick = { showYears = true }) {
-                                Text(year.toString())
-                                Spacer(Modifier.width(8.dp))
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                            }
-                            DropdownMenu(
-                                expanded = showYears,
-                                onDismissRequest = { showYears = false },
-                                modifier = Modifier.heightIn(max = 340.dp),
-                            ) {
-                                for (option in currentYear downTo 1987) {
-                                    DropdownMenuItem(
-                                        text = { Text(option.toString()) },
-                                        onClick = {
-                                            year = option
-                                            showYears = false
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                        Text(
-                            stringResource(R.string.discovery_format_filter),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                        val commonFormats =
-                            listOf("", "MOD", "XM", "S3M", "IT", "MPTM", "AHX", "HVL")
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (option in commonFormats) {
-                                FilterChip(
-                                    selected = format == option,
-                                    onClick = { format = option },
-                                    label = {
-                                        Text(
-                                            option.ifBlank {
-                                                stringResource(R.string.discovery_any)
-                                            },
-                                        )
-                                    },
-                                )
-                            }
-                            Box {
-                                FilterChip(
-                                    selected = format !in commonFormats,
-                                    onClick = { showFormats = true },
-                                    label = {
-                                        Text(
-                                            if (format !in commonFormats) {
-                                                format
-                                            } else {
-                                                stringResource(R.string.discovery_other_formats)
-                                            },
-                                        )
-                                    },
-                                    trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) },
-                                )
-                                DropdownMenu(
-                                    expanded = showFormats,
-                                    onDismissRequest = { showFormats = false },
-                                    modifier = Modifier.heightIn(max = 340.dp),
-                                ) {
-                                    trackerExtensions.map { it.uppercase() }
-                                        .filterNot {
-                                            it in commonFormats
-                                        }.sorted().forEach { option ->
-                                            DropdownMenuItem(
-                                                text = { Text(option) },
-                                                onClick = {
-                                                    format = option
-                                                    showFormats = false
-                                                },
-                                            )
-                                        }
-                                }
-                            }
-                        }
-                        if (yearSource == SearchType.SCENE) {
-                            Text(
-                                stringResource(R.string.discovery_size_filter),
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                for (option in listOf(0, 256, 1024, 5120)) {
-                                    FilterChip(
-                                        selected = maxKiB == option,
-                                        onClick = { maxKiB = option },
+                        if (archive) {
+                            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                                listOf(SearchType.TITLE, SearchType.ARTIST).forEachIndexed {
+                                        index,
+                                        type
+                                    ->
+                                    SegmentedButton(
+                                        selected = source == type,
+                                        onClick = { source = type },
+                                        shape = SegmentedButtonDefaults.itemShape(index, 2),
                                         label = {
                                             Text(
-                                                when (option) {
-                                                    0 -> stringResource(R.string.discovery_any)
-                                                    256 -> "256 KB"
-                                                    1024 -> "1 MB"
-                                                    else -> "5 MB"
-                                                },
+                                                stringResource(
+                                                    if (type ==
+                                                        SearchType.TITLE
+                                                    ) {
+                                                        R.string.search_selection_title
+                                                    } else {
+                                                        R.string.search_selection_artist
+                                                    }
+                                                )
                                             )
                                         },
                                     )
                                 }
                             }
                         }
-                        if (yearSource == SearchType.DEMOZOO) {
-                            FilterChip(
-                                selected = podiumOnly,
-                                onClick = { podiumOnly = !podiumOnly },
-                                label = { Text(stringResource(R.string.discovery_podium)) },
-                            )
-                        }
-                        if (yearSource == SearchType.SCENE && maxKiB == 0) {
-                            Text(
-                                stringResource(R.string.discovery_size_limit),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            DiscoverButton(
-                                modifier = Modifier.weight(1f),
-                                icon = Icons.Default.LibraryMusic,
-                                label = stringResource(R.string.discovery_tracks),
-                                enabled = true,
-                                onClick = {
-                                    focusManager.clearFocus()
-                                    onCatalogueYear(yearSource, year, filter)
-                                },
-                            )
-                            DiscoverButton(
-                                modifier = Modifier.weight(1f),
-                                icon = Icons.Default.Shuffle,
-                                label = stringResource(R.string.random),
-                                enabled = true,
-                                onClick = {
-                                    focusManager.clearFocus()
-                                    onRandomYear(yearSource, year, filter)
-                                },
-                            )
-                        }
-                        OutlinedButton(
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = { onTopYear(year) },
-                        ) { Text(stringResource(R.string.discovery_top_year, year)) }
-                        if (!radioStatus.active) {
-                            Text(
-                                stringResource(R.string.discovery_custom_radio),
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            OutlinedTextField(
-                                value = customArtist,
-                                onValueChange = { customArtist = it.take(100) },
-                                label = { Text(stringResource(R.string.discovery_filter_artist)) },
-                                singleLine = true,
+                        SearchField(query, canSearch, false, { query = it }, submit)
+                        if (canSearch) {
+                            Button(
+                                onClick = submit,
                                 modifier = Modifier.fillMaxWidth(),
-                            )
-                            OutlinedTextField(
-                                value = customGenre,
-                                onValueChange = { customGenre = it.take(100) },
-                                label = { Text(stringResource(R.string.discovery_filter_genre)) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            FilterChip(
-                                selected = customYearOnly,
-                                onClick = { customYearOnly = !customYearOnly },
-                                label = {
-                                    Text(stringResource(R.string.discovery_filter_year_only, year))
-                                },
-                            )
-                            OutlinedButton(
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    focusManager.clearFocus()
-                                    onStartRadio(
-                                        DiscoveryStation.MIXED,
-                                        year.takeIf { customYearOnly },
-                                        CatalogueFilter(
-                                            format = format,
-                                            maxKiB = maxKiB,
-                                            genre = customGenre.trim(),
-                                            artist = customArtist.trim(),
-                                        ),
-                                    )
-                                },
-                            ) { Text(stringResource(R.string.discovery_mixed_radio)) }
-                            Text(
-                                stringResource(R.string.discovery_custom_radio_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        RadioProgress(radioStatus)
-                        if (radioStatus.active) {
-                            FilledTonalButton(
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = onStopRadio,
+                                enabled =
+                                    query.trim().length >=
+                                        if (source == SearchType.ARTIST) 1 else MIN_QUERY
                             ) {
-                                Icon(Icons.Default.Stop, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.discovery_stop_radio))
+                                Text(stringResource(R.string.discovery_tab_search))
                             }
                         } else {
                             Button(
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    focusManager.clearFocus()
-                                    onStartRadio(yearStation, year, filter)
-                                },
+                                onClick = configureKey,
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(Icons.Default.Radio, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.discovery_radio_year, year))
+                                Text(stringResource(R.string.discovery_configure_key))
                             }
-                            val decade = year / 10 * 10
-                            OutlinedButton(
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    focusManager.clearFocus()
-                                    onStartRadio(
-                                        yearStation,
-                                        null,
-                                        filter.copy(fromYear = decade, toYear = decade + 9),
+                        }
+                    }
+
+                    1 -> {
+                        CatalogueChoice(
+                            label = stringResource(R.string.discovery_catalogue),
+                            selected = stationLabel(station),
+                            options = DiscoveryStation.entries.map { it to stationLabel(it) },
+                            onSelect = {
+                                station = it
+                                year = 0
+                                maxKiB = 0
+                                format = ""
+                                artist = ""
+                                genre = ""
+                                podium = false
+                            },
+                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CatalogueChoice(
+                                label = stringResource(R.string.discovery_year),
+                                selected = yearValue?.toString() ?: any,
+                                options =
+                                    listOf(0 to any) +
+                                        (currentYear downTo 1987).map { it to it.toString() },
+                                onSelect = { year = it },
+                                modifier = Modifier.weight(1f),
+                            )
+                            CatalogueChoice(
+                                label = stringResource(R.string.discovery_format_filter),
+                                selected = format.ifBlank { any },
+                                options =
+                                    listOf("" to any) +
+                                        trackerExtensions.sorted().map {
+                                            it.uppercase() to
+                                                it.uppercase()
+                                        },
+                                onSelect = { format = it },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        TextButton(onClick = { showFilters = !showFilters }) {
+                            Icon(Icons.Default.Tune, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.discovery_filters))
+                        }
+                        if (showFilters) {
+                            if (station != DiscoveryStation.DEMOZOO) {
+                                CatalogueChoice(
+                                    label = stringResource(R.string.discovery_size_filter),
+                                    selected = if (maxKiB == 0) any else "$maxKiB KiB",
+                                    options = listOf(
+                                        0 to any,
+                                        256 to "256 KiB",
+                                        1024 to "1 MiB",
+                                        5120 to "5 MiB"
+                                    ),
+                                    onSelect = { maxKiB = it },
+                                )
+                            }
+                            OutlinedTextField(artist, {
+                                artist = it
+                            }, label = {
+                                Text(stringResource(R.string.discovery_filter_artist))
+                            }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            if (availableGenres.isNotEmpty()) {
+                                CatalogueChoice(
+                                    label = stringResource(R.string.discovery_filter_genre),
+                                    selected = genre.ifBlank { any },
+                                    options = listOf("" to any) + availableGenres.map { it to it },
+                                    onSelect = { genre = it },
+                                )
+                            }
+                            if (station == DiscoveryStation.DEMOZOO) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(podium, { podium = it })
+                                    Text(stringResource(R.string.discovery_podium))
+                                }
+                            }
+                        }
+                        if (!stationAvailable) {
+                            Button(
+                                onClick = if (station ==
+                                    DiscoveryStation.MODARCHIVE
+                                ) {
+                                    onConfigureModArchive
+                                } else {
+                                    onConfigureDemozoo
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(stringResource(R.string.discovery_configure_key))
+                            }
+                        } else {
+                            if (randomType != null) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (yearValue != null &&
+                                        randomType in setOf(SearchType.SCENE, SearchType.DEMOZOO)
+                                    ) {
+                                        DiscoverButton(
+                                            Icons.Default.LibraryMusic,
+                                            stringResource(R.string.discovery_tracks),
+                                            true,
+                                            {
+                                                onCatalogueYear(randomType, yearValue, filter)
+                                            },
+                                            Modifier.weight(1f)
+                                        )
+                                    }
+                                    DiscoverButton(
+                                        Icons.Default.Shuffle,
+                                        stringResource(R.string.random),
+                                        true,
+                                        {
+                                            onRandomFiltered(randomType, yearValue, filter)
+                                        },
+                                        Modifier.weight(1f)
                                     )
-                                },
-                            ) {
-                                Text(stringResource(R.string.discovery_radio_decade, decade))
+                                }
                             }
-                            OutlinedButton(
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    focusManager.clearFocus()
-                                    onStartRadio(yearStation, null, filter)
-                                },
-                            ) {
-                                Text(stringResource(R.string.discovery_radio_all))
+                            if (!radioStatus.active) {
+                                Button(onClick = {
+                                    onStartRadio(station, yearValue, filter)
+                                }, modifier = Modifier.fillMaxWidth()) {
+                                    Icon(Icons.Default.Radio, null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(stringResource(R.string.discovery_start_radio))
+                                }
+                            }
+                        }
+                    }
+
+                    else -> {
+                        val items = listOf(
+                            Triple(
+                                R.string.discovery_favorites,
+                                Icons.Default.Favorite,
+                                onFavorites
+                            ),
+                            Triple(
+                                R.string.discovery_favorite_artists,
+                                Icons.Default.Person,
+                                onFavoriteArtists
+                            ),
+                            Triple(R.string.discovery_top, Icons.Default.TrendingUp, {
+                                onSmartList(SmartList.TOP)
+                            }),
+                            Triple(R.string.discovery_recent, Icons.Default.History, {
+                                onSmartList(SmartList.RECENT)
+                            }),
+                            Triple(R.string.discovery_recommended, Icons.Default.AutoAwesome, {
+                                onSmartList(SmartList.RECOMMENDED)
+                            }),
+                        )
+                        Surface(
+                            shape = MaterialTheme.shapes.extraLarge,
+                            color = MaterialTheme.colorScheme.surfaceContainer
+                        ) {
+                            Column {
+                                items.forEachIndexed { index, (label, icon, action) ->
+                                    if (index > 0) HorizontalDivider()
+                                    ListItem(
+                                        headlineContent = { Text(stringResource(label)) },
+                                        leadingContent = { Icon(icon, null) },
+                                        modifier = Modifier.clickable(onClick = action),
+                                        colors = ListItemDefaults.colors(
+                                            containerColor = Color.Transparent
+                                        ),
+                                    )
+                                }
                             }
                         }
                     }
                 }
+                if (radioStatus.active) {
+                    FilledTonalButton(onClick = onStopRadio, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.Stop, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.discovery_stop_radio))
+                    }
+                }
+                RadioProgress(radioStatus)
+            }
+        }
+    }
+}
+
+@Composable
+private fun catalogueLabel(type: SearchType): String = when (type) {
+    SearchType.MODLAND -> "Modland"
+    SearchType.SCENE -> "Scene.org"
+    SearchType.DEMOZOO -> "Demozoo"
+    else -> "Mod Archive"
+}
+
+@Composable
+private fun stationLabel(station: DiscoveryStation): String = when (station) {
+    DiscoveryStation.SCENE -> "Scene.org"
+    DiscoveryStation.MODLAND -> "Modland"
+    DiscoveryStation.MODARCHIVE -> "Mod Archive"
+    DiscoveryStation.DEMOZOO -> "Demozoo"
+    DiscoveryStation.FAVORITES -> stringResource(R.string.discovery_favorites)
+    DiscoveryStation.TOP -> stringResource(R.string.discovery_top)
+    DiscoveryStation.RECENT -> stringResource(R.string.discovery_recent)
+    DiscoveryStation.LOCAL_GENRE -> stringResource(R.string.discovery_local_genres)
+    DiscoveryStation.MIXED -> stringResource(R.string.discovery_mixed_radio)
+    DiscoveryStation.RECOMMENDED -> stringResource(R.string.discovery_recommended)
+}
+
+@Composable
+private fun <T> CatalogueChoice(
+    label: String,
+    selected: String,
+    options: List<Pair<T, String>>,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier) {
+        OutlinedButton(
+            onClick = { expanded = true },
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.labelSmall)
+                Text(selected, maxLines = 1)
+            }
+            Icon(Icons.Default.ArrowDropDown, null)
+        }
+        DropdownMenu(expanded, { expanded = false }, modifier = Modifier.heightIn(max = 360.dp)) {
+            options.forEach { (value, text) ->
+                DropdownMenuItem(text = { Text(text) }, onClick = {
+                    expanded = false
+                    onSelect(value)
+                })
             }
         }
     }
@@ -766,8 +577,6 @@ private fun PublicModuleLinkDialog(onDismiss: () -> Unit, onOpen: (Module) -> Un
         title = { Text(stringResource(R.string.search_paste_archive_link)) },
         text = {
             Column {
-                Text(stringResource(R.string.search_public_link_help))
-                Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },

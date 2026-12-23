@@ -42,43 +42,65 @@ constexpr uint32_t SPECTRUM_CAPACITY = 16384;
 static std::atomic<bool> spectrum_enabled(false);
 static std::atomic<uint32_t> spectrum_written(0);
 static std::atomic<int32_t> spectrum_rate(0);
-static std::atomic<int32_t> spectrum_pcm[SPECTRUM_CAPACITY]{};
+static std::atomic<uint32_t> spectrum_pcm[SPECTRUM_CAPACITY]{};
+static std::atomic<uint32_t> spectrum_start(0);
 
 void set_spectrum_capture(int enabled) {
+  if (enabled) spectrum_start.store(spectrum_written.load(std::memory_order_acquire),
+                                    std::memory_order_release);
   spectrum_enabled.store(enabled != 0, std::memory_order_release);
   if (!enabled) spectrum_rate.store(0, std::memory_order_release);
 }
 
 template<class Sample>
 static void capture_spectrum(const Sample* audio, int frames, int channels, int rate) {
-  if (!spectrum_enabled.load(std::memory_order_acquire)) return;
+  if (!spectrum_enabled.load(std::memory_order_acquire) || channels <= 0) return;
   uint32_t pos = spectrum_written.load(std::memory_order_relaxed);
   for (int f = 0; f < frames; ++f) {
-    int64_t sum = 0;
-    for (int ch = 0; ch < channels; ++ch) sum += audio[f * channels + ch];
-    int64_t value = sum / channels;
-    if (sizeof(Sample) == 4) value /= 65536;
-    spectrum_pcm[pos++ & (SPECTRUM_CAPACITY - 1)].store(
-      static_cast<int32_t>(value), std::memory_order_relaxed);
+    int64_t left = audio[f * channels];
+    int64_t right = audio[f * channels + (channels > 1 ? 1 : 0)];
+    if (sizeof(Sample) == 4) {
+      left /= 65536;
+      right /= 65536;
+    }
+    const uint32_t packed = static_cast<uint16_t>(left) |
+      (static_cast<uint32_t>(static_cast<uint16_t>(right)) << 16);
+    spectrum_pcm[pos++ & (SPECTRUM_CAPACITY - 1)].store(packed, std::memory_order_relaxed);
   }
   spectrum_rate.store(rate, std::memory_order_relaxed);
   spectrum_written.store(pos, std::memory_order_release);
 }
 
-int read_spectrum_pcm(int16_t* output, int count) {
+static int read_spectrum(int16_t* output, int count, bool stereo) {
   if (!output || count <= 0 || count > 8192 ||
       !spectrum_enabled.load(std::memory_order_acquire) ||
       !playing.load(std::memory_order_acquire)) return 0;
   const uint32_t end = spectrum_written.load(std::memory_order_acquire);
   const int rate = spectrum_rate.load(std::memory_order_relaxed);
-  if (end < static_cast<uint32_t>(count) || rate <= 0) return 0;
+  if (end - spectrum_start.load(std::memory_order_acquire) < static_cast<uint32_t>(count) ||
+      rate <= 0) return 0;
   for (int i = 0; i < count; ++i) {
-    const auto value = spectrum_pcm[(end - count + i) & (SPECTRUM_CAPACITY - 1)]
+    const uint32_t packed = spectrum_pcm[(end - count + i) & (SPECTRUM_CAPACITY - 1)]
       .load(std::memory_order_relaxed);
-    output[i] = static_cast<int16_t>(value);
+    const int16_t left = static_cast<int16_t>(packed & 0xffff);
+    const int16_t right = static_cast<int16_t>(packed >> 16);
+    if (stereo) {
+      output[2*i] = left;
+      output[2*i+1] = right;
+    } else {
+      output[i] = static_cast<int16_t>((static_cast<int32_t>(left) + right) / 2);
+    }
   }
   if (spectrum_written.load(std::memory_order_acquire) - end >= SPECTRUM_CAPACITY - count) return 0;
   return rate;
+}
+
+int read_spectrum_pcm(int16_t* output, int count) {
+  return read_spectrum(output, count, false);
+}
+
+int read_spectrum_stereo(int16_t* output, int frames) {
+  return read_spectrum(output, frames, true);
 }
 
 
@@ -201,6 +223,7 @@ void set_playing(int val) {
   if (!val) {
     playing.store(false, std::memory_order_seq_cst);
     wait_for_callback();
+    spectrum_start.store(0, std::memory_order_release);
     spectrum_written.store(0, std::memory_order_release);
     spectrum_rate.store(0, std::memory_order_release);
   } else {

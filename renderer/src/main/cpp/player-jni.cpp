@@ -291,6 +291,16 @@ METHOD(jint, readSpectrumPcm)(JNIEnv* env, jobject, jshortArray output) {
   return rate;
 }
 
+METHOD(jint, readSpectrumStereo)(JNIEnv* env, jobject, jshortArray output) {
+  if (!output) return 0;
+  const jsize count = env->GetArrayLength(output);
+  if (count <= 0 || count > 16384 || (count & 1)) return 0;
+  int16_t pcm[16384]{};
+  const int rate = read_spectrum_stereo(pcm, count / 2);
+  if (rate > 0) env->SetShortArrayRegion(output, 0, count, pcm);
+  return rate;
+}
+
 METHOD(void, getAudioStats)(JNIEnv* env, jobject, jobject info) {
   guarded("getAudioStats", [&]() {
     if (checkBackend(env, "getAudioStats")) publishAudioStats(env, info);

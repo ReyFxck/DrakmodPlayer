@@ -71,7 +71,7 @@ class DiscoveryRadio(
                             candidates = withTimeoutOrNull(90_000) { loadCandidates() }
                                 ?.distinctBy { it.url }
                                 ?: error("Radio catalogue timed out")
-                            rejected.clear()
+                            rejected.retainAll(candidates.map { it.url }.toSet())
                         }
                         val next = candidates.filterNot { it.url in rejected }.shuffled()
                         require(next.isNotEmpty()) { "No playable modules remain in this station" }
@@ -86,7 +86,7 @@ class DiscoveryRadio(
                         )
                     }
                     val file = try {
-                        withTimeoutOrNull(if (started) 60_000L else 25_000L) {
+                        withTimeoutOrNull(if (started) 60_000L else 45_000L) {
                             cache.prepare(module) {
                                 player.queueFlow.value.mapTo(mutableSetOf()) { it.filePath }
                             }
@@ -102,7 +102,6 @@ class DiscoveryRadio(
                         delay(500)
                         continue
                     }
-                    consecutiveFailures = 0
                     if (!player.hasRadio(session)) break
                     listeningHistory.register(file.filePath, module)
                     val accepted = if (!started) {
@@ -118,12 +117,21 @@ class DiscoveryRadio(
                             player.isRadioPlaying(session, file.filePath)
                         }
                         if (playing != true) {
-                            if (player.hasRadio(session)) {
+                            if (generation == session && (
+                                    player.hasRadio(session) ||
+                                        player.radioPlaybackFailed(session)
+                                    )
+                            ) {
                                 player.stop()
-                                error("Radio playback did not start")
-                            }
-                            if (player.radioPlaybackFailed(session)) {
-                                error("Radio playback failed")
+                                rejected.add(module.url)
+                                consecutiveFailures++
+                                require(
+                                    rejected.size < candidates.size && consecutiveFailures < 5
+                                ) {
+                                    "Radio could not start a playable module"
+                                }
+                                player.reserveRadio(session)
+                                continue
                             }
                             break
                         }
@@ -135,6 +143,7 @@ class DiscoveryRadio(
                         player.appendRadio(session, file)
                     }
                     if (!accepted) break
+                    consecutiveFailures = 0
                     lastUrl = module.url
                 }
             } catch (e: CancellationException) {

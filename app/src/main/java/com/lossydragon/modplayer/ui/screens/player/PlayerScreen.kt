@@ -48,6 +48,7 @@ import com.lossydragon.modplayer.ui.screens.player.components.TransportRow
 import com.lossydragon.modplayer.ui.screens.player.components.views.ChannelMixerView
 import com.lossydragon.modplayer.ui.screens.player.components.views.ChannelView
 import com.lossydragon.modplayer.ui.screens.player.components.views.DebugView
+import com.lossydragon.modplayer.ui.screens.player.components.views.NoteDotsView
 import com.lossydragon.modplayer.ui.screens.player.components.views.PatternInspectionView
 import com.lossydragon.modplayer.ui.screens.player.components.views.PatternView
 import com.lossydragon.modplayer.ui.screens.player.components.views.SpectrumView
@@ -423,7 +424,7 @@ private fun PlayerScreenContent(
     val row = remember(frame, patternData) {
         derivedStateOf {
             val fi = frame.value
-            if (fi.pattern == patternData.patternIndex) fi.row else patternData.numRows - 1
+            fi.row.coerceIn(0, (patternData.numRows - 1).coerceAtLeast(0))
         }
     }
 
@@ -662,7 +663,7 @@ private fun PlayerScreenContent(
 
                     PlayerView.CHANNELS -> ChannelView(
                         modifier = Modifier.fillMaxSize(),
-                        numChannels = state.modVars.chn,
+                        numChannels = state.modVars.chn.coerceIn(0, 64),
                         instrumentNames = state.instruments,
                         isPlaying = isPlaying,
                     )
@@ -691,8 +692,14 @@ private fun PlayerScreenContent(
                         modulePath = state.currentModule.filePath,
                         patternCount = state.modVars.pat,
                         livePattern = patternData,
-                        currentRow = { row },
+                        currentRow = { row.value },
                         loadPattern = loadPattern,
+                    )
+
+                    PlayerView.DOTS -> NoteDotsView(
+                        modifier = Modifier.fillMaxSize(),
+                        numChannels = state.modVars.chn.coerceIn(0, 64),
+                        isPlaying = isPlaying,
                     )
 
                     PlayerView.DEBUG -> DebugView(

@@ -26,6 +26,7 @@ typedef int (*AudioRenderCallback)(void* audioData, int32_t numFrames, int32_t n
 int get_audio_stats(struct AudioStats* stats);
 void set_spectrum_capture(int enabled);
 int read_spectrum_pcm(int16_t* output, int count);
+int read_spectrum_stereo(int16_t* output, int frames);
 
 uint32_t get_audio_eq(void);
 void set_audio_eq(int low, int mid, int high, int echo);

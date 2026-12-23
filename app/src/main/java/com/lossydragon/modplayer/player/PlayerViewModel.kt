@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
 enum class PlaybackStatus { IDLE, LOADING, PLAYING, PAUSED }
 
 /** The player visualisations; persisted by ordinal. */
-enum class PlayerView { PATTERN, CHANNELS, DEBUG, SPECTRUM, MIXER, INSPECTOR }
+enum class PlayerView { PATTERN, CHANNELS, DEBUG, SPECTRUM, MIXER, INSPECTOR, DOTS }
 
 @Immutable
 data class PlayerUiState(

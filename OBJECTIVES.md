@@ -611,8 +611,7 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
   signing, editor, catalogues, and renderer enhancements remain intact.
 - ModArchive now has a device-encrypted user key and migrates the previous
   preference without deleting it unless encryption succeeds. Configure the
-  key directly on Downloads or in Settings; personal credentials are never
-  committed to the repo or injected into public APKs.
+  key directly on Downloads or in Settings. Credentials are not committed to Git.
 - Master CI does not cancel a release already being signed because a newer
   commit arrived; superseded pull request checks may still be cancelled.
 
@@ -650,8 +649,7 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
 - Demozoo: exact API title search plus bounded prefix suggestions from the
   site's public JSON endpoint, hydrated via authenticated API requests at
   least 1.1 seconds apart. Added decade radio and optional competition podium
-  filtering via Demozoo's official placing filter. Public builds keep personal
-  Demozoo credentials device-local; private/local builds may provide a key.
+  filtering via Demozoo's official placing filter. Device-local custom keys override build keys.
 
 
 ### Extended playback tools
@@ -700,3 +698,23 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
 - Pending: independent A/B decoder audio preview, crossfade, complete native
   XM/IT editing for all variants, broader offline catalogue index, persistent
   custom station presets, global genre/popularity data and device verification.
+
+
+### December 23 stabilization batch
+
+- Simplified Downloads into Search / Discover / Library with one catalogue selector,
+  optional filter controls, and a single radio control.
+- Radio candidate collection tolerates isolated catalogue errors and failed initial
+  playback; filters apply to random selection too. Unknown metadata cannot satisfy
+  a positive filter.
+- Unified Android back transitions and removed overlapping tab compositions.
+- Stable compact pattern geometry, stereo PCM visualizations, and live channel
+  note dots (main voice per channel, not separately rendered NNA voices).
+- Brazilian Portuguese resource coverage; English fallback on other locales.
+- Integrated upstream fixes d79587e, 2ea635f and b0277e1, version 1.2.0 (25).
+  Dependency upgrades and Android Auto power-mode changes remain deferred.
+- Signed build receives both configured GitHub Actions secrets. A compiled APK
+  cannot keep its embedded API credentials confidential; do not distribute
+  personal-key builds publicly. No literal key is stored in Git.
+- Runtime validation on physical devices, full XM/IT editing, and untested
+  catalogue/decoder combinations remain separate tasks.

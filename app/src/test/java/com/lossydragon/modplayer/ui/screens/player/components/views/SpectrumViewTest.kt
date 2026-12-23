@@ -23,6 +23,16 @@ class SpectrumViewTest {
     }
 
     @Test
+    fun stereoWaveformPreservesIndependentChannels() {
+        val samples = ShortArray(8192 * 2) { if (it % 2 == 0) 8192 else -16384 }
+        val wave = stereoWaveform(samples, 48000)
+        assertEquals(512, wave.size)
+        assertTrue(wave.indices.step(2).all { wave[it] == 0.25f })
+        assertTrue((1 until wave.size step 2).all { wave[it] == -0.5f })
+        assertTrue(stereoWaveform(ShortArray(8192), 48000).all { it == 0f })
+    }
+
+    @Test
     fun highTonePeaksAboveLowTone() {
         fun tone(bin: Int): Int {
             val samples = ShortArray(1024) {

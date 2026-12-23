@@ -233,12 +233,7 @@ class DownloadsViewModel(
                 DiscoveryStation.MODLAND ->
                     publicCatalog.modlandRadioCandidates(filter).getOrThrow()
 
-                DiscoveryStation.MODARCHIVE -> buildList {
-                    repeat(4) {
-                        add(service.getRandomModule().getOrThrow().module)
-                        delay(1100)
-                    }
-                }.filter(filter::accepts)
+                DiscoveryStation.MODARCHIVE -> archiveCandidates(filter)
 
                 DiscoveryStation.DEMOZOO -> demozoo.randomCandidates(year, filter).getOrThrow()
 
@@ -262,6 +257,29 @@ class DownloadsViewModel(
         onStarted = onStarted,
         onError = onError,
     )
+
+    private suspend fun archiveCandidates(filter: CatalogueFilter): List<Module> {
+        val candidates = mutableListOf<Module>()
+        var lastError: Throwable? = null
+        repeat(8) {
+            val response = withTimeoutOrNull(6_000) { service.getRandomModule() }
+            response?.fold(
+                onSuccess = {
+                    if (filter.accepts(it.module)) candidates.add(it.module)
+                },
+                onFailure = {
+                    if (it is CancellationException) throw it
+                    lastError = it
+                },
+            )
+            if (candidates.distinctBy { it.discoveryKey }.size >= 4) {
+                return candidates.distinctBy { it.discoveryKey }
+            }
+            delay(1100)
+        }
+        if (candidates.isEmpty()) lastError?.let { throw it }
+        return candidates.distinctBy { it.discoveryKey }
+    }
 
     /** Each catalogue is independent: timeout or missing key on one never blocks the others. */
     private suspend fun mixedCandidates(
@@ -291,12 +309,7 @@ class DownloadsViewModel(
             async {
                 safe {
                     if (prefs.getApiKey().isBlank()) return@safe emptyList()
-                    buildList {
-                        repeat(4) {
-                            add(service.getRandomModule().getOrThrow().module)
-                            delay(1100)
-                        }
-                    }.filter(range::accepts)
+                    archiveCandidates(range)
                 }
             },
             async {
@@ -471,7 +484,7 @@ class DownloadsViewModel(
         randomSource = type
         randomYear = year.takeIf { type in setOf(SearchType.SCENE, SearchType.DEMOZOO) }
         randomFilter = filter
-        if (type != SearchType.MODLAND && type != SearchType.SCENE && type != SearchType.DEMOZOO) {
+        if (type in setOf(SearchType.ARTIST, SearchType.TITLE) && filter == CatalogueFilter()) {
             getModuleById(-1)
             return
         }
@@ -481,9 +494,32 @@ class DownloadsViewModel(
             }
             val fetched = when {
                 type == SearchType.DEMOZOO -> demozoo.random(year, filter)
-                type == SearchType.MODLAND -> publicCatalog.randomModland()
+
+                type == SearchType.MODLAND -> publicCatalog.randomModland(filter)
+
+                type in setOf(SearchType.TITLE, SearchType.ARTIST) -> try {
+                    val module = archiveCandidates(filter).randomOrNull()
+                    Result.success(
+                        SearchListResult(
+                            module = listOfNotNull(module),
+                            results = if (module ==
+                                null
+                            ) {
+                                0
+                            } else {
+                                1
+                            }
+                        )
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+
                 year != null -> publicCatalog.randomSceneYear(year, filter)
-                else -> publicCatalog.randomScene()
+
+                else -> publicCatalog.randomScene(filter)
             }
             fetched.fold(
                 onSuccess = { list ->

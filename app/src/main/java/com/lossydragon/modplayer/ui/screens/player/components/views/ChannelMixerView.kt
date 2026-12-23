@@ -149,10 +149,6 @@ fun ChannelMixerView(
                 stringResource(R.string.player_channel_mixer),
                 style = MaterialTheme.typography.titleLarge
             )
-            Text(
-                stringResource(R.string.player_channel_mix_hint),
-                style = MaterialTheme.typography.bodySmall
-            )
         }
         item {
             Text(

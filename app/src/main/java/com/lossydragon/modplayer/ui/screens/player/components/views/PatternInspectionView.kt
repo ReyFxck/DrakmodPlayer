@@ -72,10 +72,7 @@ internal fun PatternInspectionView(
                 stringResource(R.string.player_pattern_inspector),
                 style = MaterialTheme.typography.titleLarge
             )
-            Text(
-                stringResource(R.string.player_pattern_inspector_hint),
-                style = MaterialTheme.typography.bodySmall,
-            )
+
             FilterChip(
                 selected = selected < 0,
                 onClick = { selected = -1 },

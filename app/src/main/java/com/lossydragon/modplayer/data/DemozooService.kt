@@ -22,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -58,11 +59,22 @@ class DemozooService(private val client: HttpClient, private val prefs: AppPrefe
         filter: CatalogueFilter = CatalogueFilter()
     ): Result<List<Module>> = request {
         val first = fetch(1, year, filter = filter)
-        val pageCount = ((first.count + 99) / 100).coerceAtLeast(1)
-        val pages = (listOf(1) + List(3) { Random.nextInt(1, pageCount + 1) }).distinct()
+        val pageSize = first.results.size.coerceAtLeast(1)
+        val pageCount = ((first.count + pageSize - 1) / pageSize).coerceAtLeast(1)
+        val pages = (1..minOf(3, pageCount)).toList() +
+            List(8) { Random.nextInt(1, pageCount + 1) }
         val candidates = first.toResult(year, filter).module.toMutableList()
-        for (page in pages.drop(1)) {
-            candidates.addAll(fetch(page, year, filter = filter).toResult(year, filter).module)
+        for (page in pages.distinct().filter { it != 1 }) {
+            try {
+                withTimeoutOrNull(8_000) {
+                    fetch(page, year, filter = filter).toResult(year, filter).module
+                }?.let(candidates::addAll)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep already discovered playable links if another page fails.
+            }
+            if (candidates.size >= 12) break
         }
         candidates.distinctBy { it.url }.shuffled()
     }
