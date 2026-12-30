@@ -132,8 +132,8 @@ fun DownloadSearchScreen(
         fromYear = yearValue ?: decade?.coerceAtLeast(1987),
         toYear = yearValue ?: decade?.plus(9)?.coerceAtMost(currentYear),
         podiumOnly =
-        station == DiscoveryStation.COMPETITIONS ||
-            (station == DiscoveryStation.DEMOZOO && podium),
+            station == DiscoveryStation.COMPETITIONS ||
+                (station == DiscoveryStation.DEMOZOO && podium),
         genre = genre.trim(),
         artist = artist.trim(),
     )
@@ -427,8 +427,8 @@ fun DownloadSearchScreen(
                                 onClick = submit,
                                 modifier = Modifier.fillMaxWidth(),
                                 enabled =
-                                query.trim().length >=
-                                    if (source == SearchType.ARTIST) 1 else MIN_QUERY
+                                    query.trim().length >=
+                                        if (source == SearchType.ARTIST) 1 else MIN_QUERY
                             ) {
                                 Text(stringResource(R.string.discovery_tab_search))
                             }
@@ -468,7 +468,7 @@ fun DownloadSearchScreen(
                                 CatalogueChoice(
                                     label = stringResource(R.string.discovery_year),
                                     selected =
-                                    yearValue?.toString() ?: decade?.let { "${it}s" } ?: any,
+                                        yearValue?.toString() ?: decade?.let { "${it}s" } ?: any,
                                     options = listOf(0 to any) +
                                         ((currentYear / 10 * 10) downTo 1980 step 10)
                                             .map { -it to "${it}s" } +
@@ -481,11 +481,11 @@ fun DownloadSearchScreen(
                                 label = stringResource(R.string.discovery_format_filter),
                                 selected = format.ifBlank { any },
                                 options =
-                                listOf("" to any) +
-                                    trackerExtensions.sorted().map {
-                                        it.uppercase() to
-                                            it.uppercase()
-                                    },
+                                    listOf("" to any) +
+                                        trackerExtensions.sorted().map {
+                                            it.uppercase() to
+                                                it.uppercase()
+                                        },
                                 onSelect = { format = it },
                                 modifier = Modifier.weight(1f),
                             )

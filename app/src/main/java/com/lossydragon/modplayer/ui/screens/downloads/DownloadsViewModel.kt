@@ -753,6 +753,7 @@ class DownloadsViewModel(
                         )
 
                         SmartList.DUPLICATES -> duplicateModules(records, saved)
+
                         SmartList.ONLINE_SAMPLES -> emptyList()
 
                         SmartList.SAMPLE_NAMES -> request.seed?.let {

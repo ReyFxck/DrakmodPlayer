@@ -164,13 +164,17 @@ fun PatternView(
             val width = size.width / factor
             val height = size.height / factor
             if (height <= headerHeight || width <= gutter) return@Canvas
-            val offsetX = if (fit) 0f else PatternViewport.clampOffset(
-                scrollX / factor,
-                width,
-                gutter,
-                channelWidth,
-                pattern.numChannels,
-            )
+            val offsetX = if (fit) {
+                0f
+            } else {
+                PatternViewport.clampOffset(
+                    scrollX / factor,
+                    width,
+                    gutter,
+                    channelWidth,
+                    pattern.numChannels,
+                )
+            }
             val row = currentRow().coerceIn(0, pattern.numRows - 1)
             val scrollY = headerHeight + PatternViewport.rowOffset(
                 row,
@@ -249,12 +253,18 @@ fun PatternView(
                                     if (notesOnly) {
                                         val layout = cached(measurer, cache, cell.noteStr, style)
                                         val tint = patternFieldColor(
-                                            colors, colors.note, cell.note <= 0, r == row,
+                                            colors,
+                                            colors.note,
+                                            cell.note <= 0,
+                                            r == row,
                                         )
                                         drawText(
                                             layout,
                                             tint,
-                                            Offset(x + (channelWidth - layout.size.width) / 2f, textY),
+                                            Offset(
+                                                x + (channelWidth - layout.size.width) / 2f,
+                                                textY
+                                            ),
                                         )
                                     } else {
                                         drawCell(
