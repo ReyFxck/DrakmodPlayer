@@ -81,6 +81,7 @@ internal object ModuleProfiles {
                         val raw = cell.note ?: -1
                         note = when (header.format) {
                             TrackerFormat.XM -> if (raw in 1..96) raw - 1 else -1
+
                             TrackerFormat.IT -> if (raw in 0..119) raw else -1
 
                             TrackerFormat.S3M -> if (raw >= 0 && raw % 16 < 12 && raw / 16 < 10) {
