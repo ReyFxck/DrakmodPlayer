@@ -1,5 +1,6 @@
 #include "audio.h"
 #include "audio-eq.h"
+#include "parametric-eq.h"
 #include "crossfade.h"
 #include "log.h"
 #include <algorithm>
@@ -39,6 +40,10 @@ static std::atomic<AudioRenderCallback> render_callback(nullptr);
 static std::atomic<int32_t> underrun_count(0);
 static std::atomic<uint32_t> eq_controls(AudioEq::flat);
 static AudioEq equalizer;
+static ParametricEq parametric;
+static std::atomic<uint32_t> parametric_controls[ParametricEq::bands] = {
+    ParametricEq::pack(120, 0, 10), ParametricEq::pack(1000, 0, 10), ParametricEq::pack(6000, 0, 10)
+};
 // Per-stream gain ramp. Controller only publishes atomics; the audio thread owns gain.
 static std::atomic<uint32_t> fade_generation(0);
 static std::atomic<bool> fade_out(false);
@@ -170,6 +175,16 @@ void set_audio_eq(int low, int mid, int high, int echo) {
   eq_controls.store(AudioEq::pack(low, mid, high, echo), std::memory_order_relaxed);
 }
 
+uint32_t get_parametric_eq(int band) {
+  if (band < 0 || band >= ParametricEq::bands) return 0;
+  return parametric_controls[band].load(std::memory_order_relaxed);
+}
+
+void set_parametric_eq(int band, int freq, int gain, int qTenths) {
+  if (band < 0 || band >= ParametricEq::bands) return;
+  parametric_controls[band].store(ParametricEq::pack(freq, gain, qTenths), std::memory_order_relaxed);
+}
+
 // Never destroyed: callers lock it outside the open/close window.
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 static std::shared_ptr<oboe::AudioStream> audio_stream; // written under mutex
@@ -239,9 +254,15 @@ public:
           else mix_crossfade(static_cast<int16_t*>(audioData), numFrames, numChannels, audioStream->getSampleRate());
         }
         const uint32_t controls = get_audio_eq();
+        ParametricEq::Controls parametricControls{};
+        for (int band = 0; band < ParametricEq::bands; ++band) {
+          parametricControls[band] = get_parametric_eq(band);
+        }
         if (bytesPerSample == 4) {
           equalizer.process(static_cast<int32_t*>(audioData), numFrames, numChannels,
                             audioStream->getSampleRate(), controls);
+          parametric.process(static_cast<int32_t*>(audioData), numFrames, numChannels,
+                             audioStream->getSampleRate(), parametricControls);
           apply_transition(static_cast<int32_t*>(audioData), numFrames, numChannels,
                            audioStream->getSampleRate());
           capture_spectrum(static_cast<int32_t*>(audioData), numFrames, numChannels,
@@ -249,6 +270,8 @@ public:
         } else {
           equalizer.process(static_cast<int16_t*>(audioData), numFrames, numChannels,
                             audioStream->getSampleRate(), controls);
+          parametric.process(static_cast<int16_t*>(audioData), numFrames, numChannels,
+                             audioStream->getSampleRate(), parametricControls);
           apply_transition(static_cast<int16_t*>(audioData), numFrames, numChannels,
                            audioStream->getSampleRate());
           capture_spectrum(static_cast<int16_t*>(audioData), numFrames, numChannels,
@@ -267,6 +290,7 @@ public:
       }
     } else {
       equalizer.reset();
+      parametric.reset();
       memset(audioData, 0, numBytes);
     }
 

@@ -156,6 +156,14 @@ METHOD(void, setAudioEq)(JNIEnv*, jobject, jint low, jint mid, jint high, jint e
   set_audio_eq(low, mid, high, echo);
 }
 
+METHOD(jint, getParametricEq)(JNIEnv*, jobject, jint band) {
+  return static_cast<jint>(get_parametric_eq(band));
+}
+
+METHOD(void, setParametricEq)(JNIEnv*, jobject, jint band, jint freq, jint gain, jint qTenths) {
+  set_parametric_eq(band, freq, gain, qTenths);
+}
+
 METHOD(void, fadeOutForTransition)(JNIEnv*, jobject) {
   fade_out_for_transition();
 }

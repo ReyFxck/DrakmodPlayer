@@ -76,6 +76,11 @@ jobs:
             tools/tests/audio-eq-test.cpp -o "${{ runner.temp }}/audio-eq-test"
           "${{ runner.temp }}/audio-eq-test"
 
+      - name: Test parametric equalizer
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror tools/tests/parametric-eq-test.cpp -o "${{ runner.temp }}/parametric-eq-test"
+          "${{ runner.temp }}/parametric-eq-test"
+
       - name: Test lossless FLAC export
         run: bash tools/tests/flac-roundtrip.sh
 

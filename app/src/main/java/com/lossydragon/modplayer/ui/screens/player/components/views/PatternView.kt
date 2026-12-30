@@ -1,5 +1,9 @@
 package com.lossydragon.modplayer.ui.screens.player.components.views
 
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -20,7 +24,11 @@ import com.lossydragon.modplayer.db.entity.ModuleEntity
 import com.lossydragon.modplayer.player.model.NoteCell
 import com.lossydragon.modplayer.player.model.PatternData
 import com.lossydragon.modplayer.ui.theme.AppTheme
+import kotlin.math.ceil
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 data class PatternColors(
     val rowNumberBackground: Color,
@@ -136,6 +144,24 @@ fun PatternView(
         val channelState = rememberUpdatedState(channelWidth)
         val gutterState = rememberUpdatedState(gutter)
 
+        // The pattern changes much less frequently than the playback cursor. In
+        // overview mode rasterize the static text off the UI thread once per
+        // pattern/scale; each frame only scrolls that image and draws the cursor.
+        val fontPx = with(density) { 12.sp.toPx() }
+        val rasterSpec = remember(
+            factor, notesOnly, channelWidth, rowHeight, gap, fontPx, colors, fields
+        ) {
+            PatternRasterSpec(factor, notesOnly, channelWidth, rowHeight, gap, fontPx, colors, fields)
+        }
+        val raster by produceState<PatternRaster?>(null, pattern, rasterSpec, fit) {
+            value = null
+            if (fit) value = renderPatternRaster(pattern, rasterSpec)
+        }
+
+        val usableRaster = remember(raster, pattern, rasterSpec, fit) {
+            raster?.takeIf { it.pattern == pattern && it.spec == rasterSpec && fit }
+        }
+
         Canvas(
             Modifier.fillMaxSize()
                 .clipToBounds()
@@ -241,30 +267,35 @@ fun PatternView(
                         }
                     }
                     clipRect(gutter, headerHeight, width, height) {
-                        for (r in first..last) {
-                            val y = scrollY + r * rowHeight
-                            val rowCells = pattern.cells[r]
-                            for (ch in 0 until pattern.numChannels) {
-                                val x = gutter + ch * channelWidth + offsetX
-                                if (x + channelWidth < gutter || x >= width) continue
-                                val cell = rowCells[ch]
-                                val textY = y + (rowHeight - lineHeight) / 2f
-                                clipRect(x, y, x + channelWidth, y + rowHeight) {
+                        val image = usableRaster
+                        if (image != null) {
+                            scale(1f / factor, 1f / factor, pivot = Offset.Zero) {
+                                drawImage(
+                                    image.bitmap,
+                                    topLeft = Offset(gutter * factor, scrollY * factor),
+                                )
+                            }
+                        } else {
+                            for (r in first..last) {
+                                val y = scrollY + r * rowHeight
+                                val rowCells = pattern.cells[r]
+                                for (ch in 0 until pattern.numChannels) {
+                                    val x = gutter + ch * channelWidth + offsetX
+                                    if (x + channelWidth < gutter || x >= width) continue
+                                    val cell = rowCells[ch]
+                                    val textY = y + (rowHeight - lineHeight) / 2f
                                     if (notesOnly) {
                                         val layout = cached(measurer, cache, cell.noteStr, style)
                                         val tint = patternFieldColor(
                                             colors,
-                                            colors.note,
+                                            noteOverviewColor(cell, colors),
                                             cell.note <= 0,
                                             r == row,
                                         )
                                         drawText(
                                             layout,
                                             tint,
-                                            Offset(
-                                                x + (channelWidth - layout.size.width) / 2f,
-                                                textY
-                                            ),
+                                            Offset(x + (channelWidth - layout.size.width) / 2f, textY),
                                         )
                                     } else {
                                         drawCell(
@@ -289,6 +320,94 @@ fun PatternView(
         }
     }
 }
+
+private fun noteOverviewColor(cell: NoteCell, colors: PatternColors): Color = when {
+    cell.note >= 128 -> colors.effectType
+    cell.instrument > 0 -> when ((cell.instrument - 1) % 3) {
+        0 -> colors.instrument
+        1 -> colors.effectType
+        else -> colors.effectParam
+    }
+    cell.note in 1..127 -> when ((cell.note - 1) % 3) {
+        0 -> colors.instrument
+        1 -> colors.effectType
+        else -> colors.effectParam
+    }
+    else -> colors.note
+}
+
+private data class PatternRasterSpec(
+    val factor: Float,
+    val notesOnly: Boolean,
+    val channelWidth: Float,
+    val rowHeight: Float,
+    val gap: Float,
+    val fontPx: Float,
+    val colors: PatternColors,
+    val fields: PatternCellGeometry
+)
+
+private data class PatternRaster(
+    val pattern: PatternData,
+    val spec: PatternRasterSpec,
+    val bitmap: ImageBitmap
+)
+
+private suspend fun renderPatternRaster(pattern: PatternData, spec: PatternRasterSpec): PatternRaster? =
+    withContext(Dispatchers.Default) {
+        val w = ceil(pattern.numChannels * spec.channelWidth * spec.factor).toInt()
+        val h = ceil(pattern.numRows * spec.rowHeight * spec.factor).toInt()
+        if (w !in 1..8192 || h !in 1..8192 || w.toLong() * h * 4 > 16 * 1024 * 1024) {
+            return@withContext null
+        }
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = AndroidCanvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+            typeface = Typeface.MONOSPACE
+            textSize = spec.fontPx
+        }
+        canvas.scale(spec.factor, spec.factor)
+        val baseline = (spec.rowHeight - paint.ascent() - paint.descent()) / 2f
+        val colors = spec.colors
+        val fields = spec.fields
+        fun field(text: String, tint: Color, empty: Boolean, x: Float, y: Float) {
+            paint.color = (if (empty) colors.empty else tint).toArgb()
+            canvas.drawText(text, x, y, paint)
+        }
+        for (r in 0 until pattern.numRows) {
+            ensureActive()
+            val y = r * spec.rowHeight + baseline
+            for (ch in 0 until pattern.numChannels) {
+                val cell = pattern.cells[r][ch]
+                val x = ch * spec.channelWidth
+                if (spec.notesOnly) {
+                    field(
+                        cell.noteStr,
+                        noteOverviewColor(cell, colors),
+                        cell.note <= 0,
+                        x + (spec.channelWidth - paint.measureText(cell.noteStr)) / 2f,
+                        y,
+                    )
+                } else {
+                    val left = x + spec.gap / 2f
+                    field(cell.noteStr, colors.note, cell.note <= 0, left, y)
+                    field(
+                        cell.instrumentStr, colors.instrument, cell.instrument <= 0,
+                        left + fields.instrumentX, y
+                    )
+                    fun effect(type: String, param: String, empty: Boolean, offset: Float) {
+                        field(type, colors.effectType, empty, left + offset, y)
+                        field(param, colors.effectParam, empty, left + offset + paint.measureText(type), y)
+                    }
+                    effect(cell.effectTypeStr, cell.effectParamStr, cell.fxType < 0, fields.effectX)
+                    if (fields.hasSecondary && cell.fx2Type >= 0) {
+                        effect(cell.effect2TypeStr, cell.effect2ParamStr, false, fields.secondaryX)
+                    }
+                }
+            }
+        }
+        PatternRaster(pattern, spec, bitmap.asImageBitmap())
+    }
 
 private fun patternFieldColor(
     colors: PatternColors,

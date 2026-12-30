@@ -41,7 +41,7 @@ class DemozooService(private val client: HttpClient, private val prefs: AppPrefe
     ): Result<SearchListResult> = request {
         val year = query.toIntOrNull()?.takeIf { it in 1987..2100 }
         val response = fetch(page, year, query.takeIf { year == null }, author, filter)
-        val exact = response.toResult(year, filter)
+        val exact = response.toResult(year, filter, page)
         if (page == 1 && year == null && author == null && query.isNotBlank() &&
             exact.module.isEmpty() && response.next == null
         ) {
@@ -228,9 +228,16 @@ internal data class DemozooPage(
     val next: String? = null,
     val results: List<DemozooProduction> = emptyList()
 ) {
-    fun toResult(year: Int? = null, filter: CatalogueFilter = CatalogueFilter()) = SearchListResult(
+    fun toResult(
+        year: Int? = null,
+        filter: CatalogueFilter = CatalogueFilter(),
+        page: Int = 1
+    ) = SearchListResult(
         results = count,
-        totalpages = ((count + 99) / 100).coerceAtLeast(1),
+        totalpages = if (next == null) page.coerceAtLeast(1) else {
+            val pageSize = results.size.coerceAtLeast(1)
+            maxOf(page + 1, ((count.toLong() + pageSize - 1) / pageSize).toInt())
+        },
         module = results.flatMap(DemozooProduction::toModules)
             .filter { year == null || it.date.take(4).toIntOrNull() == year }
             .filter(filter::accepts)

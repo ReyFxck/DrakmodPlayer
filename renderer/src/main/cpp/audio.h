@@ -30,6 +30,8 @@ int read_spectrum_stereo(int16_t* output, int frames);
 
 uint32_t get_audio_eq(void);
 void set_audio_eq(int low, int mid, int high, int echo);
+uint32_t get_parametric_eq(int band);
+void set_parametric_eq(int band, int freq, int gain, int qTenths);
 
 void note_underrun(void); // render callback could not produce audio in time (app-side glitch)
 

@@ -23,7 +23,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.*
 import com.lossydragon.modplayer.R
 import com.lossydragon.modplayer.db.entity.ModuleEntity
-import com.lossydragon.modplayer.ui.components.LeadingBadge
+import com.lossydragon.modplayer.ui.components.TrackerCover
 import com.lossydragon.modplayer.ui.components.segmentedRowColors
 import com.lossydragon.modplayer.ui.theme.AppTheme
 import kotlin.math.abs
@@ -121,7 +121,13 @@ internal fun ReorderableCollectionItemScope.PlaylistEntryItem(
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
-                leadingContent = { LeadingBadge(text = "${index + 1}") },
+                leadingContent = {
+                    TrackerCover(
+                        file.type,
+                        file.fileExtension,
+                        Modifier.size(46.dp).semantics { contentDescription = "Track ${index + 1}" }
+                    )
+                },
                 trailingContent = {
                     IconButton(
                         modifier = Modifier.draggableHandle(

@@ -744,3 +744,18 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
 - Discovery & library hub: Mod Archive lifetime-counter charts from sampled rated pages, technical filters with unknown fields excluded, followed-artist release feed and timeline, local sample/instrument header browser, annual catalogue listening recap with sharing.
 - Versioned JSON backup of playlists, favorites, follows, listening records, bookmarks, presets, and selected interface/playback preferences. Music files, credentials, signing keys, folder grants, and device-specific audio settings are not included. Restore merges recorded counters without double-counting; inaccessible playlist entries are skipped.
 - Scope: discovery rankings and timelines are bounded by actual API metadata and page availability; no download-count estimates or fuzzy identity claims.
+
+
+### Playback/discovery polish and additions
+
+- [x] Fit-to-width pattern text bitmap cache; cursor remains centered and compact notes retain colours.
+- [x] Pitch map based on actual pattern notes, with live voice-volume gating and optional onset trails.
+- [x] Connected responsive spectrum and discovery control groups; higher-resolution FFT history, dB heatmap and stereo display gain.
+- [x] Demozoo charts for competition podiums and releases; catalogue date and paging fixes.
+- [x] Original offline tracker-format artwork in Media3 metadata, mini player, playlists and module details.
+- [x] Home-screen playback widget; parametric EQ with saved per-format profiles; bounded MIDI 0/1 import into IT.
+- [ ] Verify Android rendering, gesture responsiveness, widget lifecycle, and signed release on real devices.
+- [ ] Remaining ideas: tempo/pitch controls, richer metadata and smart playlists, artist graphs, calendar, editable format-safe metadata, local network sharing, persistent composer checkpoints, and extended editable formats.
+
+The MIDI import quantizes to sixteenths and uses built-in samples, rather than claiming General MIDI instrument fidelity.
+The charts do not represent complete worldwide rankings.

@@ -53,6 +53,16 @@ class PlayerService : MediaLibraryService() {
     private val modeListener = object : Player.Listener {
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = updateButtons()
         override fun onRepeatModeChanged(repeatMode: Int) = updateButtons()
+
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (events.containsAny(
+                    Player.EVENT_MEDIA_METADATA_CHANGED,
+                    Player.EVENT_MEDIA_ITEM_TRANSITION,
+                    Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                    Player.EVENT_PLAYBACK_STATE_CHANGED
+                )
+            ) PlayerWidget.publish(this@PlayerService)
+        }
     }
 
     override fun onCreate() {
@@ -77,6 +87,7 @@ class PlayerService : MediaLibraryService() {
         callback.observeLibrary(mediaLibrarySession)
 
         player.addListener(modeListener)
+        PlayerWidget.attach(this, player)
         scope.launch(Dispatchers.Main) {
             engine.modVarsFlow.map { it.seqData.size > 1 }.distinctUntilChanged().collect {
                 hasSubsongs = it
@@ -104,6 +115,7 @@ class PlayerService : MediaLibraryService() {
     override fun onDestroy() {
         // The player outlives this service; a stale listener would poke a released session.
         player.removeListener(modeListener)
+        PlayerWidget.detach(this)
         mediaLibrarySession.release()
         // [player] is a process singleton reused by the next service instance, so only the
         // native engine is torn down here — see [ModPlayer.releaseEngine].

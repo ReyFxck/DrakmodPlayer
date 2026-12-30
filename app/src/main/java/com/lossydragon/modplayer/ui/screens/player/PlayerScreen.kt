@@ -759,6 +759,7 @@ private fun PlayerScreenContent(
                     PlayerView.SPECTRUM -> SpectrumView(
                         modifier = Modifier.fillMaxSize(),
                         isPlaying = isPlaying,
+                        modulePath = state.currentModule.filePath,
                     )
 
                     PlayerView.MIXER -> ChannelMixerView(
@@ -788,6 +789,9 @@ private fun PlayerScreenContent(
                         modifier = Modifier.fillMaxSize(),
                         numChannels = state.modVars.chn.coerceIn(0, 64),
                         isPlaying = isPlaying,
+                        pattern = patternData,
+                        currentRow = { row.value },
+                        modulePath = state.currentModule.filePath,
                     )
 
                     PlayerView.PIANO_ROLL -> PianoRollView(

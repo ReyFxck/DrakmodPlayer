@@ -376,6 +376,18 @@ class DownloadsViewModel(
             }
         }
 
+    /** Demozoo has release dates and competition placings, not Mod Archive's lifetime counters. */
+    suspend fun demozooChart(filter: CatalogueFilter, podiumOnly: Boolean): List<Module> {
+        val requested = filter.copy(podiumOnly = podiumOnly)
+        val items = mutableListOf<Module>()
+        for (page in 1..5) {
+            val result = demozoo.search("", page, filter = requested).getOrThrow()
+            items.addAll(result.module)
+            if (page >= result.totalpages || items.size >= 100) break
+        }
+        return items.distinctBy { it.discoveryKey }.sortedByDescending { it.date }
+    }
+
     suspend fun advancedDiscovery(filter: CatalogueFilter): List<Module> {
         val broad = filter.copy(
             minChannels = 0,

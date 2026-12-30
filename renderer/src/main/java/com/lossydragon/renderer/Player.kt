@@ -124,6 +124,8 @@ object Player {
     external fun releaseModule(): Int
     external fun getAudioEq(): Int
     external fun setAudioEq(low: Int, mid: Int, high: Int, echo: Int)
+    external fun getParametricEq(band: Int): Int
+    external fun setParametricEq(band: Int, frequency: Int, gain: Int, qTenths: Int)
 
     /** Independent preview, interleaved 44.1 kHz stereo PCM; takes ownership of fd. */
     external fun renderPreviewPcmFd(fd: Int, backend: Int, seconds: Int): ShortArray?

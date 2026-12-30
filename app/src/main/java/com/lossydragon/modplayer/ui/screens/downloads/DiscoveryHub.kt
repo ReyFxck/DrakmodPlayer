@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lossydragon.modplayer.data.CatalogueFilter
 import com.lossydragon.modplayer.data.PlaylistRepository
@@ -52,19 +53,33 @@ internal fun DiscoveryHub(
             navigationIcon = { BackButton(onBack = onBack) }
         )
     }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            ScrollableTabRow(selectedTabIndex = tab) {
-                sections.forEachIndexed { i, name ->
-                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(name) })
+        BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+            val perRow = if (maxWidth >= 600.dp) sections.size else 3
+            Column(Modifier.fillMaxSize()) {
+                sections.chunked(perRow).forEachIndexed { group, labels ->
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                        labels.forEachIndexed { i, name ->
+                            val index = group * perRow + i
+                            SegmentedButton(
+                                selected = tab == index,
+                                onClick = { tab = index },
+                                shape = SegmentedButtonDefaults.itemShape(i, labels.size),
+                                icon = {},
+                                label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            )
+                        }
+                    }
                 }
-            }
-            when (tab) {
-                0 -> ChartPanel(vm, onOpenModule)
-                1 -> AdvancedPanel(vm, onOpenModule)
-                2 -> FollowedPanel(vm, onOpenModule)
-                3 -> SamplePanel(vm, onPlayLocal)
-                4 -> RecapPanel(vm)
-                5 -> BackupPanel()
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    when (tab) {
+                        0 -> ChartPanel(vm, onOpenModule)
+                        1 -> AdvancedPanel(vm, onOpenModule)
+                        2 -> FollowedPanel(vm, onOpenModule)
+                        3 -> SamplePanel(vm, onPlayLocal)
+                        4 -> RecapPanel(vm)
+                        5 -> BackupPanel()
+                    }
+                }
             }
         }
     }
@@ -152,30 +167,47 @@ private fun HubChoice(
 @Composable
 private fun ChartPanel(vm: DownloadsViewModel, onOpen: (Module) -> Unit) {
     val scope = rememberCoroutineScope()
-    val labels = listOf("Downloads", "Favorites", "Community rating", "Reviewer rating")
+    val sources = listOf("Mod Archive", "Demozoo")
+    val archiveMetrics = listOf("Downloads", "Favorites", "Community rating", "Reviewer rating")
+    val demozooMetrics = listOf("Competition podium", "Latest releases")
     val stations = listOf(
         DiscoveryStation.POPULAR_RATED,
         DiscoveryStation.FAVORITED_RATED,
         DiscoveryStation.COMMUNITY_RATED,
         DiscoveryStation.REVIEWER_RATED
     )
-    var metric by rememberSaveable { mutableStateOf(labels.first()) }
+    var source by rememberSaveable { mutableStateOf(sources.first()) }
+    val labels = if (source == sources.first()) archiveMetrics else demozooMetrics
+    var metric by rememberSaveable { mutableStateOf(archiveMetrics.first()) }
     var format by rememberSaveable { mutableStateOf("All") }
     var era by rememberSaveable { mutableStateOf("All") }
     var results by remember { mutableStateOf<CatalogueResults?>(null) }
-    var loadedMetric by remember { mutableStateOf(labels.first()) }
-    Column(
-        Modifier.fillMaxSize().padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text("Mod Archive charts", style = MaterialTheme.typography.titleLarge)
+    var loadedMetric by remember { mutableStateOf(archiveMetrics.first()) }
+    val filters: @Composable () -> Unit = {
+        Text("$source charts", style = MaterialTheme.typography.titleLarge)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            sources.forEachIndexed { index, catalogue ->
+                SegmentedButton(
+                    selected = source == catalogue,
+                    enabled = results?.loading != true,
+                    onClick = {
+                        source = catalogue
+                        metric = if (catalogue == sources.first()) archiveMetrics.first() else demozooMetrics.first()
+                        results = null
+                    },
+                    shape = SegmentedButtonDefaults.itemShape(index, sources.size),
+                    label = { Text(catalogue, maxLines = 1) },
+                )
+            }
+        }
         Text(
-            "Lifetime counters from sampled rated pages, not a complete global ranking.",
+            if (source == sources.first()) "Sampled catalogue counters"
+            else "Competition results and releases (no play/download counters)",
             style = MaterialTheme.typography.bodySmall
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HubChoice("Rank by", labels, metric) { metric = it }
-            HubChoice("Format", listOf("All", "MOD", "XM", "S3M", "IT", "MPTM"), format) {
+            HubChoice(if (source == sources.first()) "Rank by" else "Browse", labels, metric) { metric = it }
+            HubChoice("Format", listOf("All", "MOD", "XM", "S3M", "IT", "MPTM", "AHX", "HVL"), format) {
                 format = it
             }
             HubChoice("Era", listOf("All", "1980s", "1990s", "2000s", "2010s", "2020s"), era) {
@@ -189,17 +221,52 @@ private fun ChartPanel(vm: DownloadsViewModel, onOpen: (Module) -> Unit) {
                 fromYear = decade?.coerceAtLeast(1987),
                 toYear = decade?.plus(9)
             )
-            val station = stations[labels.indexOf(metric)]
-            loadedMetric = metric
+            val archiveSource = source == sources.first()
+            val chosenMetric = metric
+            loadedMetric = chosenMetric
             results = CatalogueResults(loading = true)
-            scope.launch { results = loadResults { vm.chart(station, filter) } }
+            scope.launch {
+                results = loadResults {
+                    if (archiveSource) {
+                        vm.chart(stations[archiveMetrics.indexOf(chosenMetric).coerceAtLeast(0)], filter)
+                    } else {
+                        vm.demozooChart(filter, chosenMetric == demozooMetrics.first())
+                    }
+                }
+            }
         }) { Text("Load chart") }
-        CatalogueResultsList(results, onOpen, Modifier.weight(1f)) { item ->
+    }
+    val counter: ((Module) -> String)? = if (source == sources.first()) {
+        { item ->
             when (loadedMetric) {
                 "Downloads" -> item.hits.toString()
                 "Favorites" -> item.favourites.favoured.toString()
                 "Community rating" -> item.overallRatings.comment_rating.toString()
                 else -> item.overallRatings.review_rating.toString()
+            }
+        }
+    } else null
+    BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp)) {
+        if (maxWidth >= 600.dp && maxHeight < 500.dp) {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    Modifier.weight(0.43f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) { filters() }
+                Column(Modifier.weight(0.57f).fillMaxHeight()) {
+                    CatalogueResultsList(results, onOpen, Modifier.weight(1f), counter)
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.weight(if (results == null) 1f else 0.48f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) { filters() }
+                if (results != null) {
+                    CatalogueResultsList(results, onOpen, Modifier.weight(0.52f), counter)
+                }
             }
         }
     }

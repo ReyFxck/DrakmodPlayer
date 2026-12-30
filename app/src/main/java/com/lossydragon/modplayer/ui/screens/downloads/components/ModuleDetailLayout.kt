@@ -33,6 +33,7 @@ import com.lossydragon.modplayer.model.SponsorDetails
 import com.lossydragon.modplayer.model.canIndexSamples
 import com.lossydragon.modplayer.model.discoveryArtist
 import com.lossydragon.modplayer.model.sampleNames
+import com.lossydragon.modplayer.ui.components.TrackerCover
 import com.lossydragon.modplayer.ui.theme.AppTheme
 import com.lossydragon.modplayer.util.annotatedLinkString
 import com.lossydragon.modplayer.util.formatSize
@@ -200,6 +201,12 @@ private fun ModuleHero(module: Module, isDownloaded: Boolean, onMoreArtist: () -
                 modifier = Modifier.padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 content = {
+                    TrackerCover(
+                        module.format,
+                        module.downloadFilename.substringAfterLast('.', ""),
+                        Modifier.size(112.dp)
+                    )
+                    Spacer(Modifier.height(12.dp))
                     val title = module.songtitle.ifBlank { module.filename }
                     Text(
                         text = title,

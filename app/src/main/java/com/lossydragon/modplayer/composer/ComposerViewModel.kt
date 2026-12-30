@@ -546,6 +546,19 @@ class ComposerViewModel(private val context: Context) : ViewModel() {
         publish(if (remix) imported.copy(name = imported.name.take(73) + " remix") else imported)
     }
 
+    fun importMidi(uri: Uri) = operation {
+        val imported = withContext(Dispatchers.IO) {
+            val stream = context.contentResolver.openInputStream(uri)
+                ?: error("Could not open MIDI")
+            stream.use { MidiFileImporter.decode(readBounded(it, 8 * 1024 * 1024)) }
+        }
+        undo.addLast(state.value.project)
+        if (undo.size > 40) undo.removeFirst()
+        redo.clear()
+        publish(imported)
+        message("MIDI imported · 1/16 notes · factory samples")
+    }
+
     fun importProject(uri: Uri) = operation {
         val imported = withContext(Dispatchers.IO) {
             val stream = context.contentResolver.openInputStream(uri)

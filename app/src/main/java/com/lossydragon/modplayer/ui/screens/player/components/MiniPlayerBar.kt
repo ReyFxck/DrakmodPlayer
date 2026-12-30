@@ -23,6 +23,7 @@ import com.lossydragon.modplayer.R
 import com.lossydragon.modplayer.db.entity.ModuleEntity
 import com.lossydragon.modplayer.player.PlaybackStatus
 import com.lossydragon.modplayer.player.PlayerUiState
+import com.lossydragon.modplayer.ui.components.TrackerCover
 import com.lossydragon.modplayer.ui.theme.AppTheme
 import com.lossydragon.renderer.model.FrameInfo
 import com.lossydragon.renderer.model.ModVars
@@ -137,10 +138,10 @@ fun MiniPlayerBar(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 ),
                 leadingContent = {
-                    Image(
-                        painter = painterResource(R.drawable.ic_launcher_foreground),
-                        contentDescription = null,
-                        modifier = Modifier.size(48.dp),
+                    TrackerCover(
+                        state.modVars.modType.ifBlank { state.currentModule?.type.orEmpty() },
+                        state.currentModule?.fileExtension.orEmpty(),
+                        Modifier.size(48.dp)
                     )
                 },
                 trailingContent = {

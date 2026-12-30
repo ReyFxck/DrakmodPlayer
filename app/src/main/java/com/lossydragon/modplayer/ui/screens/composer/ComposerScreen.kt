@@ -187,6 +187,16 @@ fun ComposerScreen(
             chosenRow = 0
         }
     }
+    val importMidi = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let {
+            viewModel.importMidi(it)
+            clipboard = null
+            selectingBlock = false
+            chosenPattern = 0
+            chosenChannel = 0
+            chosenRow = 0
+        }
+    }
     val exportMod = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("audio/x-mod")
     ) { uri -> uri?.let { viewModel.export(it, true, modMessage) } }
@@ -854,6 +864,10 @@ fun ComposerScreen(
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_import_mod)) },
                         onClick = close { importMod.launch(arrayOf("*/*")) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Import MIDI") },
+                        onClick = close { importMidi.launch(arrayOf("*/*")) },
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_native_edit)) },

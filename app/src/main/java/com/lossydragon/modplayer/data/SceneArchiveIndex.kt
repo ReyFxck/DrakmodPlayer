@@ -56,6 +56,11 @@ data class CatalogueFilter(
 private val leadingYear = Regex("[0-9]{4}([-/].*)?")
 private val trailingYear = Regex("[0-9]{1,2}[-/][0-9]{1,2}[-/][0-9]{4}")
 
+private val archiveWrittenDate = Regex(
+    """(?:[A-Za-z]{3} )?\d{1,2}(?:st|nd|rd|th)? (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{4})""",
+    RegexOption.IGNORE_CASE
+)
+
 /** Accept an explicit catalogue/event year, never a guessed year from a filename. */
 internal fun catalogueYear(date: String): Int? {
     val text = date.trim()
@@ -65,7 +70,7 @@ internal fun catalogueYear(date: String): Int? {
         text.matches(trailingYear) ->
             text.takeLast(4).toIntOrNull()
 
-        else -> null
+        else -> archiveWrittenDate.matchEntire(text)?.groupValues?.getOrNull(1)?.toIntOrNull()
     }
     return year?.takeIf { it in 1987..2100 }
 }

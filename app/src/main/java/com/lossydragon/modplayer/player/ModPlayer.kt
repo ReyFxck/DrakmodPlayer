@@ -687,6 +687,7 @@ class ModPlayer(
         }
         queue.onLoadSucceeded()
         phase = Phase.READY
+        AudioProfiles.applyForFormat(context, file.fileExtension)
 
         val mv = engine.modVarsFlow.value
         loadedItem = file.toMediaItem(
@@ -694,6 +695,7 @@ class ModPlayer(
                 title = mv.modName.ifBlank { file.filename },
                 artist = mv.modType.ifBlank { file.fileExtension.uppercase() },
                 durationMs = mv.sequenceDuration(engine.currentSequenceFlow.value).toLong(),
+                art = trackerArt(mv.modType.ifBlank { file.type }, file.fileExtension),
             )
         )
         applyLoadedItem()
@@ -983,12 +985,16 @@ class ModPlayer(
     private fun buildMetadata(
         title: String,
         artist: String,
-        durationMs: Long? = null
+        durationMs: Long? = null,
+        art: TrackerArt? = null
     ): MediaMetadata = MediaMetadata.Builder()
         .setTitle(title)
         .setArtist(artist)
         .apply { durationMs?.let { setDurationMs(it) } }
-        .setArtworkUri(artworkUri)
+        .apply {
+            if (art == null) setArtworkUri(artworkUri)
+            else setArtworkData(TrackerArtwork.png(art), MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+        }
         .setIsPlayable(true)
         .build()
 

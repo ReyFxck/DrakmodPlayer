@@ -1,27 +1,33 @@
 package com.lossydragon.modplayer.ui.screens.player.components.views
 
+import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.lossydragon.modplayer.R
 import com.lossydragon.renderer.Player
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -34,185 +40,158 @@ import kotlinx.coroutines.withContext
 private const val FFT_SAMPLES = 8192
 private const val BAND_COUNT = 28
 
+private const val HISTORY_BANDS = 72
+private const val HISTORY_FRAMES = 120
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
-    var bands by remember { mutableStateOf(FloatArray(BAND_COUNT)) }
-    var wave by remember { mutableStateOf(FloatArray(512)) }
-    var showWave by rememberSaveable { mutableStateOf(false) }
-    var showWaterfall by rememberSaveable { mutableStateOf(false) }
-    var showPhase by rememberSaveable { mutableStateOf(false) }
-    var showSpectrogram by rememberSaveable { mutableStateOf(false) }
+fun SpectrumView(isPlaying: Boolean, modulePath: String, modifier: Modifier = Modifier) {
+    var bands by remember(modulePath) { mutableStateOf(FloatArray(BAND_COUNT)) }
+    var wave by remember(modulePath) { mutableStateOf(FloatArray(512)) }
+    var mode by rememberSaveable { mutableIntStateOf(0) }
+    val showWave = mode == 1
+    val showWaterfall = mode == 2
+    val showPhase = mode == 3
+    val showSpectrogram = mode == 4
     val waveformMode = showWave || showPhase
-    var waterfall by remember { mutableStateOf<List<FloatArray>>(emptyList()) }
+    var history by remember(modulePath) { mutableStateOf<List<FloatArray>>(emptyList()) }
     var displayedRate by remember { mutableIntStateOf(48000) }
+    var phaseGain by remember(modulePath) { mutableFloatStateOf(1f) }
     val color = MaterialTheme.colorScheme.primary
     val rightColor = MaterialTheme.colorScheme.tertiary
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val labels = listOf("Bars", "Wave", "3D", "Phase", "Spectrogram")
+    val spectrumImage = if (showSpectrogram) {
+        remember(history) {
+            val pixels = spectrogramPixels(history)
+            Bitmap.createBitmap(pixels, HISTORY_FRAMES, HISTORY_BANDS, Bitmap.Config.ARGB_8888)
+                .asImageBitmap()
+        }
+    } else null
     DisposableEffect(Unit) {
         Player.setSpectrumCapture(true)
         onDispose { Player.setSpectrumCapture(false) }
     }
-    LaunchedEffect(isPlaying, showWave, showWaterfall, showPhase, showSpectrogram) {
+    LaunchedEffect(isPlaying, waveformMode, modulePath) {
         val samples = ShortArray(FFT_SAMPLES * 2)
         val left = ShortArray(FFT_SAMPLES)
         val right = ShortArray(FFT_SAMPLES)
         while (isPlaying) {
-            val (rate, next) = withContext(Dispatchers.Default) {
+            val started = SystemClock.elapsedRealtime()
+            val (rate, next, waveform) = withContext(Dispatchers.Default) {
                 val rate = Player.readSpectrumStereo(samples)
-                rate to when {
-                    rate <= 0 -> FloatArray(if (waveformMode) 512 else BAND_COUNT)
-
-                    waveformMode -> stereoWaveform(samples, rate)
-
-                    else -> {
-                        for (i in left.indices) {
-                            left[i] = samples[2 * i]
-                            right[i] = samples[2 * i + 1]
+                if (rate <= 0) {
+                    Triple(rate, null, null)
+                } else {
+                    for (i in left.indices) {
+                        left[i] = samples[2 * i]
+                        right[i] = samples[2 * i + 1]
+                    }
+                    val l = spectrumBands(left, rate, HISTORY_BANDS)
+                    val r = spectrumBands(right, rate, HISTORY_BANDS)
+                    Triple(
+                        rate,
+                        FloatArray(HISTORY_BANDS) { i -> max(l[i], r[i]) },
+                        if (waveformMode) stereoWaveform(samples, rate) else null
+                    )
+                }
+            }
+            if (rate > 0 && next != null) {
+                displayedRate = rate
+                if (waveform != null) {
+                    wave = waveform
+                    // Display gain only. It cannot change the playback or stereo relationship.
+                    val peak = waveform.maxOf { abs(it) }
+                    val target = if (peak > 0.001f) (0.9f / peak).coerceIn(1f, 8f) else 1f
+                    phaseGain = phaseGain * 0.65f + target * 0.35f
+                }
+                val reduced = reduceBands(next, BAND_COUNT)
+                bands = FloatArray(BAND_COUNT) { i -> max(reduced[i], bands[i] * 0.75f) }
+                history = (history + listOf(next)).takeLast(HISTORY_FRAMES)
+            }
+            delay((50L - (SystemClock.elapsedRealtime() - started)).coerceAtLeast(10L))
+        }
+        // Keep the actual measured spectrum/history visible when paused.
+    }
+    Column(modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val perRow = if (maxWidth >= 560.dp) labels.size else 3
+            Column {
+                labels.chunked(perRow).forEachIndexed { group, rowLabels ->
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        rowLabels.forEachIndexed { index, label ->
+                            val which = group * perRow + index
+                            SegmentedButton(
+                                selected = mode == which,
+                                onClick = { mode = which },
+                                shape = SegmentedButtonDefaults.itemShape(index, rowLabels.size),
+                                icon = {},
+                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            )
                         }
-                        val l = spectrumBands(left, rate)
-                        val r = spectrumBands(right, rate)
-                        FloatArray(BAND_COUNT) { i -> max(l[i], r[i]) }
                     }
                 }
             }
-            if (rate > 0) displayedRate = rate
-            if (waveformMode) {
-                wave = next
-            } else {
-                // Fast attack and slower release, without fabricating energy in silent bands.
-                bands = FloatArray(BAND_COUNT) { i -> max(next[i], bands[i] * 0.75f) }
-                if (showWaterfall ||
-                    showSpectrogram
-                ) {
-                    waterfall =
-                        (waterfall + listOf(next)).takeLast(if (showSpectrogram) 120 else 24)
-                }
-            }
-            delay(50)
-        }
-        bands = FloatArray(BAND_COUNT)
-        wave = FloatArray(512)
-        waterfall = emptyList()
-    }
-    Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            stringResource(R.string.discovery_spectrum),
-            style = MaterialTheme.typography.titleLarge,
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = !showWave && !showWaterfall && !showPhase && !showSpectrogram,
-                onClick = {
-                    showWave = false
-                    showWaterfall = false
-                    showPhase = false
-                    showSpectrogram = false
-                },
-                label = { Text(stringResource(R.string.spectrum_bars)) },
-            )
-            FilterChip(
-                selected = showWave,
-                onClick = {
-                    showWave = true
-                    showWaterfall = false
-                    showPhase = false
-                    showSpectrogram = false
-                },
-                label = { Text(stringResource(R.string.spectrum_waveform)) },
-            )
-            FilterChip(
-                selected = showWaterfall,
-                onClick = {
-                    showWave = false
-                    showWaterfall = true
-                    showPhase = false
-                    showSpectrogram = false
-                    waterfall = emptyList()
-                },
-                label = { Text(stringResource(R.string.spectrum_waterfall)) },
-            )
-            FilterChip(
-                selected = showPhase,
-                onClick = {
-                    showPhase = true
-                    showSpectrogram = false
-                    showWave = false
-                    showWaterfall = false
-                },
-                label = { Text(stringResource(R.string.spectrum_phase)) },
-            )
-            FilterChip(
-                selected = showSpectrogram,
-                onClick = {
-                    showSpectrogram = true
-                    showWave = false
-                    showWaterfall = false
-                    showPhase = false
-                    waterfall = emptyList()
-                },
-                label = { Text(stringResource(R.string.spectrum_spectrogram)) }
-            )
         }
         Canvas(Modifier.weight(1f).fillMaxWidth()) {
             if (showSpectrogram) {
-                val w = size.width / 120
-                val h = size.height / BAND_COUNT
-                waterfall.forEachIndexed { index, frame ->
-                    val x = (120 - waterfall.size + index) * w
-                    frame.forEachIndexed { bin, level ->
-                        drawRect(
-                            lerp(trackColor, color, level.coerceIn(0f, 1f)),
-                            Offset(x, size.height - (bin + 1) * h),
-                            Size(w + 0.5f, h + 0.5f)
-                        )
-                    }
+                spectrumImage?.let {
+                    drawImage(
+                        it,
+                        dstSize = IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1)),
+                        filterQuality = FilterQuality.Low,
+                    )
                 }
                 return@Canvas
             }
             if (showWaterfall) {
-                // Perspective history of actual recent FFT frames (oldest at the back).
-                waterfall.forEachIndexed { index, frame ->
-                    val depth = (24 - waterfall.size + index) / 23f
-                    val width = size.width * (0.44f + depth * 0.52f)
-                    val base = size.height * (0.36f + depth * 0.58f)
+                val frames = history.takeLast(24)
+                frames.forEachIndexed { index, frame ->
+                    val depth = (24 - frames.size + index) / 23f
+                    val width = size.width * (0.52f + depth * 0.46f)
+                    val base = size.height * (0.30f + depth * 0.69f)
                     val left = (size.width - width) / 2f
                     val path = Path()
+                    val fill = Path()
                     frame.forEachIndexed { bin, level ->
                         val x = left + width * bin / (frame.size - 1)
-                        val y = base - level.coerceIn(0f, 1f) * size.height * (0.22f + depth * 0.2f)
-                        if (bin == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        val y = base - displayEnergy(level) * size.height * (0.25f + depth * 0.24f)
+                        if (bin == 0) {
+                            path.moveTo(x, y)
+                            fill.moveTo(x, base)
+                            fill.lineTo(x, y)
+                        } else {
+                            path.lineTo(x, y)
+                            fill.lineTo(x, y)
+                        }
                     }
+                    fill.lineTo(left + width, base)
+                    fill.close()
+                    drawPath(fill, color.copy(alpha = 0.025f + depth * 0.07f))
                     drawPath(
                         path,
-                        color.copy(alpha = 0.22f + depth * 0.78f),
-                        style = Stroke((1f + depth) * 1.dp.toPx()),
+                        color.copy(alpha = 0.24f + depth * 0.76f),
+                        style = Stroke((0.7f + depth) * 1.dp.toPx()),
                     )
                 }
                 return@Canvas
             }
             if (showPhase) {
-                // Stereo vectorscope: x = side, y = mid. Mono forms a vertical line.
+                // Stereo vectorscope: x = side, y = mid. Mono remains vertical.
                 val radius = size.minDimension * 0.46f
                 val origin = center
-                drawLine(
-                    trackColor,
-                    origin.copy(x = origin.x - radius),
-                    origin.copy(x = origin.x + radius)
-                )
-                drawLine(
-                    trackColor,
-                    origin.copy(y = origin.y - radius),
-                    origin.copy(y = origin.y + radius)
-                )
                 drawCircle(trackColor, radius, origin, style = Stroke(1.dp.toPx()))
+                drawCircle(trackColor, radius / 2, origin, style = Stroke(0.7.dp.toPx()))
+                drawLine(trackColor, origin.copy(x = origin.x - radius), origin.copy(x = origin.x + radius))
+                drawLine(trackColor, origin.copy(y = origin.y - radius), origin.copy(y = origin.y + radius))
                 val path = Path()
                 for (index in 0 until wave.size / 2) {
                     val phase = stereoPhasePoint(wave[index * 2], wave[index * 2 + 1])
-                    val x = origin.x + phase.first * radius
-                    val y = origin.y - phase.second * radius
+                    val x = origin.x + (phase.first * phaseGain).coerceIn(-1f, 1f) * radius
+                    val y = origin.y - (phase.second * phaseGain).coerceIn(-1f, 1f) * radius
                     if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
                 }
-                drawPath(path, color, style = Stroke(1.25.dp.toPx()))
+                drawPath(path, color.copy(alpha = 0.8f), style = Stroke(1.25.dp.toPx()))
                 return@Canvas
             }
             if (showWave) {
@@ -225,17 +204,7 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
                         val y = mid - wave[i * 2 + channel].coerceIn(-1f, 1f) * size.height * 0.22f
                         if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                     }
-                    drawPath(
-                        path,
-                        if (channel ==
-                            0
-                        ) {
-                            color
-                        } else {
-                            rightColor
-                        },
-                        style = Stroke(1.5.dp.toPx())
-                    )
+                    drawPath(path, if (channel == 0) color else rightColor, style = Stroke(1.5.dp.toPx()))
                 }
                 return@Canvas
             }
@@ -243,7 +212,7 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
             val width = ((size.width - gap * (bands.size - 1)) / bands.size).coerceAtLeast(0f)
             bands.forEachIndexed { index, level ->
                 val x = index * (width + gap)
-                val height = size.height * level.coerceIn(0f, 1f)
+                val height = size.height * displayEnergy(level)
                 drawRoundRect(
                     trackColor,
                     topLeft = Offset(x, 0f),
@@ -265,17 +234,17 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
                 val high = min(16000.0, displayedRate / 2.0).coerceAtLeast(40.0)
                 for (i in 0..4) {
                     val hz = (40 * (high / 40).pow(i / 4.0)).toInt()
-                    val label = if (hz < 1000) "$hz Hz" else "${hz / 1000f} kHz"
+                    val label = if (hz < 1000) "$hz Hz" else "${(hz / 100) / 10f} kHz"
                     Text(label, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
         if (showSpectrogram) {
-            Text("Frequency ↑ · Time → · 6 s", style = MaterialTheme.typography.labelSmall)
+            Text("Frequency ↑ · Time → · ~6 s · −70 to 0 dB", style = MaterialTheme.typography.labelSmall)
         }
         if (showPhase) {
             Text(
-                stringResource(R.string.spectrum_phase_axes),
+                "Side ↔ · Mid ↕ · Display gain ×${(phaseGain * 10).toInt() / 10f}",
                 style = MaterialTheme.typography.labelSmall
             )
         }
@@ -286,6 +255,46 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+/** Convert the FFT's perceptual magnitude back to an absolute dB display scale. */
+internal fun displayEnergy(level: Float): Float {
+    if (level <= 0f) return 0f
+    val db = 20f / 0.45f * log10(level)
+    return ((db + 70f) / 70f).coerceIn(0f, 1f)
+}
+
+internal fun reduceBands(input: FloatArray, size: Int): FloatArray =
+    FloatArray(size) { i ->
+        val first = i * input.size / size
+        val end = ((i + 1) * input.size / size).coerceAtLeast(first + 1)
+        var peak = 0f
+        for (j in first until end.coerceAtMost(input.size)) peak = max(peak, input[j])
+        peak
+    }
+
+private val heatPalette = listOf(
+    Color(0xFF080B14), Color(0xFF292060), Color(0xFF1D87A4), Color(0xFFF2A93C), Color(0xFFFFF3BA)
+)
+private val heatLookup = IntArray(256) { i ->
+    val position = i / 255f * (heatPalette.size - 1)
+    val index = position.toInt().coerceAtMost(heatPalette.lastIndex - 1)
+    lerp(heatPalette[index], heatPalette[index + 1], position - index).toArgb()
+}
+
+private fun spectrogramPixels(history: List<FloatArray>): IntArray {
+    val pixels = IntArray(HISTORY_FRAMES * HISTORY_BANDS) { heatLookup[0] }
+    val frames = history.takeLast(HISTORY_FRAMES)
+    frames.forEachIndexed { t, frame ->
+        val x = HISTORY_FRAMES - frames.size + t
+        frame.forEachIndexed { bin, level ->
+            if (bin < HISTORY_BANDS) {
+                pixels[(HISTORY_BANDS - 1 - bin) * HISTORY_FRAMES + x] =
+                    heatLookup[(displayEnergy(level) * 255).toInt().coerceIn(0, 255)]
+            }
+        }
+    }
+    return pixels
 }
 
 internal fun stereoPhasePoint(left: Float, right: Float): Pair<Float, Float> =
@@ -312,7 +321,11 @@ internal fun stereoWaveform(samples: ShortArray, rate: Int): FloatArray {
 }
 
 /** Hann-windowed FFT; magnitude of the actual post-EQ PCM, never note-name estimates. */
-internal fun spectrumBands(samples: ShortArray, sampleRate: Int): FloatArray {
+internal fun spectrumBands(
+    samples: ShortArray,
+    sampleRate: Int,
+    bandCount: Int = BAND_COUNT
+): FloatArray {
     val n = samples.size
     require(n >= 2 && n and (n - 1) == 0 && sampleRate > 0)
     val real = DoubleArray(n) { i ->
@@ -350,7 +363,7 @@ internal fun spectrumBands(samples: ShortArray, sampleRate: Int): FloatArray {
     }
     val low = 40.0
     val high = min(16000.0, sampleRate / 2.0)
-    if (high <= low) return FloatArray(BAND_COUNT)
+    if (high <= low) return FloatArray(bandCount)
     val binHz = sampleRate.toDouble() / n
     val magnitudes = DoubleArray(n / 2 + 1) { bin ->
         sqrt(real[bin] * real[bin] + imag[bin] * imag[bin]) * 4 / n
@@ -361,9 +374,9 @@ internal fun spectrumBands(samples: ShortArray, sampleRate: Int): FloatArray {
         val b = ceil(position).toInt()
         return magnitudes[a] + (magnitudes[b] - magnitudes[a]) * (position - a)
     }
-    return FloatArray(BAND_COUNT) { band ->
-        val left = low * (high / low).pow(band.toDouble() / BAND_COUNT) / binHz
-        val right = low * (high / low).pow((band + 1.0) / BAND_COUNT) / binHz
+    return FloatArray(bandCount) { band ->
+        val left = low * (high / low).pow(band.toDouble() / bandCount) / binHz
+        val right = low * (high / low).pow((band + 1.0) / bandCount) / binHz
         var peak = 0.0
         val first = ceil(left).toInt().coerceAtLeast(1)
         val last = floor(right).toInt().coerceAtMost(magnitudes.lastIndex)

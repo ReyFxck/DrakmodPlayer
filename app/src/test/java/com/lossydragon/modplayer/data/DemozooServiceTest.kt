@@ -87,4 +87,13 @@ class DemozooServiceTest {
         assertEquals("IT", track.format)
         assertEquals(0, track.bytes)
     }
+    @Test
+    fun paginationAndWrittenArchiveDates() {
+        val page = DemozooPage(count = 81, next = "next", results = List(20) { DemozooProduction() })
+        assertEquals(5, page.toResult(page = 1).totalpages)
+        assertEquals(5, page.copy(next = null, results = listOf(DemozooProduction())).toResult(page = 5).totalpages)
+        assertEquals(2005, catalogueYear("Thu 8th Dec 2005"))
+        assertEquals(1998, catalogueYear("Mon 26th Oct 1998"))
+        assertNull(catalogueYear("random-file-2005"))
+    }
 }

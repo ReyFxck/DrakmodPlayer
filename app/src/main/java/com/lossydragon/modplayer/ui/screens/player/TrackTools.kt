@@ -49,6 +49,11 @@ internal fun PlaybackToolsDialog(state: PlayerUiState, vm: PlayerViewModel, onDi
     val range by vm.rangeLoop.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf("") }
+    var audioStudio by remember { mutableStateOf(false) }
+    if (audioStudio) {
+        AudioStudioDialog(file.fileExtension) { audioStudio = false }
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Playback tools") },
@@ -57,6 +62,11 @@ internal fun PlaybackToolsDialog(state: PlayerUiState, vm: PlayerViewModel, onDi
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                FilledTonalButton(
+                    onClick = { audioStudio = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Parametric EQ") }
+                HorizontalDivider()
                 Text("A/B loop", style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = {
