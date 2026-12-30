@@ -313,4 +313,5 @@
     <string name="unsigned">Sem sinal</string>
     <string name="unsupported">Incompatível</string>
     <string name="untitled">(sem título)</string>
+    <string name="desc_close_playback">Encerrar reprodução</string>
 </resources>

@@ -109,4 +109,7 @@
     <string name="player_ab_preview">%d s · 44,1 kHz estéreo · módulo original</string>
     <string name="player_ab_unsupported">Um dos decodificadores não conseguiu reproduzir o módulo.</string>
     <string name="player_ab_pause">Pause a reprodução para comparar.</string>
+    <string name="discovery_change_radio">Trocar estação de rádio</string>
+    <string name="spectrum_phase">Fase estéreo</string>
+    <string name="spectrum_phase_axes">Lateral ↔ · Central ↕</string>
 </resources>

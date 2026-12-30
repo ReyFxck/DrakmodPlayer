@@ -44,4 +44,11 @@ class SpectrumViewTest {
         }
         assertTrue(tone(100) > tone(5))
     }
+
+    @Test
+    fun phaseViewSeparatesMonoFromOppositeStereoPhase() {
+        assertEquals(0f to 0.75f, stereoPhasePoint(0.75f, 0.75f))
+        assertEquals(0.75f to 0f, stereoPhasePoint(0.75f, -0.75f))
+        assertEquals(0f to 0f, stereoPhasePoint(0f, 0f))
+    }
 }

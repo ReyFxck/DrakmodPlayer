@@ -262,14 +262,14 @@ class AutoBrowseCallbackTest {
         val app = RuntimeEnvironment.getApplication()
         val plain = SessionButtons.build(app, false, Player.REPEAT_MODE_OFF, hasSubsongs = false)
         assertEquals(
-            listOf(app.getString(R.string.desc_stop_button), "Shuffle Off", "Repeat Off"),
+            listOf(app.getString(R.string.desc_close_playback), "Shuffle Off", "Repeat Off"),
             plain.map { it.displayName.toString() }
         )
 
         val full = SessionButtons.build(app, true, Player.REPEAT_MODE_ONE, hasSubsongs = true)
         assertEquals(
             listOf(
-                app.getString(R.string.desc_stop_button),
+                app.getString(R.string.desc_close_playback),
                 "Shuffle On",
                 "Repeating One",
                 "Next subsong"

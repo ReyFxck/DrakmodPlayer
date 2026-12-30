@@ -6,7 +6,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavKey
@@ -91,7 +91,7 @@ fun NavDownloads(
 
     val backStack = rememberNavBackStack(NavKeyDownload.Search)
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val radioStatus by downloadsViewModel.radioStatus.collectAsStateWithLifecycle()
     val availableGenres by downloadsViewModel.availableGenres.collectAsStateWithLifecycle()
     val prefs = rememberAppPreferences()
@@ -206,7 +206,7 @@ fun NavDownloads(
                                 result.fold(
                                     onSuccess = { (count, bytes) ->
                                         snackbarHostState.showSnackbar(
-                                            context.getString(
+                                            resources.getString(
                                                 R.string.discovery_catalogue_saved,
                                                 count,
                                                 bytes / 1024 / 1024
@@ -215,7 +215,7 @@ fun NavDownloads(
                                     },
                                     onFailure = {
                                         snackbarHostState.showSnackbar(
-                                            context.getString(R.string.download_error_failed),
+                                            resources.getString(R.string.download_error_failed),
                                         )
                                     },
                                 )

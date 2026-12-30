@@ -55,7 +55,8 @@ class AutoBrowseCallback(
     private val prefs: AppPreferences,
     private val playlistDao: PlaylistDao,
     private val modulesDao: ModuleDao,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val onClosePlayback: (() -> Unit)? = null
 ) : MediaLibrarySession.Callback {
 
     private val contentStyleExtras = Bundle().apply {
@@ -171,6 +172,10 @@ class AutoBrowseCallback(
         Timber.d(
             "session custom command: ${customCommand.customAction} from=${controller.packageName}"
         )
+        if (SessionButtons.isCloseCommand(customCommand) && onClosePlayback != null) {
+            onClosePlayback.invoke()
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
         if (!SessionButtons.handle(customCommand, player)) {
             return super.onCustomCommand(session, controller, customCommand, args)
         }

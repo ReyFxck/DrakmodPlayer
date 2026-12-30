@@ -109,4 +109,7 @@
     <string name="player_ab_preview">%d s · 44.1 kHz stereo · original module</string>
     <string name="player_ab_unsupported">One decoder could not render this module.</string>
     <string name="player_ab_pause">Pause playback to compare.</string>
+    <string name="discovery_change_radio">Switch radio station</string>
+    <string name="spectrum_phase">Stereo phase</string>
+    <string name="spectrum_phase_axes">Side ↔ · Mid ↕</string>
 </resources>

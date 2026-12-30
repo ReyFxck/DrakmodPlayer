@@ -518,14 +518,20 @@ fun DownloadSearchScreen(
                                     )
                                 }
                             }
-                            if (!radioStatus.active) {
-                                Button(onClick = {
-                                    onStartRadio(station, yearValue, filter)
-                                }, modifier = Modifier.fillMaxWidth()) {
-                                    Icon(Icons.Default.Radio, null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(stringResource(R.string.discovery_start_radio))
-                                }
+                            Button(onClick = {
+                                onStartRadio(station, yearValue, filter)
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Default.Radio, null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    stringResource(
+                                        if (radioStatus.active) {
+                                            R.string.discovery_change_radio
+                                        } else {
+                                            R.string.discovery_start_radio
+                                        }
+                                    )
+                                )
                             }
                         }
                     }

@@ -53,9 +53,10 @@ internal object SessionButtons {
         return buildList {
             // Prioritize stop ahead of the optional mode buttons on compact Android media controls.
             add(
-                CommandButton.Builder(CommandButton.ICON_STOP)
+                CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                    .setCustomIconResId(R.drawable.ic_notification_close)
                     .setSessionCommand(STOP)
-                    .setDisplayName(context.getString(R.string.desc_stop_button))
+                    .setDisplayName(context.getString(R.string.desc_close_playback))
                     .setSlots(
                         CommandButton.SLOT_BACK_SECONDARY,
                         CommandButton.SLOT_FORWARD_SECONDARY,
@@ -72,12 +73,13 @@ internal object SessionButtons {
         }
     }
 
+    fun isCloseCommand(command: SessionCommand): Boolean = command.customAction == STOP.customAction
+
     /** Runs [command] on [player]. False if it is not one of ours. */
     fun handle(command: SessionCommand, player: ModPlayer): Boolean {
         when (command.customAction) {
             STOP.customAction -> {
-                player.stop()
-                player.clearMediaItems()
+                player.closePlayback()
             }
 
             SHUFFLE.customAction -> player.shuffleModeEnabled = !player.shuffleModeEnabled

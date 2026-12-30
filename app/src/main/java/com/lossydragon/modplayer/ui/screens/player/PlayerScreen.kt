@@ -181,13 +181,33 @@ fun PlayerScreen(
     // off the composition path so a cache miss never blocks a frame; keyed on the module too,
     // since the same pattern index means something else after a queue change.
     val channels = state.modVars.chn
-    val patternData by produceState(PatternData(), patternIndex, channels, state.currentModule) {
-        value = if (patternIndex < 0 || channels == 0) {
-            PatternData()
+    val modulePath = state.currentModule?.filePath
+    val patternLoading = state.status == PlaybackStatus.LOADING
+    val snapshot by produceState<Pair<String?, PatternData>>(
+        null to PatternData(),
+        patternIndex,
+        channels,
+        modulePath,
+        patternLoading,
+    ) {
+        if (patternLoading || patternIndex < 0 || channels == 0 || modulePath == null) {
+            value = modulePath to PatternData()
         } else {
-            withContext(Dispatchers.Default) { viewModel.getPatternData(patternIndex) }
+            // Keep the last valid pattern of this song during a short decoder transition,
+            // but never display the pattern cached for a different song.
+            repeat(8) {
+                val data = withContext(Dispatchers.Default) {
+                    viewModel.getPatternData(patternIndex)
+                }
+                if (data.numRows > 0) {
+                    value = modulePath to data
+                    return@produceState
+                }
+                delay(25)
+            }
         }
     }
+    val patternData = if (snapshot.first == modulePath) snapshot.second else PatternData()
 
     LaunchedEffect(state.currentModule) {
         if (state.currentModule != null) hasLoadedOnce = true
@@ -422,7 +442,13 @@ private fun PlayerScreenContent(
     val frame = frameInfo.collectAsStateWithLifecycle()
     // Retain the last matching row until the new pattern is available.
     val row = remember(patternData.patternIndex, patternData.numRows) {
-        mutableIntStateOf(frame.value.row.coerceIn(0, (patternData.numRows - 1).coerceAtLeast(0)))
+        mutableIntStateOf(
+            if (frame.value.pattern == patternData.patternIndex) {
+                frame.value.row.coerceIn(0, (patternData.numRows - 1).coerceAtLeast(0))
+            } else {
+                0
+            }
+        )
     }
     LaunchedEffect(frame, patternData.patternIndex, patternData.numRows) {
         snapshotFlow { frame.value }.collect { fi ->

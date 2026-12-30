@@ -207,6 +207,7 @@ class ModPlayer(
     fun reserveRadio(session: Long) {
         radioSession = session
         failedRadioSession = null
+        ensureServiceRunning()
     }
 
     fun hasRadio(session: Long): Boolean = radioSession == session
@@ -283,7 +284,7 @@ class ModPlayer(
      * @return true if a non-empty queue was restored.
      */
     suspend fun restoreQueue(): Boolean {
-        if (!queue.isEmpty) return false
+        if (!queue.isEmpty || radioSession != null) return false
         val saved = prefs.getQueueState() ?: return false
         val state = saved.playback
         val autoResume = prefs.getAutoResume()
@@ -295,7 +296,7 @@ class ModPlayer(
             return false
         }
         // Re-check: the UI may have loaded a queue while we were suspended.
-        if (files.isEmpty() || !queue.isEmpty) return false
+        if (files.isEmpty() || !queue.isEmpty || radioSession != null) return false
 
         val repeat = repeatModeFromMedia3(state.repeat)
         engine.post { engine.setRepeatOne(repeat == RepeatMode.ONE) }
@@ -400,14 +401,16 @@ class ModPlayer(
 
             Phase.PLAYING -> Unit
 
-            Phase.ENDED -> perform(queue.jumpTo(0))
+            Phase.ENDED -> {
+                if (radioSession == null) perform(queue.jumpTo(0))
+            }
         }
         invalidateState()
         return DONE
     }
 
     override fun handleSetRepeatMode(repeatMode: Int): ListenableFuture<*> {
-        val mode = repeatModeFromMedia3(repeatMode)
+        val mode = if (radioSession != null) RepeatMode.OFF else repeatModeFromMedia3(repeatMode)
         queue.setRepeatMode(mode)
         engine.post { engine.setRepeatOne(mode == RepeatMode.ONE) }
         invalidateState()
@@ -417,7 +420,7 @@ class ModPlayer(
 
     /** Rebuilds the order; the loaded item stays current. */
     override fun handleSetShuffleModeEnabled(shuffleModeEnabled: Boolean): ListenableFuture<*> {
-        queue.setShuffle(shuffleModeEnabled)
+        queue.setShuffle(shuffleModeEnabled && radioSession == null)
         syncPlaylist()
         persistPlaybackState()
         return DONE
@@ -534,6 +537,12 @@ class ModPlayer(
         queueChanged()
         // The playing item was removed: move on only if something was playing/loaded.
         if (step is QueueStep.Play && phase != Phase.IDLE) perform(step)
+    }
+
+    /** A deliberate close is stronger than Media3's ordinary stop (which keeps the queue). */
+    fun closePlayback() {
+        clearQueue()
+        audioFocus.abandon()
     }
 
     private fun clearQueue() {

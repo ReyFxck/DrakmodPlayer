@@ -184,8 +184,7 @@ class PlayerViewModel(
 
     /** The UI's stop also drops the queue; a controller/notification stop keeps it. */
     fun stop() {
-        player.stop()
-        player.clearMediaItems()
+        player.closePlayback()
     }
 
     fun playAtIndex(index: Int) = player.jumpToIndex(index)

@@ -61,10 +61,15 @@ class DemozooService(private val client: HttpClient, private val prefs: AppPrefe
         val first = fetch(1, year, filter = filter)
         val pageSize = first.results.size.coerceAtLeast(1)
         val pageCount = ((first.count + pageSize - 1) / pageSize).coerceAtLeast(1)
-        val pages = (1..minOf(3, pageCount)).toList() +
-            List(8) { Random.nextInt(1, pageCount + 1) }
-        val candidates = first.toResult(year, filter).module.toMutableList()
-        for (page in pages.distinct().filter { it != 1 }) {
+        // Random pages first: the previous implementation always returned page one
+        // as soon as it had twelve results, making every station repeat latest uploads.
+        val pages = List(12) { Random.nextInt(1, pageCount + 1) }.distinct()
+        val candidates = mutableListOf<Module>()
+        for (page in pages) {
+            if (page == 1) {
+                candidates.addAll(first.toResult(year, filter).module)
+                continue
+            }
             try {
                 withTimeoutOrNull(8_000) {
                     fetch(page, year, filter = filter).toResult(year, filter).module
@@ -74,9 +79,10 @@ class DemozooService(private val client: HttpClient, private val prefs: AppPrefe
             } catch (_: Exception) {
                 // Keep already discovered playable links if another page fails.
             }
-            if (candidates.size >= 12) break
+            if (candidates.size >= 48) break
         }
-        candidates.distinctBy { it.url }.shuffled()
+        if (candidates.isEmpty()) candidates.addAll(first.toResult(year, filter).module)
+        candidates.distinctBy { it.downloadUrl.substringBefore('#') }.shuffled()
     }
 
     suspend fun random(

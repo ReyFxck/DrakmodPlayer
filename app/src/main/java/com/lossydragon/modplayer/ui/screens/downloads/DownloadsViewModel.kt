@@ -42,6 +42,7 @@ import com.lossydragon.modplayer.player.DiscoveryListeningHistory
 import com.lossydragon.modplayer.player.DiscoveryRadio
 import com.lossydragon.modplayer.player.ModPlayer
 import com.lossydragon.modplayer.player.RadioStatus
+import com.lossydragon.modplayer.player.interleaveRadioSources
 import com.lossydragon.modplayer.util.UiText
 import com.lossydragon.renderer.model.ModInfo
 import io.ktor.client.HttpClient
@@ -229,34 +230,48 @@ class DownloadsViewModel(
         onError: (String) -> Unit
     ) = radio.start(
         loadCandidates = {
+            val requested = filter.forYear(year)
             when (station) {
                 DiscoveryStation.SCENE ->
-                    publicCatalog.sceneRadioCandidates(year, filter).getOrThrow()
+                    publicCatalog.sceneRadioCandidates(year, requested).getOrThrow()
 
                 DiscoveryStation.MODLAND ->
-                    publicCatalog.modlandRadioCandidates(filter).getOrThrow()
+                    publicCatalog.modlandRadioCandidates(requested).getOrThrow()
 
-                DiscoveryStation.MODARCHIVE -> archiveCandidates(filter)
+                DiscoveryStation.MODARCHIVE -> archiveCandidates(requested)
 
-                DiscoveryStation.DEMOZOO -> demozoo.randomCandidates(year, filter).getOrThrow()
+                DiscoveryStation.DEMOZOO -> demozoo.randomCandidates(year, requested).getOrThrow()
 
-                DiscoveryStation.FAVORITES -> favorites.value.filter(filter::accepts)
+                DiscoveryStation.FAVORITES -> favorites.value.filter(requested::accepts).shuffled()
 
-                DiscoveryStation.TOP -> topPlayed(plays.value).take(50).filter(filter::accepts)
+                DiscoveryStation.TOP -> topPlayed(
+                    plays.value
+                ).take(50).filter(requested::accepts).shuffled()
 
-                DiscoveryStation.RECENT -> plays.value.map { it.module }.filter(filter::accepts)
+                DiscoveryStation.RECENT -> plays.value.map {
+                    it.module
+                }.filter(requested::accepts).shuffled()
 
-                DiscoveryStation.MIXED -> mixedCandidates(year, filter)
+                DiscoveryStation.MIXED -> mixedCandidates(year, requested)
 
                 DiscoveryStation.RECOMMENDED ->
-                    recommendedModules(plays.value, favorites.value).filter(filter::accepts)
+                    recommendedModules(
+                        plays.value,
+                        favorites.value
+                    ).filter(requested::accepts).shuffled()
 
                 DiscoveryStation.LOCAL_GENRE ->
                     (plays.value.map { it.module } + favorites.value)
-                        .distinctBy { it.discoveryKey }.filter(filter::accepts)
+                        .distinctBy { it.discoveryKey }.filter(requested::accepts).shuffled()
             }
         },
-        refreshCandidates = station !in setOf(DiscoveryStation.SCENE, DiscoveryStation.MODLAND),
+        refreshCandidates = station in setOf(
+            DiscoveryStation.SCENE,
+            DiscoveryStation.MODLAND,
+            DiscoveryStation.MODARCHIVE,
+            DiscoveryStation.DEMOZOO,
+            DiscoveryStation.MIXED,
+        ),
         onStarted = onStarted,
         onError = onError,
     )
@@ -296,7 +311,7 @@ class DownloadsViewModel(
         } catch (_: Exception) {
             emptyList()
         }
-        val range = if (year == null) filter else filter.copy(fromYear = year, toYear = year)
+        val range = filter.forYear(year)
         listOf(
             async { safe { publicCatalog.sceneRadioCandidates(year, range).getOrThrow() } },
             async { safe { publicCatalog.modlandRadioCandidates(range).getOrThrow() } },
@@ -315,11 +330,9 @@ class DownloadsViewModel(
                     archiveCandidates(range)
                 }
             },
-            async {
-                (plays.value.map { it.module } + favorites.value).filter(range::accepts)
-            },
-        ).awaitAll().flatMap { source -> source.filter(range::accepts).shuffled().take(80) }
-            .distinctBy { it.discoveryKey }
+        ).awaitAll().let { sources ->
+            interleaveRadioSources(sources.map { it.filter(range::accepts).shuffled().take(80) })
+        }
     }
 
     fun toggleFavoriteArtist(artist: DiscoveryArtist) {
@@ -495,9 +508,12 @@ class DownloadsViewModel(
         filter: CatalogueFilter = CatalogueFilter()
     ) {
         randomSource = type
-        randomYear = year.takeIf { type in setOf(SearchType.SCENE, SearchType.DEMOZOO) }
-        randomFilter = filter
-        if (type in setOf(SearchType.ARTIST, SearchType.TITLE) && filter == CatalogueFilter()) {
+        randomYear = year
+        val effectiveFilter = filter.forYear(year)
+        randomFilter = effectiveFilter
+        if (type in setOf(SearchType.ARTIST, SearchType.TITLE) &&
+            effectiveFilter == CatalogueFilter()
+        ) {
             getModuleById(-1)
             return
         }
@@ -506,12 +522,12 @@ class DownloadsViewModel(
                 it.copy(isLoading = true, isRandom = true, result = null, softError = null)
             }
             val fetched = when {
-                type == SearchType.DEMOZOO -> demozoo.random(year, filter)
+                type == SearchType.DEMOZOO -> demozoo.random(year, effectiveFilter)
 
-                type == SearchType.MODLAND -> publicCatalog.randomModland(filter)
+                type == SearchType.MODLAND -> publicCatalog.randomModland(effectiveFilter)
 
                 type in setOf(SearchType.TITLE, SearchType.ARTIST) -> try {
-                    val module = archiveCandidates(filter).randomOrNull()
+                    val module = archiveCandidates(effectiveFilter).randomOrNull()
                     Result.success(
                         SearchListResult(
                             module = listOfNotNull(module),
@@ -530,9 +546,9 @@ class DownloadsViewModel(
                     Result.failure(e)
                 }
 
-                year != null -> publicCatalog.randomSceneYear(year, filter)
+                year != null -> publicCatalog.randomSceneYear(year, effectiveFilter)
 
-                else -> publicCatalog.randomScene(filter)
+                else -> publicCatalog.randomScene(effectiveFilter)
             }
             fetched.fold(
                 onSuccess = { list ->
@@ -692,17 +708,33 @@ class DownloadsViewModel(
         if (moduleResultState.value.isPreviewing) return null
         moduleResultState.update { it.copy(isPreviewing = true) }
         try {
-            val saved = findModuleUri(module)
+            val saved = withContext(Dispatchers.IO) {
+                try {
+                    val uri = findModuleUri(module)
+                    val info = ModInfo()
+                    if (uri != null && saf.testModule(uri, info)) {
+                        ModuleEntity(
+                            filePath = uri.toString(),
+                            filename = module.downloadFilename,
+                            fileExtension = module.format.lowercase(),
+                            fileSize = module.bytes.toLong(),
+                            isValidModule = true,
+                            moduleName = info.name.trim().ifBlank { module.songtitle },
+                            moduleType = info.type.trim().ifBlank { module.format },
+                        )
+                    } else {
+                        null
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null // Revoked SAF grant or stale file must not disable online playback.
+                }
+            }
             if (saved != null) {
-                return ModuleEntity(
-                    filePath = saved.toString(),
-                    filename = module.downloadFilename,
-                    fileExtension = module.downloadFilename.substringAfterLast('.', ""),
-                    fileSize = module.bytes.toLong(),
-                    isValidModule = true,
-                    moduleName = module.songtitle,
-                    moduleType = module.format,
-                ).also { listeningHistory.register(it.filePath, module) }
+                return saved.also {
+                    listeningHistory.register(it.filePath, module)
+                }
             }
             return onlineCache.prepare(module) {
                 player.queueFlow.value.mapTo(mutableSetOf()) { it.filePath }
@@ -817,11 +849,17 @@ class DownloadsViewModel(
     /** SAF queries: keep off the main thread. */
     private suspend fun findModuleUri(module: Module): Uri? = withContext(Dispatchers.IO) {
         val rootUri = (lastDirectory.firstOrNull() ?: return@withContext null).toUri()
-        saf.findDownloadedModule(
-            rootUri = rootUri,
-            artist = module.artist,
-            filename = module.downloadFilename,
-            downloadRoot = module.downloadRoot,
-        )
+        try {
+            saf.findDownloadedModule(
+                rootUri = rootUri,
+                artist = module.artist,
+                filename = module.downloadFilename,
+                downloadRoot = module.downloadRoot,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
     }
 }

@@ -39,6 +39,8 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
     var wave by remember { mutableStateOf(FloatArray(512)) }
     var showWave by rememberSaveable { mutableStateOf(false) }
     var showWaterfall by rememberSaveable { mutableStateOf(false) }
+    var showPhase by rememberSaveable { mutableStateOf(false) }
+    val waveformMode = showWave || showPhase
     var waterfall by remember { mutableStateOf<List<FloatArray>>(emptyList()) }
     var displayedRate by remember { mutableIntStateOf(48000) }
     val color = MaterialTheme.colorScheme.primary
@@ -48,7 +50,7 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
         Player.setSpectrumCapture(true)
         onDispose { Player.setSpectrumCapture(false) }
     }
-    LaunchedEffect(isPlaying, showWave, showWaterfall) {
+    LaunchedEffect(isPlaying, showWave, showWaterfall, showPhase) {
         val samples = ShortArray(FFT_SAMPLES * 2)
         val left = ShortArray(FFT_SAMPLES)
         val right = ShortArray(FFT_SAMPLES)
@@ -56,9 +58,9 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
             val (rate, next) = withContext(Dispatchers.Default) {
                 val rate = Player.readSpectrumStereo(samples)
                 rate to when {
-                    rate <= 0 -> FloatArray(if (showWave) 512 else BAND_COUNT)
+                    rate <= 0 -> FloatArray(if (waveformMode) 512 else BAND_COUNT)
 
-                    showWave -> stereoWaveform(samples, rate)
+                    waveformMode -> stereoWaveform(samples, rate)
 
                     else -> {
                         for (i in left.indices) {
@@ -72,7 +74,7 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
                 }
             }
             if (rate > 0) displayedRate = rate
-            if (showWave) {
+            if (waveformMode) {
                 wave = next
             } else {
                 // Fast attack and slower release, without fabricating energy in silent bands.
@@ -92,10 +94,11 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
-                selected = !showWave && !showWaterfall,
+                selected = !showWave && !showWaterfall && !showPhase,
                 onClick = {
                     showWave = false
                     showWaterfall = false
+                    showPhase = false
                 },
                 label = { Text(stringResource(R.string.spectrum_bars)) },
             )
@@ -104,6 +107,7 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
                 onClick = {
                     showWave = true
                     showWaterfall = false
+                    showPhase = false
                 },
                 label = { Text(stringResource(R.string.spectrum_waveform)) },
             )
@@ -112,9 +116,19 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
                 onClick = {
                     showWave = false
                     showWaterfall = true
+                    showPhase = false
                     waterfall = emptyList()
                 },
                 label = { Text(stringResource(R.string.spectrum_waterfall)) },
+            )
+            FilterChip(
+                selected = showPhase,
+                onClick = {
+                    showPhase = true
+                    showWave = false
+                    showWaterfall = false
+                },
+                label = { Text(stringResource(R.string.spectrum_phase)) },
             )
         }
         Canvas(Modifier.weight(1f).fillMaxWidth()) {
@@ -137,6 +151,31 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
                         style = Stroke((1f + depth) * 1.dp.toPx()),
                     )
                 }
+                return@Canvas
+            }
+            if (showPhase) {
+                // Stereo vectorscope: x = side, y = mid. Mono forms a vertical line.
+                val radius = size.minDimension * 0.46f
+                val origin = center
+                drawLine(
+                    trackColor,
+                    origin.copy(x = origin.x - radius),
+                    origin.copy(x = origin.x + radius)
+                )
+                drawLine(
+                    trackColor,
+                    origin.copy(y = origin.y - radius),
+                    origin.copy(y = origin.y + radius)
+                )
+                drawCircle(trackColor, radius, origin, style = Stroke(1.dp.toPx()))
+                val path = Path()
+                for (index in 0 until wave.size / 2) {
+                    val phase = stereoPhasePoint(wave[index * 2], wave[index * 2 + 1])
+                    val x = origin.x + phase.first * radius
+                    val y = origin.y - phase.second * radius
+                    if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                drawPath(path, color, style = Stroke(1.25.dp.toPx()))
                 return@Canvas
             }
             if (showWave) {
@@ -184,7 +223,7 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
                 }
             }
         }
-        if (!showWave) {
+        if (!waveformMode) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 val high = min(16000.0, displayedRate / 2.0).coerceAtLeast(40.0)
                 for (i in 0..4) {
@@ -194,6 +233,12 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
                 }
             }
         }
+        if (showPhase) {
+            Text(
+                stringResource(R.string.spectrum_phase_axes),
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
         if (showWave) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("L", color = color)
@@ -202,6 +247,9 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
         }
     }
 }
+
+internal fun stereoPhasePoint(left: Float, right: Float): Pair<Float, Float> =
+    (left - right) * 0.5f to (left + right) * 0.5f
 
 /** A shared 24 ms stereo window, triggered by a rising zero crossing. */
 internal fun stereoWaveform(samples: ShortArray, rate: Int): FloatArray {

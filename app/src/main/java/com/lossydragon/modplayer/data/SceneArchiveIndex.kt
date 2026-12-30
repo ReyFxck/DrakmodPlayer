@@ -1,6 +1,7 @@
 package com.lossydragon.modplayer.data
 
 import com.lossydragon.modplayer.model.Module
+import com.lossydragon.modplayer.util.catalogueSearchKey
 import java.io.BufferedReader
 import kotlinx.serialization.Serializable
 
@@ -15,13 +16,44 @@ data class CatalogueFilter(
     val genre: String = "",
     val artist: String = ""
 ) {
-    fun accepts(module: Module): Boolean =
-        (artist.isBlank() || module.artist.contains(artist, ignoreCase = true)) &&
-            (genre.isBlank() || module.genretext.trim().equals(genre, ignoreCase = true)) &&
-            (fromYear == null || (module.date.take(4).toIntOrNull() ?: 0) >= fromYear) &&
-            (toYear == null || (module.date.take(4).toIntOrNull() ?: Int.MAX_VALUE) <= toYear) &&
+    fun accepts(module: Module): Boolean {
+        val year = if (fromYear != null || toYear != null) catalogueYear(module.date) else null
+        val artistMatches = artist.isBlank() || run {
+            val key = catalogueSearchKey(artist)
+            val artists = module.artistInfo.artist.map { it.alias } +
+                module.artistInfo.guessedArtistList + module.artist
+            artists.any { catalogueSearchKey(it).contains(key) }
+        }
+        return artistMatches &&
+            (
+                genre.isBlank() ||
+                    catalogueSearchKey(module.genretext) == catalogueSearchKey(genre)
+                ) &&
+            (fromYear == null || (year != null && year >= fromYear)) &&
+            (toYear == null || (year != null && year <= toYear)) &&
             (format.isBlank() || module.format.equals(format, ignoreCase = true)) &&
             (maxKiB <= 0 || (module.bytes > 0 && module.bytes.toLong() <= maxKiB.toLong() * 1024L))
+    }
+
+    fun forYear(year: Int?): CatalogueFilter =
+        if (year == null) this else copy(fromYear = year, toYear = year)
+}
+
+private val leadingYear = Regex("[0-9]{4}([-/].*)?")
+private val trailingYear = Regex("[0-9]{1,2}[-/][0-9]{1,2}[-/][0-9]{4}")
+
+/** Accept an explicit catalogue/event year, never a guessed year from a filename. */
+internal fun catalogueYear(date: String): Int? {
+    val text = date.trim()
+    val year = when {
+        text.matches(leadingYear) -> text.take(4).toIntOrNull()
+
+        text.matches(trailingYear) ->
+            text.takeLast(4).toIntOrNull()
+
+        else -> null
+    }
+    return year?.takeIf { it in 1987..2100 }
 }
 
 private const val MAX_INDEX_CHARS = 64L * 1024 * 1024

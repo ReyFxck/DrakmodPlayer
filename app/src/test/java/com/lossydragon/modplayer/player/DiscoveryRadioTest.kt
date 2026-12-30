@@ -27,9 +27,9 @@ class DiscoveryRadioTest {
         val a = Module(url = "https://files.scene.org/get/a.mod")
         val b = Module(url = "https://files.scene.org/get/b.xm")
         val c = Module(url = "https://files.scene.org/get/c.it")
-        assertEquals(listOf(b, c, a), avoidImmediateRepeat(listOf(a, b, c), a.url))
-        assertEquals(listOf(a, b, c), avoidImmediateRepeat(listOf(a, b, c), c.url))
-        assertEquals(listOf(a), avoidImmediateRepeat(listOf(a), a.url))
+        assertEquals(listOf(b, c, a), avoidImmediateRepeat(listOf(a, b, c), a.radioKey))
+        assertEquals(listOf(a, b, c), avoidImmediateRepeat(listOf(a, b, c), c.radioKey))
+        assertEquals(listOf(a), avoidImmediateRepeat(listOf(a), a.radioKey))
     }
 
     @Test
@@ -41,5 +41,32 @@ class DiscoveryRadioTest {
         assertEquals(archive.discoveryKey, sameArchive.discoveryKey)
         assertNotEquals(scene.discoveryKey, modland.discoveryKey)
         assertNotEquals(archive.discoveryKey, scene.discoveryKey)
+    }
+
+    @Test
+    fun mixedStationsAlternateSourcesAndDeduplicateCanonicalDownloads() {
+        val scene = Module(url = "https://files.scene.org/get/a.mod")
+        val mirror = Module(url = "https://archive.scene.org/pub/a.mod#name")
+        val archive = Module(url = "https://modarchive.org/b.it")
+        val second = Module(url = "https://files.scene.org/get/c.xm")
+        assertEquals(
+            listOf(scene, archive, second),
+            interleaveRadioSources(listOf(listOf(scene, second), listOf(mirror, archive))),
+        )
+    }
+
+    @Test
+    fun aRefreshedStationPrefersNewTracksOverKnownOnes() {
+        val a = Module(url = "https://modland.com/a.mod")
+        val b = Module(url = "https://modland.com/b.mod")
+        val c = Module(url = "https://modland.com/c.mod")
+        assertEquals(
+            listOf(c),
+            preferNewRadioTracks(listOf(a, b, c), setOf(a.radioKey, b.radioKey), b.radioKey)
+        )
+        assertEquals(
+            listOf(b, a),
+            preferNewRadioTracks(listOf(a, b), setOf(a.radioKey, b.radioKey), a.radioKey)
+        )
     }
 }

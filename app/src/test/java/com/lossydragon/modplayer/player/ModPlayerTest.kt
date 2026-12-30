@@ -564,6 +564,22 @@ class ModPlayerTest {
         assertEquals(Player.STATE_IDLE, player.playbackState)
     }
 
+    @Test
+    fun `closing playback clears the station queue and persistence`() {
+        player.reserveRadio(42L)
+        assertTrue(player.startRadio(42L, files[0]))
+        await("station playing") { player.isRadioPlaying(42L, files[0].filePath) }
+        player.repeatMode = Player.REPEAT_MODE_ONE
+        player.shuffleModeEnabled = true
+        assertEquals(Player.REPEAT_MODE_OFF, player.repeatMode)
+        assertFalse(player.shuffleModeEnabled)
+        player.closePlayback()
+        await("station cleared") { player.mediaItemCount == 0 && prefs.clearCount > 0 }
+        assertFalse(player.hasRadio(42L))
+        assertFalse(player.playWhenReady)
+        assertNull(prefs.savedQueueJson)
+    }
+
     // --- queue edits --------------------------------------------------------------------
 
     @Test

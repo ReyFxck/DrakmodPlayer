@@ -4,6 +4,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import com.lossydragon.modplayer.data.OnlineModuleCache
 import com.lossydragon.modplayer.model.Module
+import com.lossydragon.modplayer.model.discoveryKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,18 +47,22 @@ class DiscoveryRadio(
         onStarted: () -> Unit,
         onError: (String) -> Unit
     ) {
-        stop()
+        stop(clearPlayback = false)
+        // Discard the old queue so that play/next cannot resume local music while
+        // the new online station is still looking for a matching track.
+        if (player.queueFlow.value.isNotEmpty()) player.closePlayback()
         val session = ++generation
         player.reserveRadio(session)
         _status.value = RadioStatus(RadioPhase.CATALOGUE)
         job = scope.launch {
             try {
                 var candidates = withTimeoutOrNull(90_000) { loadCandidates() }
-                    ?.distinctBy { it.url }?.shuffled()
+                    ?.distinctBy { it.radioKey }
                     ?: error("Radio catalogue timed out")
                 require(candidates.isNotEmpty()) { "No modules match this station" }
                 var remaining = prioritizeFirstRadioTrack(candidates).iterator()
                 var lastUrl = ""
+                val played = linkedSetOf<String>()
                 var started = false
                 val rejected = mutableSetOf<String>()
                 var consecutiveFailures = 0
@@ -68,14 +73,19 @@ class DiscoveryRadio(
                     }
                     if (!remaining.hasNext()) {
                         if (refreshCandidates) {
-                            candidates = withTimeoutOrNull(90_000) { loadCandidates() }
-                                ?.distinctBy { it.url }
-                                ?: error("Radio catalogue timed out")
-                            rejected.retainAll(candidates.map { it.url }.toSet())
+                            // Try a fresh result before reusing the previous batch.
+                            // Failed/empty refreshes never substitute the local music library.
+                            val refreshed = withTimeoutOrNull(90_000) { loadCandidates() }
+                                ?.distinctBy { it.radioKey }
+                            if (!refreshed.isNullOrEmpty()) candidates = refreshed
+                            rejected.retainAll(candidates.map { it.radioKey }.toSet())
                         }
-                        val next = candidates.filterNot { it.url in rejected }.shuffled()
-                        require(next.isNotEmpty()) { "No playable modules remain in this station" }
-                        remaining = avoidImmediateRepeat(next, lastUrl).iterator()
+                        val available = candidates.filterNot { it.radioKey in rejected }
+                        require(available.isNotEmpty()) {
+                            "No playable modules remain in this station"
+                        }
+                        val next = preferNewRadioTracks(available, played, lastUrl)
+                        remaining = next.iterator()
                     }
                     val module = remaining.next()
                     if (!started) {
@@ -94,9 +104,9 @@ class DiscoveryRadio(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
-                        rejected.add(module.url)
+                        rejected.add(module.radioKey)
                         consecutiveFailures++
-                        require(rejected.size < candidates.size && consecutiveFailures < 5) {
+                        require(consecutiveFailures < 12) {
                             "Radio could not download a playable module"
                         }
                         delay(500)
@@ -123,10 +133,10 @@ class DiscoveryRadio(
                                     )
                             ) {
                                 player.stop()
-                                rejected.add(module.url)
+                                rejected.add(module.radioKey)
                                 consecutiveFailures++
                                 require(
-                                    rejected.size < candidates.size && consecutiveFailures < 5
+                                    consecutiveFailures < 12
                                 ) {
                                     "Radio could not start a playable module"
                                 }
@@ -144,7 +154,9 @@ class DiscoveryRadio(
                     }
                     if (!accepted) break
                     consecutiveFailures = 0
-                    lastUrl = module.url
+                    lastUrl = module.radioKey
+                    played.add(lastUrl)
+                    if (played.size > 512) played.remove(played.first())
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -167,20 +179,22 @@ class DiscoveryRadio(
         }
     }
 
-    fun stop() {
-        if (player.hasRadio(generation) && _status.value.phase == RadioPhase.STARTING) {
-            player.stop()
-        }
+    fun stop(clearPlayback: Boolean = true) {
+        val ownsQueue = player.hasRadio(generation)
         player.endRadio(generation)
         generation++
         job?.cancel()
         job = null
         _status.value = RadioStatus()
+        if (ownsQueue && clearPlayback) player.closePlayback()
     }
 }
 
+internal val Module.radioKey: String
+    get() = downloadUrl.substringBefore('#').ifBlank { discoveryKey }
+
 internal fun avoidImmediateRepeat(modules: List<Module>, lastUrl: String): List<Module> =
-    if (modules.size > 1 && modules.first().url == lastUrl) {
+    if (modules.size > 1 && modules.first().radioKey == lastUrl) {
         modules.drop(1) + modules.first()
     } else {
         modules
@@ -193,5 +207,35 @@ internal fun prioritizeFirstRadioTrack(modules: List<Module>): List<Module> {
         listOf(modules[first]) + modules.take(first) + modules.drop(first + 1)
     } else {
         modules
+    }
+}
+
+/** A station visits previously unheard catalogue entries first, without permanently banning repeats. */
+internal fun preferNewRadioTracks(
+    modules: List<Module>,
+    played: Set<String>,
+    lastUrl: String
+): List<Module> {
+    val fresh = modules.filterNot { it.radioKey in played }
+    val known = modules.filter { it.radioKey in played }
+    return avoidImmediateRepeat(fresh.ifEmpty { known }, lastUrl)
+}
+
+/** Alternate bounded source lists rather than letting the biggest index dominate the station. */
+internal fun interleaveRadioSources(sources: List<List<Module>>): List<Module> {
+    val iterators = sources.map { it.iterator() }
+    val seen = hashSetOf<String>()
+    return buildList {
+        while (iterators.any { it.hasNext() }) {
+            iterators.forEach { iterator ->
+                while (iterator.hasNext()) {
+                    val item = iterator.next()
+                    if (seen.add(item.radioKey)) {
+                        add(item)
+                        break
+                    }
+                }
+            }
+        }
     }
 }

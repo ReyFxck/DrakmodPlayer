@@ -78,7 +78,8 @@ class PlayerEngine(
         field = MutableSharedFlow<EngineEvent>(extraBufferCapacity = 16)
 
     /** Filled by [getPatternData] on UI threads, cleared on load; hence concurrent. */
-    private val patternCache = ConcurrentHashMap<Int, PatternData>()
+    @Volatile
+    private var patternCache = ConcurrentHashMap<Int, PatternData>()
 
     @Volatile
     private var isRepeatOne = false
@@ -182,6 +183,7 @@ class PlayerEngine(
         val p = prefs()
         Timber.d("load: '${file.filename}' backend=${p.backend} initialized=$initialized")
         if (initialized && playingFlow.value) Player.fadeOutForTransition()
+        patternCache = ConcurrentHashMap()
         for (backend in p.backend.playbackOrder()) {
             selectBackend(backend)
             reopenAudioIfConfigChanged(p.audio)
@@ -256,6 +258,7 @@ class PlayerEngine(
     /** Keeps the Oboe stream open and silent so the DAC never deactivates (no pop). */
     override fun stop() {
         Timber.d("stop: initialized=$initialized")
+        patternCache = ConcurrentHashMap()
         joinPollThread()
         if (initialized) {
             Player.endPlayer()
@@ -269,6 +272,7 @@ class PlayerEngine(
 
     override fun recoverFromDisconnect() {
         Timber.w("recoverFromDisconnect: initialized=$initialized")
+        patternCache = ConcurrentHashMap()
         joinPollThread()
         deinit()
         playingFlow.value = false
@@ -317,9 +321,10 @@ class PlayerEngine(
         post { if (initialized) applyVolume(prefs().volume) }
     }
 
-    override fun getPatternData(patternIndex: Int): PatternData =
-        patternCache[patternIndex] ?: run {
-            val numCh = modVarsFlow.value.chn
+    override fun getPatternData(patternIndex: Int): PatternData {
+        val cache = patternCache
+        return cache[patternIndex] ?: run {
+            val numCh = modVarsFlow.value.chn.coerceIn(0, MAX_CHANNELS)
             val numRows = Player.getPatternRows(patternIndex)
             // Not cached: a race with module teardown can yield 0 rows for a valid pattern.
             if (numCh == 0 || numRows <= 0) return PatternData()
@@ -332,6 +337,8 @@ class PlayerEngine(
             val fx2p = ByteArray(MAX_CHANNELS)
 
             val cells = List(numRows) { row ->
+                // A different module may have loaded during the previous JNI call.
+                if (cache !== patternCache) return PatternData()
                 Player.getPatternRow(patternIndex, row, notes, ins, fxt, fxp, fx2t, fx2p)
                 List(numCh) { ch ->
                     NoteCell(
@@ -345,13 +352,15 @@ class PlayerEngine(
                 }.toImmutableList()
             }.toImmutableList()
 
+            if (cache !== patternCache) return PatternData()
             PatternData(
                 cells = cells,
                 numChannels = numCh,
                 numRows = numRows,
                 patternIndex = patternIndex
-            ).also { patternCache[patternIndex] = it }
+            ).also { cache[patternIndex] = it }
         }
+    }
 
     override fun getAudioStats(stats: AudioStats) = Player.getAudioStats(stats)
 
@@ -445,6 +454,7 @@ class PlayerEngine(
             return false
         }
         val mv = readModVars()
+        patternCache = ConcurrentHashMap()
         modVarsFlow.value = mv
         Timber.i(
             "loadModule: '${mv.modName}' type=${mv.modType} chn=${mv.chn} seq=${mv.miNumSequences}"
@@ -484,7 +494,7 @@ class PlayerEngine(
     }
 
     private fun clearModuleState() {
-        patternCache.clear()
+        patternCache = ConcurrentHashMap()
         currentSequenceFlow.value = 0
         modVarsFlow.value = ModVars()
         frameInfoFlow.value = FrameInfo()

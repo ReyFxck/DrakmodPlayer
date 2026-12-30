@@ -1,5 +1,8 @@
 package com.lossydragon.modplayer.data
 
+import com.lossydragon.modplayer.model.Artist
+import com.lossydragon.modplayer.model.ArtistInfo
+import com.lossydragon.modplayer.model.Module
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
@@ -109,5 +112,38 @@ class PublicModuleCatalogTest {
         assertNull(sceneModule("//other.example/song.xm", 1234))
         assertNull(sceneModule("/music/../song.xm", 1234))
         assertNull(sceneModule("/music/song.mod", 1))
+    }
+
+    @Test
+    fun requestedYearRangeExcludesUnknownDatesAndAcceptsKnownDateFormats() {
+        val filter = CatalogueFilter().forYear(2026)
+        assertEquals(true, filter.accepts(Module(date = "2026-12-03")))
+        assertEquals(true, filter.accepts(Module(date = "05/03/2026")))
+        assertEquals(false, filter.accepts(Module(date = "2025")))
+        assertEquals(false, filter.accepts(Module(date = "")))
+        assertEquals(false, CatalogueFilter(toYear = 2026).accepts(Module(date = "unknown")))
+        assertEquals(true, CatalogueFilter().accepts(Module(date = "")))
+    }
+
+    @Test
+    fun filtersMatchAccentedArtistAliasesAndRequireKnownSizes() {
+        val module = Module(
+            artistInfo = ArtistInfo(
+                artist = listOf(Artist(alias = "Álpha"), Artist(alias = "Béla"))
+            ),
+            genretext = "Électronic",
+            format = "IT",
+            bytes = 1024,
+        )
+        assertEquals(
+            true,
+            CatalogueFilter(
+                artist = "bela",
+                genre = "electronic",
+                format = "it",
+                maxKiB = 1
+            ).accepts(module)
+        )
+        assertEquals(false, CatalogueFilter(maxKiB = 1).accepts(module.copy(bytes = 0)))
     }
 }

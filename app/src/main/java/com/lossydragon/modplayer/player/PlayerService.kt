@@ -15,6 +15,7 @@ import com.lossydragon.modplayer.db.dao.ModuleDao
 import com.lossydragon.modplayer.db.dao.PlaylistDao
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -38,6 +39,7 @@ class PlayerService : MediaLibraryService() {
 
     private val player: ModPlayer by inject()
     private val engine: Engine by inject()
+    private val radio: DiscoveryRadio by inject()
     private val prefs: AppPreferences by inject()
     private val playlistDao: PlaylistDao by inject()
     private val modulesDao: ModuleDao by inject()
@@ -45,6 +47,7 @@ class PlayerService : MediaLibraryService() {
     private lateinit var mediaLibrarySession: MediaLibrarySession
 
     private var hasSubsongs = false
+    private var restoreJob: Job? = null
 
     /** Redraws the session buttons, which show the current modes. */
     private val modeListener = object : Player.Listener {
@@ -64,7 +67,8 @@ class PlayerService : MediaLibraryService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        val callback = AutoBrowseCallback(this, player, prefs, playlistDao, modulesDao, scope)
+        val callback =
+            AutoBrowseCallback(this, player, prefs, playlistDao, modulesDao, scope, ::closePlayback)
         mediaLibrarySession = MediaLibrarySession.Builder(this, player, callback)
             .setId(getString(R.string.app_name) + "_session")
             .setSessionActivity(sessionActivity)
@@ -94,7 +98,7 @@ class PlayerService : MediaLibraryService() {
             }
         })
 
-        scope.launch(Dispatchers.Main) { player.restoreQueue() }
+        restoreJob = scope.launch(Dispatchers.Main) { player.restoreQueue() }
     }
 
     override fun onDestroy() {
@@ -109,8 +113,15 @@ class PlayerService : MediaLibraryService() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // Nothing to release here: stopSelf() leads to onDestroy(), which does it once.
-        if (!isPlaybackOngoing) stopSelf()
+        closePlayback()
+    }
+
+    private fun closePlayback() {
+        restoreJob?.cancel()
+        radio.stop(clearPlayback = false)
+        player.closePlayback()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = mediaLibrarySession
