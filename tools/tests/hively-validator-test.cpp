@@ -25,7 +25,9 @@ std::vector<uint8_t> fixture(bool hvl, bool instrument = false) {
     std::vector<uint8_t> ins(22, 0);
     ins[0] = 64;
     ins[1] = 4;
+    ins[2] = 1;
     ins[3] = 64;
+    ins[6] = 100;
     ins[5] = 32;
     ins[21] = 1;
     bytes.insert(bytes.end(), ins.begin(), ins.end());
@@ -70,4 +72,5 @@ int main() {
       (void)hively::validate(corrupt.data(), corrupt.size());
     }
   }
+  return 0;
 }

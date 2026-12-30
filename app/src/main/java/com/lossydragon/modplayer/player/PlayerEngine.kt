@@ -162,8 +162,12 @@ class PlayerEngine(
     @Volatile
     private var preciseSeek = false
 
+    @Volatile
+    private var crossfade = false
+
     init {
         prefs.getPreciseSeekFlow().onEach { preciseSeek = it }.launchIn(scope)
+        prefs.getCrossfadeFlow().onEach { crossfade = it }.launchIn(scope)
 
         // Settings that take effect on a running player are re-applied on every change.
         enginePrefs.filterNotNull().onEach { p ->
@@ -182,17 +186,33 @@ class PlayerEngine(
     override fun load(file: ModuleEntity): LoadResult {
         val p = prefs()
         Timber.d("load: '${file.filename}' backend=${p.backend} initialized=$initialized")
-        if (initialized && playingFlow.value) Player.fadeOutForTransition()
+        Player.clearCrossfade()
+        if (initialized && playingFlow.value && !paused) {
+            val overlap = if (crossfade && !isRepeatOne) {
+                val duration = modVarsFlow.value.sequenceDuration(
+                    currentSequenceFlow.value
+                ).toLong()
+                val remaining = (duration - positionMs.value).coerceIn(0L, 2000L)
+                Player.prepareCrossfade(if (duration > 0) remaining.toInt() else 2000)
+            } else {
+                false
+            }
+            if (!overlap) Player.fadeOutForTransition()
+        }
         patternCache = ConcurrentHashMap()
-        for (backend in p.backend.playbackOrder()) {
+        for (backend in p.backend.playbackOrder(file.fileExtension)) {
             selectBackend(backend)
             reopenAudioIfConfigChanged(p.audio)
-            stop()
-            if (!initialized && !initAudio(p)) return LoadResult.NO_AUDIO
+            stopForLoad()
+            if (!initialized && !initAudio(p)) {
+                Player.clearCrossfade()
+                return LoadResult.NO_AUDIO
+            }
             applyPreLoadSettings(p)
             if (loadModule(file)) return LoadResult.OK
             Timber.w("Decoder $backend rejected '${file.filename}'")
         }
+        Player.clearCrossfade()
         return LoadResult.UNPLAYABLE
     }
 
@@ -224,7 +244,10 @@ class PlayerEngine(
             return false
         }
         // startPlayer renders at once; hold it so nothing from the top of the module is heard.
-        if (startMs > 0L) Player.setPlaying(false)
+        if (startMs > 0L) {
+            Player.clearCrossfade()
+            Player.setPlaying(false)
+        }
         for (i in 0 until MAX_CHANNELS) Player.mute(i, 0)
         applyRuntimeSettings(p)
         if (startMs > 0L) {
@@ -245,18 +268,25 @@ class PlayerEngine(
     override fun pause() {
         if (!initialized) return
         paused = true
+        Player.clearCrossfade()
         Player.setPlaying(false)
         playingFlow.value = false
     }
 
     override fun seek(posMs: Int) {
         if (!initialized) return
+        Player.clearCrossfade()
         Player.seek(posMs, preciseSeek)
         positionMs.value = posMs.toLong()
     }
 
     /** Keeps the Oboe stream open and silent so the DAC never deactivates (no pop). */
     override fun stop() {
+        Player.clearCrossfade()
+        stopForLoad()
+    }
+
+    private fun stopForLoad() {
         Timber.d("stop: initialized=$initialized")
         patternCache = ConcurrentHashMap()
         joinPollThread()
@@ -291,6 +321,7 @@ class PlayerEngine(
 
     override fun setSequence(index: Int): Boolean {
         if (!initialized) return false
+        Player.clearCrossfade()
         val result = Player.setSequence(index)
         Timber.d("setSequence: index=$index result=$result")
         if (result) {
@@ -369,14 +400,18 @@ class PlayerEngine(
     private fun selectBackend(selected: RenderingBackend) {
         if (selected == Player.renderingBackend) return
         Timber.i("backend switch ${Player.renderingBackend} -> $selected")
-        if (initialized) release()
+        if (initialized) {
+            stopForLoad()
+            deinit()
+        }
         Player.switchBackend(selected)
     }
 
     private fun reopenAudioIfConfigChanged(wanted: AudioConfig) {
         if (!initialized || wanted == activeAudioConfig) return
         Timber.i("audio config changed $activeAudioConfig -> $wanted, reopening stream")
-        release()
+        stopForLoad()
+        deinit()
     }
 
     private fun initAudio(p: EnginePrefs): Boolean {

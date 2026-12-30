@@ -45,7 +45,8 @@ class DiscoveryRadio(
         loadCandidates: suspend () -> List<Module>,
         refreshCandidates: Boolean,
         onStarted: () -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        replayCandidates: Boolean = true
     ) {
         stop(clearPlayback = false)
         // Discard the old queue so that play/next cannot resume local music while
@@ -60,7 +61,15 @@ class DiscoveryRadio(
                     ?.distinctBy { it.radioKey }
                     ?: error("Radio catalogue timed out")
                 require(candidates.isNotEmpty()) { "No modules match this station" }
-                var remaining = prioritizeFirstRadioTrack(candidates).iterator()
+                var remaining = (
+                    if (replayCandidates) {
+                        prioritizeFirstRadioTrack(
+                            candidates
+                        )
+                    } else {
+                        candidates
+                    }
+                    ).iterator()
                 var lastUrl = ""
                 val played = linkedSetOf<String>()
                 var started = false
@@ -72,6 +81,7 @@ class DiscoveryRadio(
                         continue
                     }
                     if (!remaining.hasNext()) {
+                        if (!replayCandidates) break
                         if (refreshCandidates) {
                             // Try a fresh result before reusing the previous batch.
                             // Failed/empty refreshes never substitute the local music library.

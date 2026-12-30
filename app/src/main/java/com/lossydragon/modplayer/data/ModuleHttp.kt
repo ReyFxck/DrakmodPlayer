@@ -81,11 +81,11 @@ internal fun unsupportedModuleMessage(filename: String, prefix: ByteArray): Stri
         prefix.size >= 4 && prefix[0] == 'M'.code.toByte() &&
             prefix[1] == 'U'.code.toByte() && prefix[2] == 'S'.code.toByte() &&
             prefix[3] == 0x1a.toByte() ->
-            "This is a Doom MUS score, not a tracker module; it needs a different decoder"
+            "The Doom MUS score is invalid or unsupported"
 
         text.startsWith("<!doctype html", true) || text.startsWith("<html", true) ->
             "The download server returned an HTML page instead of a module"
 
-        else -> "Neither OpenMPT nor libxmp recognizes $filename as a playable tracker module"
+        else -> "None of the bundled decoders recognizes $filename as a playable tracker module"
     }
 }

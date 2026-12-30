@@ -58,7 +58,6 @@ fun DownloadSearchScreen(
     radioStatus: RadioStatus = RadioStatus(),
     onStartRadio: (DiscoveryStation, Int?, CatalogueFilter) -> Unit = { _, _, _ -> },
     onStopRadio: () -> Unit = {},
-    onBrowseStation: (DiscoveryStation, Int?, CatalogueFilter) -> Unit = { _, _, _ -> },
     hasDemozooKey: Boolean = false,
     onConfigureDemozoo: () -> Unit = {},
     onConfigureModArchive: () -> Unit = {},
@@ -66,6 +65,8 @@ fun DownloadSearchScreen(
     onSmartList: (SmartList) -> Unit = {},
     availableGenres: List<String> = emptyList(),
     onTopYear: (Int) -> Unit = {},
+    onLocalDuplicates: () -> Unit = {},
+    onBrowseStation: (DiscoveryStation, Int?, CatalogueFilter) -> Unit = { _, _, _ -> },
     listeningSummary: ListeningStats = ListeningStats()
 ) {
     val resource = LocalResources.current
@@ -97,23 +98,42 @@ fun DownloadSearchScreen(
         DiscoveryStation.MODLAND -> SearchType.MODLAND
         DiscoveryStation.MODARCHIVE -> SearchType.TITLE
         DiscoveryStation.DEMOZOO -> SearchType.DEMOZOO
+        DiscoveryStation.MIXED -> SearchType.ALL
         else -> null
     }
     val stationAvailable = when (station) {
-        DiscoveryStation.MODARCHIVE, DiscoveryStation.TOP, DiscoveryStation.REVIEWED,
-        DiscoveryStation.POPULAR, DiscoveryStation.MOST_FAVORITED -> hasApiKey
+        DiscoveryStation.MODARCHIVE,
+        DiscoveryStation.COMMUNITY_RATED,
+        DiscoveryStation.REVIEWER_RATED,
+        DiscoveryStation.POPULAR_RATED,
+        DiscoveryStation.FAVORITED_RATED -> hasApiKey
 
-        DiscoveryStation.DEMOZOO, DiscoveryStation.COMPETITIONS,
+        DiscoveryStation.DEMOZOO,
+        DiscoveryStation.COMPETITIONS,
         DiscoveryStation.NEW_RELEASES -> hasDemozooKey
+
         else -> true
     }
-    val yearValue = year.takeIf { it != 0 }
+    val yearValue = year.takeIf { it > 0 }
+    val decade = (-year).takeIf { year < 0 }
     val filter = CatalogueFilter(
         format = format,
-        maxKiB = if (station == DiscoveryStation.DEMOZOO) 0 else maxKiB,
-        fromYear = yearValue?.let { kotlin.math.abs(it) },
-        toYear = yearValue?.let { if (it < 0) -it + 9 else it },
-        podiumOnly = station == DiscoveryStation.DEMOZOO && podium,
+        maxKiB = if (station in
+            setOf(
+                DiscoveryStation.DEMOZOO,
+                DiscoveryStation.COMPETITIONS,
+                DiscoveryStation.NEW_RELEASES
+            )
+        ) {
+            0
+        } else {
+            maxKiB
+        },
+        fromYear = yearValue ?: decade?.coerceAtLeast(1987),
+        toYear = yearValue ?: decade?.plus(9)?.coerceAtMost(currentYear),
+        podiumOnly =
+        station == DiscoveryStation.COMPETITIONS ||
+            (station == DiscoveryStation.DEMOZOO && podium),
         genre = genre.trim(),
         artist = artist.trim(),
     )
@@ -156,8 +176,14 @@ fun DownloadSearchScreen(
                     if (presets.isEmpty()) Text(stringResource(R.string.discovery_no_stations))
                     presets.forEach { preset ->
                         val savedStation = DiscoveryStation.entries.firstOrNull {
-                            it.name ==
-                                preset.station
+                            it.name == when (preset.station) {
+                                "TOP" -> "COMMUNITY_RATED"
+                                "REVIEWED" -> "REVIEWER_RATED"
+                                "POPULAR" -> "POPULAR_RATED"
+                                "MOST_FAVORITED" -> "FAVORITED_RATED"
+                                "RECOMMENDED" -> "RECOMMENDED_ONLINE"
+                                else -> preset.station
+                            }
                         }
                         if (savedStation != null) {
                             ListItem(
@@ -170,7 +196,15 @@ fun DownloadSearchScreen(
                                 },
                                 modifier = Modifier.clickable {
                                     station = savedStation
-                                    year = preset.year ?: 0
+                                    year = preset.year ?: preset.filter.fromYear?.let { start ->
+                                        if (preset.filter.toYear !=
+                                            start
+                                        ) {
+                                            -(start / 10 * 10)
+                                        } else {
+                                            start
+                                        }
+                                    } ?: 0
                                     format = preset.filter.format
                                     maxKiB = preset.filter.maxKiB
                                     genre = preset.filter.genre
@@ -228,10 +262,34 @@ fun DownloadSearchScreen(
                             listeningSummary.tracks
                         )
                     )
-                    listeningSummary.formats.forEach { (name, count) -> Text("$name · $count") }
-                    listeningSummary.artists.forEach { (name, count) -> Text("$name · $count") }
-                    listeningSummary.sources.forEach { (name, count) -> Text("$name · $count") }
-                    listeningSummary.genres.forEach { (name, count) -> Text("$name · $count") }
+                    val sections = listOf(
+                        R.string.discovery_stats_formats to listeningSummary.formats,
+                        R.string.discovery_stats_artists to listeningSummary.artists,
+                        R.string.discovery_stats_genres to listeningSummary.genres,
+                        R.string.discovery_stats_sources to listeningSummary.sources,
+                        R.string.discovery_stats_decades to listeningSummary.decades,
+                        R.string.discovery_stats_months to listeningSummary.months,
+                    )
+                    sections.forEach { (label, entries) ->
+                        if (entries.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
+                            val max = entries.maxOf { it.second }.coerceAtLeast(1)
+                            entries.forEach { (name, count) ->
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(name, modifier = Modifier.weight(1f))
+                                    Text(count.toString())
+                                }
+                                LinearProgressIndicator(
+                                    progress = { count.toFloat() / max.toFloat() },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
                     TextButton(onClick = {
                         stats = false
                         onTopYear(listeningSummary.year)
@@ -369,8 +427,8 @@ fun DownloadSearchScreen(
                                 onClick = submit,
                                 modifier = Modifier.fillMaxWidth(),
                                 enabled =
-                                    query.trim().length >=
-                                        if (source == SearchType.ARTIST) 1 else MIN_QUERY
+                                query.trim().length >=
+                                    if (source == SearchType.ARTIST) 1 else MIN_QUERY
                             ) {
                                 Text(stringResource(R.string.discovery_tab_search))
                             }
@@ -388,7 +446,10 @@ fun DownloadSearchScreen(
                         CatalogueChoice(
                             label = stringResource(R.string.discovery_catalogue),
                             selected = stationLabel(station),
-                            options = DiscoveryStation.entries.map { it to stationLabel(it) },
+                            options = DiscoveryStation.entries.filterNot {
+                                it ==
+                                    DiscoveryStation.TOP
+                            }.map { it to stationLabel(it) },
                             onSelect = {
                                 station = it
                                 year = 0
@@ -406,13 +467,12 @@ fun DownloadSearchScreen(
                             if (station != DiscoveryStation.MODLAND) {
                                 CatalogueChoice(
                                     label = stringResource(R.string.discovery_year),
-                                    selected = yearValue?.let {
-                                        if (it < 0) "${-it}s" else it.toString()
-                                    } ?: any,
-                                    options =
-                                        listOf(0 to any) +
-                                            listOf(2020, 2010, 2000, 1990, 1980).map { -it to "${it}s" } +
-                                            (currentYear downTo 1987).map { it to it.toString() },
+                                    selected =
+                                    yearValue?.toString() ?: decade?.let { "${it}s" } ?: any,
+                                    options = listOf(0 to any) +
+                                        ((currentYear / 10 * 10) downTo 1980 step 10)
+                                            .map { -it to "${it}s" } +
+                                        (currentYear downTo 1987).map { it to it.toString() },
                                     onSelect = { year = it },
                                     modifier = Modifier.weight(1f),
                                 )
@@ -421,11 +481,11 @@ fun DownloadSearchScreen(
                                 label = stringResource(R.string.discovery_format_filter),
                                 selected = format.ifBlank { any },
                                 options =
-                                    listOf("" to any) +
-                                        trackerExtensions.sorted().map {
-                                            it.uppercase() to
-                                                it.uppercase()
-                                        },
+                                listOf("" to any) +
+                                    trackerExtensions.sorted().map {
+                                        it.uppercase() to
+                                            it.uppercase()
+                                    },
                                 onSelect = { format = it },
                                 modifier = Modifier.weight(1f),
                             )
@@ -436,7 +496,13 @@ fun DownloadSearchScreen(
                             Text(stringResource(R.string.discovery_filters))
                         }
                         if (showFilters) {
-                            if (station != DiscoveryStation.DEMOZOO) {
+                            if (station !in
+                                setOf(
+                                    DiscoveryStation.DEMOZOO,
+                                    DiscoveryStation.COMPETITIONS,
+                                    DiscoveryStation.NEW_RELEASES
+                                )
+                            ) {
                                 CatalogueChoice(
                                     label = stringResource(R.string.discovery_size_filter),
                                     selected = if (maxKiB == 0) any else "$maxKiB KiB",
@@ -454,7 +520,14 @@ fun DownloadSearchScreen(
                             }, label = {
                                 Text(stringResource(R.string.discovery_filter_artist))
                             }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            if (availableGenres.isNotEmpty()) {
+                            if (availableGenres.isNotEmpty() && station !in setOf(
+                                    DiscoveryStation.SCENE,
+                                    DiscoveryStation.MODLAND,
+                                    DiscoveryStation.DEMOZOO,
+                                    DiscoveryStation.NEW_RELEASES,
+                                    DiscoveryStation.COMPETITIONS
+                                )
+                            ) {
                                 CatalogueChoice(
                                     label = stringResource(R.string.discovery_filter_genre),
                                     selected = genre.ifBlank { any },
@@ -487,12 +560,13 @@ fun DownloadSearchScreen(
                         }
                         if (!stationAvailable) {
                             Button(
-                                onClick = if (station in setOf(
+                                onClick = if (station in
+                                    setOf(
                                         DiscoveryStation.MODARCHIVE,
-                                        DiscoveryStation.TOP,
-                                        DiscoveryStation.REVIEWED,
-                                        DiscoveryStation.POPULAR,
-                                        DiscoveryStation.MOST_FAVORITED,
+                                        DiscoveryStation.COMMUNITY_RATED,
+                                        DiscoveryStation.REVIEWER_RATED,
+                                        DiscoveryStation.POPULAR_RATED,
+                                        DiscoveryStation.FAVORITED_RATED
                                     )
                                 ) {
                                     onConfigureModArchive
@@ -513,10 +587,15 @@ fun DownloadSearchScreen(
                                     stringResource(R.string.discovery_tracks),
                                     true,
                                     {
-                                        if (yearValue != null && yearValue > 0 &&
-                                            randomType in setOf(SearchType.SCENE, SearchType.DEMOZOO)
+                                        if (yearValue != null &&
+                                            randomType in
+                                            setOf(SearchType.SCENE, SearchType.DEMOZOO)
                                         ) {
-                                            onCatalogueYear(requireNotNull(randomType), yearValue, filter)
+                                            onCatalogueYear(
+                                                requireNotNull(randomType),
+                                                yearValue,
+                                                filter
+                                            )
                                         } else {
                                             onBrowseStation(station, yearValue, filter)
                                         }
@@ -528,13 +607,7 @@ fun DownloadSearchScreen(
                                         Icons.Default.Shuffle,
                                         stringResource(R.string.random),
                                         true,
-                                        {
-                                            onRandomFiltered(
-                                                randomType,
-                                                yearValue?.takeIf { it > 0 },
-                                                filter,
-                                            )
-                                        },
+                                        { onRandomFiltered(randomType, yearValue, filter) },
                                         Modifier.weight(1f),
                                     )
                                 }
@@ -598,21 +671,26 @@ fun DownloadSearchScreen(
                                 Icons.Default.Person,
                                 onFavoriteArtists
                             ),
-                            Triple(R.string.discovery_unplayed, Icons.Default.Favorite, {
-                                onSmartList(SmartList.UNPLAYED)
-                            }),
-                            Triple(R.string.discovery_rediscover, Icons.Default.History, {
-                                onSmartList(SmartList.REDISCOVER)
-                            }),
-                            Triple(R.string.discovery_duplicates, Icons.Default.LibraryMusic, {
-                                onSmartList(SmartList.DUPLICATES)
-                            }),
                             Triple(R.string.discovery_recent, Icons.Default.History, {
                                 onSmartList(SmartList.RECENT)
                             }),
                             Triple(R.string.discovery_recommended, Icons.Default.AutoAwesome, {
                                 onSmartList(SmartList.RECOMMENDED)
                             }),
+                            Triple(R.string.discovery_unplayed, Icons.Default.LibraryMusic, {
+                                onSmartList(SmartList.UNPLAYED)
+                            }),
+                            Triple(R.string.discovery_rediscover, Icons.Default.History, {
+                                onSmartList(SmartList.REDISCOVER)
+                            }),
+                            Triple(R.string.discovery_duplicates, Icons.Default.ContentCopy, {
+                                onSmartList(SmartList.DUPLICATES)
+                            }),
+                            Triple(
+                                R.string.discovery_local_duplicates,
+                                Icons.Default.Folder,
+                                onLocalDuplicates
+                            ),
                         )
                         Surface(
                             shape = MaterialTheme.shapes.extraLarge,
@@ -649,29 +727,15 @@ fun DownloadSearchScreen(
 
 @Composable
 private fun catalogueLabel(type: SearchType): String = when (type) {
-    SearchType.ALL -> stringResource(R.string.discovery_all_catalogues)
     SearchType.MODLAND -> "Modland"
     SearchType.SCENE -> "Scene.org"
     SearchType.DEMOZOO -> "Demozoo"
+    SearchType.ALL -> stringResource(R.string.discovery_all_catalogues)
     else -> "Mod Archive"
 }
 
 @Composable
-private fun stationLabel(station: DiscoveryStation): String = when (station) {
-    DiscoveryStation.SCENE -> "Scene.org"
-    DiscoveryStation.MODLAND -> "Modland"
-    DiscoveryStation.MODARCHIVE -> "Mod Archive"
-    DiscoveryStation.DEMOZOO -> "Demozoo"
-    DiscoveryStation.FAVORITES -> stringResource(R.string.discovery_favorites)
-    DiscoveryStation.TOP -> stringResource(R.string.discovery_catalogue_top)
-    DiscoveryStation.RECENT -> stringResource(R.string.discovery_recent)
-    DiscoveryStation.LOCAL_GENRE -> stringResource(R.string.discovery_local_genres)
-    DiscoveryStation.MIXED -> stringResource(R.string.discovery_mixed_radio)
-    DiscoveryStation.RECOMMENDED -> stringResource(R.string.discovery_new_recommendations)
-    DiscoveryStation.REVIEWED, DiscoveryStation.POPULAR, DiscoveryStation.MOST_FAVORITED,
-    DiscoveryStation.COMPETITIONS, DiscoveryStation.NEW_RELEASES, DiscoveryStation.UNPLAYED,
-    DiscoveryStation.REDISCOVER -> stringResource(stationTitle(station))
-}
+private fun stationLabel(station: DiscoveryStation): String = stringResource(stationTitle(station))
 
 @Composable
 private fun <T> CatalogueChoice(

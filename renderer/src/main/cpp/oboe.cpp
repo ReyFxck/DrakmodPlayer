@@ -1,10 +1,13 @@
 #include "audio.h"
 #include "audio-eq.h"
+#include "crossfade.h"
 #include "log.h"
 #include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <memory>
+#include <array>
+#include <vector>
 #include <oboe/Oboe.h>
 #include <pthread.h>
 #include <sched.h>
@@ -42,6 +45,21 @@ static std::atomic<bool> fade_out(false);
 static std::atomic<bool> fade_silent(false);
 static uint32_t audio_fade_generation = 0;
 static int32_t gain_q16 = 0;
+
+// The outgoing decoder renders its remaining PCM before it is destroyed. The
+// audio thread overlaps that independent signal with the incoming decoder.
+static std::vector<int32_t> crossfade_tail;
+static size_t crossfade_offset = 0;
+static int crossfade_rate = 0, crossfade_channels = 0;
+template<class Sample>
+static void mix_crossfade(Sample* pcm, int frames, int channels, int rate) {
+  if (crossfade_offset >= crossfade_tail.size()) return;
+  if (channels != crossfade_channels || rate != crossfade_rate) {
+    crossfade_offset = crossfade_tail.size();
+    return;
+  }
+  drak::mixOverlap(pcm, frames, channels, crossfade_tail.data(), crossfade_tail.size(), crossfade_offset);
+}
 
 template<typename Sample>
 static void apply_transition(Sample* pcm, int frames, int channels, int rate) {
@@ -213,6 +231,13 @@ public:
       clock_gettime(CLOCK_MONOTONIC, &t0);
       int ret = callback(audioData, numFrames, numChannels, bytesPerSample);
       if (ret >= 0) {
+        if (crossfade_offset < crossfade_tail.size()) {
+          // The crossfade itself is the transition; do not attenuate it twice.
+          audio_fade_generation = fade_generation.load(std::memory_order_acquire);
+          gain_q16 = 65536;
+          if (bytesPerSample == 4) mix_crossfade(static_cast<int32_t*>(audioData), numFrames, numChannels, audioStream->getSampleRate());
+          else mix_crossfade(static_cast<int16_t*>(audioData), numFrames, numChannels, audioStream->getSampleRate());
+        }
         const uint32_t controls = get_audio_eq();
         if (bytesPerSample == 4) {
           equalizer.process(static_cast<int32_t*>(audioData), numFrames, numChannels,
@@ -284,6 +309,51 @@ int pause_render() {
   bool was = playing.exchange(false, std::memory_order_seq_cst);
   wait_for_callback();
   return was ? 1 : 0;
+}
+
+// Controller thread only, after draining the actual callback. Allocate before
+// stopping playback, and render in ordinary burst-sized chunks.
+int prepare_crossfade(int milliseconds) {
+  clear_crossfade();
+  if (milliseconds <= 0 || !playing.load() || module_ended.load()) return 0;
+  lock();
+  auto stream = audio_stream;
+  unlock();
+  if (!stream) return 0;
+  const int rate = stream->getSampleRate();
+  const int channels = stream->getChannelCount();
+  const int bytes = stream->getFormat() == oboe::AudioFormat::I32 ? 4 : 2;
+  if (rate < 8000 || rate > 192000 || channels < 1 || channels > 2) return 0;
+  const int target = rate * std::clamp(milliseconds, 0, 3000) / 1000;
+  std::vector<int32_t> captured(static_cast<size_t>(target) * channels);
+  std::array<int16_t, 512 * 2> pcm16{};
+  std::array<int32_t, 512 * 2> pcm32{};
+  if (!pause_render()) return 0;
+  auto callback = render_callback.load(std::memory_order_acquire);
+  int done = 0;
+  if (callback) {
+    while (done < target) {
+      int count = std::min(512, target - done);
+      void* buffer = bytes == 4 ? static_cast<void*>(pcm32.data()) : static_cast<void*>(pcm16.data());
+      if (callback(buffer, count, channels, bytes) < 0) break;
+      for (int i = 0; i < count * channels; ++i)
+        captured[done * channels + i] = bytes == 4 ? pcm32[i] : static_cast<int32_t>(pcm16[i]) * 65536;
+      done += count;
+    }
+  }
+  captured.resize(static_cast<size_t>(done) * channels);
+  crossfade_tail.swap(captured);
+  crossfade_offset = 0;
+  crossfade_rate = rate;
+  crossfade_channels = channels;
+  // The following load owns the stopped stream and will resume it on success.
+  return done > 0;
+}
+
+void clear_crossfade(void) {
+  const int was = pause_render();
+  crossfade_offset = crossfade_tail.size();
+  resume_render(was);
 }
 
 void resume_render(int was_playing) {

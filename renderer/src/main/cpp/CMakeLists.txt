@@ -101,10 +101,12 @@ target_compile_options(openmpt_static PRIVATE -fexceptions -frtti -Wno-deprecate
 find_package(oboe REQUIRED CONFIG)
 
 # All required libs
-add_library(${PROJECT_NAME} SHARED player-jni.cpp player-common.cpp player-libxmp.cpp player-libopenmpt.cpp oboe.cpp)
+add_library(${PROJECT_NAME} SHARED player-jni.cpp player-common.cpp player-libxmp.cpp player-libopenmpt.cpp oboe.cpp
+        player-legacy.cpp legacy-replay.cpp hively/hively-validator.cpp
+        hively/upstream/hvl_replay.c hively/upstream/hvl_tables.c)
 
 # Link libraries
-target_link_libraries(${PROJECT_NAME} xmp_static openmpt_static oboe::oboe android log z)
+target_link_libraries(${PROJECT_NAME} xmp_static openmpt_static oboe::oboe android log z m)
 
 # Include directories
 # xmp-jni.cpp needs use of xmp.h and common.h

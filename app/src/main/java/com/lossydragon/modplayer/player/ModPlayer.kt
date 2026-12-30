@@ -137,11 +137,13 @@ class ModPlayer(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var positionUpdateJob: Job? = null
+    private var crossfade = false
 
     /** Module files carry no artwork, so the notification gets a static drawable. */
     private val artworkUri = context.drawableUri(R.drawable.aa_album_art)
 
     init {
+        scope.launch { prefs.getCrossfadeFlow().collect { crossfade = it } }
         scope.launch {
             prefs.getGlobalSubSongsFlow().collect { engine.playAllSequences = it }
         }
@@ -862,7 +864,22 @@ class ModPlayer(
         positionUpdateJob = scope.launch {
             var lastPersist = System.currentTimeMillis()
             while (true) {
-                delay(500L.milliseconds)
+                delay((if (crossfade) 100L else 500L).milliseconds)
+                if (crossfade && phase == Phase.PLAYING && playWhenReady &&
+                    queue.repeatMode != RepeatMode.ONE && queue.size > 1 &&
+                    (queue.currentIndex + 1 < queue.size || queue.repeatMode == RepeatMode.ALL)
+                ) {
+                    val vars = engine.modVarsFlow.value
+                    val sequence = engine.currentSequenceFlow.value
+                    val duration = vars.sequenceDuration(sequence).toLong()
+                    val remaining = duration - engine.positionMs.value
+                    if ((!engine.playAllSequences || sequence + 1 >= vars.miNumSequences) &&
+                        duration > 4000 && remaining in 1L..2000L
+                    ) {
+                        perform(queue.next())
+                        return@launch
+                    }
+                }
                 invalidateState()
                 val now = System.currentTimeMillis()
                 if (now - lastPersist > 5_000) {

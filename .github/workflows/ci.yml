@@ -62,6 +62,14 @@ jobs:
             tools/tests/hively-validator-test.cpp -o "${{ runner.temp }}/hively-validator-test"
           "${{ runner.temp }}/hively-validator-test"
 
+      - name: Test legacy replay (synthetic fixtures)
+        run: bash tools/tests/legacy-replay.sh
+
+      - name: Test crossfade mixing
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror tools/tests/crossfade-test.cpp -o "${{ runner.temp }}/crossfade-test"
+          "${{ runner.temp }}/crossfade-test"
+
       - name: Test live equalizer DSP
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror \

@@ -42,7 +42,8 @@ internal fun DownloadResultScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onModuleClick: (Module) -> Unit,
-    onArtistClick: (Int, String) -> Unit
+    onArtistClick: (Int, String) -> Unit,
+    onPlayLoaded: (List<Module>) -> Unit = {}
 ) {
     val state by viewModel.searchState.collectAsStateWithLifecycle()
     val pagingItems = viewModel.pagingData.collectAsLazyPagingItems()
@@ -57,7 +58,8 @@ internal fun DownloadResultScreen(
         onBack = onBack,
         onModuleClick = onModuleClick,
         onArtistClick = onArtistClick,
-        station = (request as? ResultRequest.Station)?.station,
+        chart = (request as? ResultRequest.Station)?.station,
+        onPlayLoaded = onPlayLoaded,
     )
 }
 
@@ -70,7 +72,8 @@ private fun DownloadScreenContent(
     onModuleClick: (Module) -> Unit,
     modifier: Modifier = Modifier,
     onArtistClick: (Int, String) -> Unit,
-    station: DiscoveryStation? = null
+    chart: DiscoveryStation? = null,
+    onPlayLoaded: (List<Module>) -> Unit = {}
 ) {
     val noResultsText = when (state.activeType) {
         SearchResultType.ARTISTS -> stringResource(R.string.message_no_artists)
@@ -89,6 +92,17 @@ private fun DownloadScreenContent(
                     )
                 },
                 navigationIcon = { BackButton(onBack = onBack) },
+                actions = {
+                    val modules = pagingItems.itemSnapshotList.items.filterIsInstance<Module>()
+                    if (modules.isNotEmpty()) {
+                        IconButton(onClick = { onPlayLoaded(modules) }) {
+                            Icon(
+                                Icons.Default.PlayArrow,
+                                stringResource(R.string.discovery_play_loaded)
+                            )
+                        }
+                    }
+                },
             )
         }
     ) { padding ->
@@ -156,28 +170,38 @@ private fun DownloadScreenContent(
                                     supportingText = "${item.artist} · ${item.downloadRoot}",
                                     leadingText = item.format,
                                     trailingText = when {
-                                        station == DiscoveryStation.POPULAR ->
-                                            stringResource(R.string.discovery_chart_downloads, item.hits)
-
-                                        station == DiscoveryStation.MOST_FAVORITED ->
-                                            stringResource(R.string.discovery_chart_favorites, item.favourites.favoured)
-
-                                        station == DiscoveryStation.TOP ->
-                                            stringResource(
-                                                R.string.discovery_chart_rating,
-                                                item.overallRatings.comment_rating,
-                                            )
-
-                                        station == DiscoveryStation.REVIEWED ->
-                                            stringResource(
-                                                R.string.discovery_chart_review,
-                                                item.overallRatings.review_rating,
-                                            )
-
                                         item.localStarts > 0 ->
                                             stringResource(
                                                 R.string.discovery_play_count,
                                                 item.localStarts,
+                                            )
+
+                                        chart == DiscoveryStation.POPULAR_RATED ->
+                                            stringResource(
+                                                R.string.discovery_download_count,
+                                                item.hits
+                                            )
+
+                                        chart == DiscoveryStation.FAVORITED_RATED ->
+                                            stringResource(
+                                                R.string.discovery_favorite_count,
+                                                item.favourites.favoured
+                                            )
+
+                                        chart == DiscoveryStation.COMMUNITY_RATED &&
+                                            item.overallRatings.comment_total > 0 ->
+                                            stringResource(
+                                                R.string.discovery_rating_count,
+                                                item.overallRatings.comment_rating,
+                                                item.overallRatings.comment_total,
+                                            )
+
+                                        chart == DiscoveryStation.REVIEWER_RATED &&
+                                            item.overallRatings.review_total > 0 ->
+                                            stringResource(
+                                                R.string.discovery_rating_count,
+                                                item.overallRatings.review_rating.toDouble(),
+                                                item.overallRatings.review_total,
                                             )
 
                                         item.bytes > 0 ->

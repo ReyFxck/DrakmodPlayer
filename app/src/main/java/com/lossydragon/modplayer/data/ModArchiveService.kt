@@ -1,5 +1,6 @@
 package com.lossydragon.modplayer.data
 
+import android.os.SystemClock
 import com.lossydragon.modplayer.BuildConfig
 import com.lossydragon.modplayer.db.AppPreferences
 import com.lossydragon.modplayer.model.ArtistResult
@@ -15,10 +16,15 @@ import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import nl.adaptivity.xmlutil.serialization.XML
 import timber.log.Timber
 
 class ModArchiveService(private val client: HttpClient, private val prefs: AppPreferences) {
+    private val requestLock = Mutex()
+    private var lastRequest = 0L
 
     private suspend inline fun <reified T : TypeResult> executeRequest(
         request: String,
@@ -32,12 +38,17 @@ class ModArchiveService(private val client: HttpClient, private val prefs: AppPr
         }
         return try {
             if (BuildConfig.DEBUG) Timber.d("request=$request ${params.toList()}")
-            val response = client.get("/xml-tools.php") {
-                accept(ContentType.Application.Xml)
-                parameter("key", apiKey)
-                parameter("request", request)
-                params.forEach { (key, value) -> if (value != null) parameter(key, value) }
-            }.bodyAsText()
+            val response = requestLock.withLock {
+                val wait = 1100L - (SystemClock.elapsedRealtime() - lastRequest)
+                if (wait > 0) delay(wait)
+                lastRequest = SystemClock.elapsedRealtime()
+                client.get("/xml-tools.php") {
+                    accept(ContentType.Application.Xml)
+                    parameter("key", apiKey)
+                    parameter("request", request)
+                    params.forEach { (key, value) -> if (value != null) parameter(key, value) }
+                }.bodyAsText()
+            }
 
             val data: T = XML.decodeFromString(response)
             val apiError = data.error
@@ -75,20 +86,41 @@ class ModArchiveService(private val client: HttpClient, private val prefs: AppPr
     suspend fun getModuleById(id: Int): Result<ModuleResult> =
         executeRequest("view_by_moduleid", "query" to id)
 
-    suspend fun getRandomModule(): Result<ModuleResult> = executeRequest("random")
-
-    suspend fun ratedModules(page: Int, reviews: Boolean = false): Result<SearchListResult> =
+    suspend fun getRandomModule(format: String = "", genreId: Int = 0): Result<ModuleResult> =
         executeRequest(
-            if (reviews) "view_by_rating_reviews" else "view_by_rating_comments",
-            "query" to 10,
-            "page" to page,
+            "random",
+            "format" to format.takeIf { it in archiveFormats },
+            "genreid" to genreId.takeIf { it > 0 },
         )
 
-    suspend fun searchGenre(id: Int, page: Int = 1): Result<SearchListResult> =
-        executeRequest("search", "type" to "genre", "query" to id, "page" to page)
+    suspend fun searchGenre(genreId: Int, page: Int, format: String): Result<SearchListResult> =
+        executeRequest(
+            "search",
+            "type" to "genre",
+            "query" to genreId,
+            "page" to page,
+            "format" to format.takeIf { it in archiveFormats },
+        )
 
-    suspend fun guessedArtist(alias: String, page: Int = 1): Result<SearchListResult> =
+    suspend fun searchGuessedArtist(alias: String, page: Int): Result<SearchListResult> =
         executeRequest("view_modules_by_guessed_artist", "query" to alias, "page" to page)
+
+    /** The documented rating browse API is available separately from permission-limited charts. */
+    suspend fun ratedModules(
+        reviewer: Boolean,
+        page: Int,
+        format: String,
+        rating: Int = 10
+    ): Result<SearchListResult> =
+        executeRequest(
+            if (reviewer) "view_by_rating_reviews" else "view_by_rating_comments",
+            "query" to rating.coerceIn(1, 10),
+            "page" to page,
+            "format" to format.takeIf { it in archiveFormats },
+        )
+
+    suspend fun searchInstruments(query: String, page: Int = 1): Result<SearchListResult> =
+        executeRequest("search", "type" to "module_instruments", "query" to query, "page" to page)
 
     suspend fun searchByFileNameOrTitle(
         query: String,
@@ -101,3 +133,7 @@ class ModArchiveService(private val client: HttpClient, private val prefs: AppPr
             "page" to page,
         )
 }
+
+private val archiveFormats = setOf(
+    "669", "AHX", "DMF", "HVL", "IT", "MED", "MO3", "MOD", "MTM", "OCT", "OKT", "S3M", "STM", "XM"
+)

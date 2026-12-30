@@ -725,3 +725,13 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
 - Search all catalogues, discover by decade, browse and tune into community/reviewer rankings, rated-track download/favorite counts, Demozoo podiums and recent releases, metadata-based recommendations of unheard candidates, unplayed favorites, and tracks not played for 30 days.
 - Personal annual statistics count playback in the selected year, not the release year. Catalogue duplicates use matching hashes or download URLs. Download/favorite charts are a bounded rated-track sample, not global playback charts.
 - Actual Android and authenticated API verification remain necessary.
+
+### Player and discovery completion
+
+- Local, read-only duplicate scan of indexed files up to 20 MiB (same-size candidates, SHA-256); online identity and full-file hashes, no title-only matching.
+- Mod Archive genre IDs, monthly playback-start counts, artist follow/radio, unheard recommendations, finite result queues and smart library lists. Past plays cannot be assigned invented months.
+- Online shared-sample search uses the Mod Archive instrument-name search, not audio fingerprints across the remote archive. Local sample matches can use indexed exact PCM fingerprints.
+- Download/favorite rankings sample several published rating bands and use actual catalogue counters. Not a global hit chart; no fabricated cross-site score.
+- Optional two-second overlap crossfade for the next loaded track, including early queue advancement near a known duration. Slow loading or audio-device changes can still cause gaps. No crossfade on repeat-one or before an upcoming subsong.
+- Dedicated, bounded HivelyTracker AHX/HVL replay with pattern and channel data, plus a basic Doom MUS polyphonic synthesizer. MUS is an event score rather than a tracker; no fake patterns or soundfont bundled. Unknown .mus variants remain subject to the existing decoders. Hively seek replays effects but does not reconstruct the discarded waveform phase.
+- Native synthetic fixtures, mutation coverage and JNI syntax checks; actual Android compilation and hardware/API validation remain necessary.

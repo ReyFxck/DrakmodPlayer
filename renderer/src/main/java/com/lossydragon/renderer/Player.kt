@@ -137,6 +137,8 @@ object Player {
     external fun setLoopMode(loop: Boolean)
     external fun setPlayer(parm: Int, value: Int): Int
     external fun fadeOutForTransition()
+    external fun prepareCrossfade(milliseconds: Int): Boolean
+    external fun clearCrossfade()
     external fun setPlaying(value: Boolean)
     external fun setResampler(mode: Int): Int
     external fun setSequence(seq: Int): Boolean
@@ -161,7 +163,7 @@ object Player {
 
     fun testFromFd(context: Context, uri: Uri, modInfo: ModInfo = ModInfo()): Boolean {
         Log.d(TAG, "Testing: $uri")
-        // Probe both independent decoders without changing the active playback backend.
+        // Probe independent decoders without changing the active playback backend.
         for (backend in renderingBackend.playbackOrder()) {
             val fd = openFd(context, uri) ?: return false
             if (testModuleFdForBackend(fd, modInfo, backend.id)) {

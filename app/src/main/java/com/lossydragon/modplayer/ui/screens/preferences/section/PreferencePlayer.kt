@@ -41,6 +41,7 @@ fun PreferencePlayer(
     val prefs = rememberAppPreferences()
 
     val autoResume by prefs.collectPref(false) { getAutoResumeFlow() }
+    val crossfade by prefs.collectPref(false) { getCrossfadeFlow() }
     val rowNumbers by prefs.collectPref(false) { getRowNumbersFlow() }
     val renderingBackend by prefs.collectPref(RenderingBackend.OPENMPT) {
         getRenderingBackendFlow()
@@ -64,7 +65,7 @@ fun PreferencePlayer(
                         ?.let { scope.launch { prefs.setRenderingBackend(it) } }
                 },
                 colors = colors,
-                shapes = ListItemDefaults.segmentedShapes(0, 3),
+                shapes = ListItemDefaults.segmentedShapes(0, 4),
             )
             SettingsSwitch(
                 title = { Text(text = stringResource(R.string.pref_auto_resume)) },
@@ -72,7 +73,7 @@ fun PreferencePlayer(
                 state = autoResume,
                 onCheckedChange = { scope.launch { prefs.setAutoResume(it) } },
                 colors = colors,
-                shapes = ListItemDefaults.segmentedShapes(1, 3),
+                shapes = ListItemDefaults.segmentedShapes(1, 4),
             )
             SettingsSwitch(
                 title = { Text(text = stringResource(R.string.pref_show_row_numbers)) },
@@ -80,7 +81,14 @@ fun PreferencePlayer(
                 state = rowNumbers,
                 onCheckedChange = { scope.launch { prefs.setRowNumbers(it) } },
                 colors = colors,
-                shapes = ListItemDefaults.segmentedShapes(2, 3),
+                shapes = ListItemDefaults.segmentedShapes(2, 4),
+            )
+            SettingsSwitch(
+                title = { Text(stringResource(R.string.pref_crossfade)) },
+                state = crossfade,
+                onCheckedChange = { scope.launch { prefs.setCrossfade(it) } },
+                colors = colors,
+                shapes = ListItemDefaults.segmentedShapes(3, 4),
             )
         }
     )

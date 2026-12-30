@@ -60,3 +60,30 @@ void openmpt_getSampleData(JNIEnv* env, jint chn, jint width, jbyteArray buffer)
 void openmpt_setLoopMode(JNIEnv* env, jboolean loop);
 void openmpt_setPlaying(JNIEnv* env, jboolean value);
 void openmpt_freeContext(JNIEnv* env);
+
+std::vector<int16_t> legacy_previewPcm(int fd, int frames);
+// Legacy replay (HivelyTracker and Doom MUS)
+
+jboolean legacy_init(JNIEnv* env, jint rate, jint ms, jint mode, jint channels, jint api, jint flags);
+jboolean legacy_setSequence(JNIEnv* env, jint seq);
+jboolean legacy_testFd(JNIEnv* env, jint fd, jobject modInfo);
+jint legacy_deinit(JNIEnv* env);
+jint legacy_endPlayer(JNIEnv* env);
+jint legacy_getPatternRows(JNIEnv* env, jint pat);
+jint legacy_getPlayer(JNIEnv* env, jint parm);
+jint legacy_loadFd(JNIEnv* env, jint fd, jobject modInfo);
+jint legacy_mute(JNIEnv* env, jint chn, jint status);
+jint legacy_channelMix(jint channel, jint volume, jint pan);
+jint legacy_releaseModule(JNIEnv* env);
+jint legacy_seek(JNIEnv* env, jint time, jboolean precise);
+jint legacy_setPlayer(JNIEnv* env, jint parm, jint value);
+jint legacy_startPlayer(JNIEnv* env, jint rate, jint format);
+jobjectArray legacy_getFormats(JNIEnv* env);
+void legacy_getChannelData(JNIEnv* env, jobject channelInfo);
+void legacy_getFrameInfo(JNIEnv* env, jobject frameInfo);
+void legacy_getModVars(JNIEnv* env, jobject modVars);
+void legacy_getPatternRow(JNIEnv* env, jint pat, jint row, jbyteArray notes, jbyteArray instruments, jbyteArray fxType, jbyteArray fxParm, jbyteArray fx2Type, jbyteArray fx2Parm);
+void legacy_getSampleData(JNIEnv* env, jint chn, jint width, jbyteArray buffer);
+void legacy_setLoopMode(JNIEnv* env, jboolean loop);
+void legacy_setPlaying(JNIEnv* env, jboolean value);
+void legacy_freeContext(JNIEnv* env);

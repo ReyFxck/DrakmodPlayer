@@ -53,6 +53,8 @@ internal fun DownloadModuleScreen(
     randomYear: Int? = null,
     randomFilter: CatalogueFilter = CatalogueFilter(),
     onMoreArtist: (Module) -> Unit = {},
+    onArtistRadio: (Module) -> Unit = {},
+    onOnlineSimilar: (Module) -> Unit = {},
     onSimilar: (Module) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -129,11 +131,13 @@ internal fun DownloadModuleScreen(
         onRandomModule = viewModel::randomFromCurrentSource,
         allowRandom = publicModule?.downloadRoot != "TheModArchive",
         onMoreArtist = onMoreArtist,
+        onArtistRadio = onArtistRadio,
         isFavorite = state.result?.module?.let { module ->
             favorites.any { it.discoveryKey == module.discoveryKey }
         } ?: false,
         onFavorite = viewModel::toggleFavorite,
         onSimilar = onSimilar,
+        onOnlineSimilar = onOnlineSimilar,
         isFavoriteArtist = artist?.let { a -> favoriteArtists.any { it.key == a.key } } ?: false,
         onFavoriteArtist = viewModel::toggleFavoriteArtist,
     )
@@ -151,8 +155,10 @@ private fun DownloadModuleContent(
     onPlay: (Module) -> Unit,
     allowRandom: Boolean = true,
     onMoreArtist: (Module) -> Unit = {},
+    onArtistRadio: (Module) -> Unit = {},
     isFavorite: Boolean = false,
     onFavorite: (Module) -> Unit = {},
+    onOnlineSimilar: (Module) -> Unit = {},
     onSimilar: (Module) -> Unit = {},
     isFavoriteArtist: Boolean = false,
     onFavoriteArtist: (DiscoveryArtist) -> Unit = {}
@@ -354,9 +360,11 @@ private fun DownloadModuleContent(
                             moduleResult = result,
                             isDownloaded = state.moduleExists,
                             onMoreArtist = onMoreArtist,
+                            onArtistRadio = onArtistRadio,
                             isFavoriteArtist = isFavoriteArtist,
                             onFavoriteArtist = onFavoriteArtist,
                             onSimilar = onSimilar,
+                            onOnlineSimilar = onOnlineSimilar,
                         )
                     }
                 }

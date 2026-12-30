@@ -192,7 +192,8 @@ fun ChannelMixerView(
                             probe = withContext(Dispatchers.IO) {
                                 listOf(
                                     RenderingBackend.OPENMPT,
-                                    RenderingBackend.LIBXMP
+                                    RenderingBackend.LIBXMP,
+                                    RenderingBackend.LEGACY
                                 ).map { decoder ->
                                     val result = Player.probeBackend(
                                         context,
@@ -368,7 +369,7 @@ fun ChannelMixerView(
                     valueRange = 0f..64f,
                     onValueChangeFinished = { Player.channelMix(selected, volume = volume) },
                 )
-                if (backend == RenderingBackend.OPENMPT) {
+                if (backend != RenderingBackend.LIBXMP) {
                     Text("${stringResource(R.string.composer_live_pan)}: ${pan - 128}")
                     Slider(
                         value = pan.toFloat(),

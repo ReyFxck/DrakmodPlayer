@@ -5,9 +5,8 @@
 
 namespace hively {
 
-// A bounded structural probe for a future AHX/HVL decoder. Success does not
-// guarantee safety of the upstream replay state machine; do not enable playback
-// until its dynamic indexes, arithmetic and rendering have also been audited.
+// Bounded structural probe for the AHX/HVL decoder. Replay also clamps runtime
+// position, waveform and filter state; structural validation alone is not enough.
 enum class Format { Invalid, Ahx, Hvl };
 
 struct Header {

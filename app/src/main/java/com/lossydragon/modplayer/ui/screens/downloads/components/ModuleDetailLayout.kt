@@ -48,9 +48,11 @@ internal fun ModuleDetailLayout(
     modifier: Modifier = Modifier,
     isDownloaded: Boolean = false,
     onMoreArtist: (Module) -> Unit = {},
+    onArtistRadio: (Module) -> Unit = {},
     isFavoriteArtist: Boolean = false,
     onFavoriteArtist: (DiscoveryArtist) -> Unit = {},
-    onSimilar: (Module) -> Unit = {}
+    onSimilar: (Module) -> Unit = {},
+    onOnlineSimilar: (Module) -> Unit = {}
 ) {
     val module = moduleResult.module
     val scrollState = rememberScrollState()
@@ -90,16 +92,22 @@ internal fun ModuleDetailLayout(
                 Text(stringResource(label))
             }
         }
+        if (module.discoveryArtist() != null) {
+            OutlinedButton(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onArtistRadio(module) },
+            ) { Text(stringResource(R.string.discovery_artist_radio, module.artist)) }
+        }
+
         if (module.canIndexSamples() || module.sampleNames().isNotEmpty()) {
             OutlinedButton(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { onSimilar(module) },
             ) { Text(stringResource(R.string.discovery_similar_samples)) }
-            Text(
-                stringResource(R.string.discovery_similar_samples_help),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            OutlinedButton(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onOnlineSimilar(module) },
+            ) { Text(stringResource(R.string.discovery_online_samples)) }
         }
 
         ModuleStats(module = module)

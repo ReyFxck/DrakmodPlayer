@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import com.lossydragon.modplayer.db.entity.ModuleEntity
 import com.lossydragon.modplayer.model.Module
+import com.lossydragon.modplayer.player.ModuleFileFingerprint
 import com.lossydragon.modplayer.util.DirectoryEntry
 import com.lossydragon.modplayer.util.PartialDownload
 import com.lossydragon.modplayer.util.createPartialDownload
@@ -32,6 +33,9 @@ class SafDataSource(private val context: Context) {
     }
 
     private val resolver get() = context.contentResolver
+
+    internal fun fileFingerprint(uri: Uri): Pair<String, String>? =
+        resolver.openInputStream(uri)?.use(ModuleFileFingerprint::read)
 
     /* Grants */
 

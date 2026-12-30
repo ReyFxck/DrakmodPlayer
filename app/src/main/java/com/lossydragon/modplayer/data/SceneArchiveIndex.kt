@@ -27,7 +27,8 @@ data class CatalogueFilter(
         return artistMatches &&
             (
                 genre.isBlank() ||
-                    catalogueSearchKey(module.genretext) == catalogueSearchKey(genre)
+                    catalogueSearchKey(module.genretext) == catalogueSearchKey(genre) ||
+                    (module.genreid > 0 && module.genreid == archiveGenreId(genre))
                 ) &&
             (fromYear == null || (year != null && year >= fromYear)) &&
             (toYear == null || (year != null && year <= toYear)) &&
@@ -36,11 +37,7 @@ data class CatalogueFilter(
     }
 
     fun forYear(year: Int?): CatalogueFilter =
-        when {
-            year == null -> this
-            year < 0 -> copy(fromYear = -year, toYear = -year + 9)
-            else -> copy(fromYear = year, toYear = year)
-        }
+        if (year == null) this else copy(fromYear = year, toYear = year)
 }
 
 private val leadingYear = Regex("[0-9]{4}([-/].*)?")

@@ -56,9 +56,10 @@ class DemozooService(private val client: HttpClient, private val prefs: AppPrefe
 
     suspend fun randomCandidates(
         year: Int? = null,
-        filter: CatalogueFilter = CatalogueFilter()
+        filter: CatalogueFilter = CatalogueFilter(),
+        author: Int? = null
     ): Result<List<Module>> = request {
-        val first = fetch(1, year, filter = filter)
+        val first = fetch(1, year, author = author, filter = filter)
         val pageSize = first.results.size.coerceAtLeast(1)
         val pageCount = ((first.count + pageSize - 1) / pageSize).coerceAtLeast(1)
         // Random pages first: the previous implementation always returned page one
@@ -72,7 +73,12 @@ class DemozooService(private val client: HttpClient, private val prefs: AppPrefe
             }
             try {
                 withTimeoutOrNull(8_000) {
-                    fetch(page, year, filter = filter).toResult(year, filter).module
+                    fetch(
+                        page,
+                        year,
+                        author = author,
+                        filter = filter
+                    ).toResult(year, filter).module
                 }?.let(candidates::addAll)
             } catch (e: CancellationException) {
                 throw e

@@ -55,6 +55,8 @@ class ModuleRepository(
 
     fun getChildren(parentPath: String): Flow<List<ModuleEntity>> = dao.getChildren(parentPath)
 
+    suspend fun getAllValidModules(): List<ModuleEntity> = dao.getAllValidModules()
+
     suspend fun getDescendantModules(rootPath: String): List<ModuleEntity> =
         dao.getDescendantModules(rootPath)
 

@@ -217,7 +217,15 @@ open class AppPreferences(context: Context) {
         discoveryStore.edit { prefs ->
             val current = decodeList<DiscoveryPlay>(prefs[playsJson])
             val previous = current.firstOrNull { it.module.discoveryKey == module.discoveryKey }
-            val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+            val calendar = java.util.Calendar.getInstance()
+            val year = calendar.get(java.util.Calendar.YEAR)
+            val month = "$year-${(
+                calendar.get(
+                    java.util.Calendar.MONTH
+                ) + 1
+                ).toString().padStart(2, '0')}"
+            val monthly = previous?.monthlyStarts.orEmpty().toMutableMap()
+            monthly[month] = ((monthly[month] ?: 0) + 1).coerceAtMost(1_000_000)
             val yearly = previous?.yearlyStarts.orEmpty().toMutableMap()
             yearly[year] = ((yearly[year] ?: 0) + 1).coerceAtMost(1_000_000)
             val record = DiscoveryPlay(
@@ -231,6 +239,13 @@ open class AppPreferences(context: Context) {
                         it
                     }
                 ).entries.take(10).associate { it.toPair() },
+                monthly.toSortedMap(
+                    compareByDescending {
+                        it
+                    }
+                ).entries.take(120).associate { it.toPair() },
+                previous?.fileSha256.orEmpty(),
+                previous?.fileMd5.orEmpty(),
             )
             val next = (
                 listOf(record) + current.filterNot {
@@ -252,6 +267,21 @@ open class AppPreferences(context: Context) {
                         record
                     }
                 },
+            )
+        }
+    }
+
+    suspend fun recordDiscoveryFingerprint(module: Module, sha256: String, md5: String) {
+        discoveryStore.edit { prefs ->
+            val records = decodeList<DiscoveryPlay>(prefs[playsJson])
+            prefs[playsJson] = Json.encodeToString(
+                records.map { record ->
+                    if (record.module.discoveryKey == module.discoveryKey) {
+                        record.copy(fileSha256 = sha256, fileMd5 = md5)
+                    } else {
+                        record
+                    }
+                }
             )
         }
     }
@@ -399,6 +429,10 @@ open class AppPreferences(context: Context) {
     private val volumeBoost = intPreferencesKey("volume_boost")
     fun getVolumeBoostFlow() = flow(volumeBoost, Player.DEFAULT_VOLUME_BOOST)
     suspend fun setVolumeBoost(v: Int) = set(volumeBoost, v)
+
+    private val crossfade = booleanPreferencesKey("crossfade")
+    open fun getCrossfadeFlow(): Flow<Boolean> = flow(crossfade, false)
+    suspend fun setCrossfade(v: Boolean) = set(crossfade, v)
 
     private val preciseSeek = booleanPreferencesKey("precise_seek")
     fun getPreciseSeekFlow() = flow(preciseSeek, false)

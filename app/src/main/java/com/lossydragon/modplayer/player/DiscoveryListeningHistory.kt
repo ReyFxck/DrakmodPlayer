@@ -45,7 +45,7 @@ class DiscoveryListeningHistory(
                 scope.launch {
                     try {
                         prefs.recordDiscoveryPlay(module)
-                        if (module.canIndexSamples()) indexSamples(path, module)
+                        indexSamples(path, module)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -60,7 +60,20 @@ class DiscoveryListeningHistory(
         val record = prefs.getDiscoveryPlaysFlow().first().firstOrNull {
             it.module.discoveryKey == module.discoveryKey
         }
-        if (record == null || record.sampleScanDone) return@withLock
+        if (record == null) return@withLock
+        if (record.fileSha256.isEmpty()) {
+            val digest = withContext(Dispatchers.IO) {
+                context.contentResolver.openInputStream(
+                    Uri.parse(path)
+                )?.use(ModuleFileFingerprint::read)
+            }
+            if (digest !=
+                null
+            ) {
+                prefs.recordDiscoveryFingerprint(module, digest.first, digest.second)
+            }
+        }
+        if (record.sampleScanDone || !module.canIndexSamples()) return@withLock
         val hashes = withContext(Dispatchers.IO) {
             context.contentResolver.openInputStream(Uri.parse(path))?.use(SampleFingerprints::read)
         } ?: return@withLock

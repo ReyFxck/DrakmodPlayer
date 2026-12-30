@@ -10,12 +10,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 /** Keeps [ModPlayer]'s persistence in memory so tests never touch DataStore files. */
 class FakeAppPreferences(context: Context) : AppPreferences(context) {
     val subSongs = MutableStateFlow(false)
+    val crossfadeEnabled = MutableStateFlow(false)
     var autoResume = false
     var savedQueueJson: String? = null
     var savedState: PlaybackState? = null
     var clearCount = 0
 
     override fun getGlobalSubSongsFlow(): Flow<Boolean> = subSongs
+
+    override fun getCrossfadeFlow(): Flow<Boolean> = crossfadeEnabled
 
     override suspend fun getAutoResume(): Boolean = autoResume
 

@@ -88,7 +88,7 @@ fun NoteDotsView(numChannels: Int, isPlaying: Boolean, modifier: Modifier = Modi
                 }
                 val note =
                     info.notes[channel] -
-                        if (Player.renderingBackend == RenderingBackend.OPENMPT) 1 else 0
+                        if (Player.renderingBackend != RenderingBackend.LIBXMP) 1 else 0
                 val volume = info.finalVols[channel].coerceIn(0, 64) / 64f
                 if (note !in 0..119 || info.periods[channel] <= 0 || volume <= 0f) continue
                 val radius = (rowHeight * (0.16f + volume * 0.30f)).coerceIn(1f, 12.dp.toPx())

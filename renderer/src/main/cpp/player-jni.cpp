@@ -15,6 +15,7 @@ constexpr const char* TAG = "Drakplayer JNI";
 
 #define BACKEND_OPENMPT 0
 #define BACKEND_LIBXMP 1
+#define BACKEND_LEGACY 2
 #define BACKEND_INVALID -1
 
 static std::atomic<int> g_backend(BACKEND_INVALID);
@@ -64,17 +65,17 @@ using Plain = std::common_type_t<T>;
 
 // Runs the selected backend's function; `fallback` (with a Java exception pending) when none is selected.
 template <typename R, typename... A>
-static R dispatch(JNIEnv* env, const char* method, Plain<R> fallback, R (*mpt)(JNIEnv*, A...), R (*xmp)(JNIEnv*, A...), Plain<A>... args) {
+static R dispatch(JNIEnv* env, const char* method, Plain<R> fallback, R (*mpt)(JNIEnv*, A...), R (*xmp)(JNIEnv*, A...), R (*legacy)(JNIEnv*, A...), Plain<A>... args) {
   return guarded(method, fallback, [&]() -> R {
     if (!checkBackend(env, method)) return fallback;
-    return (isOpenMpt() ? mpt : xmp)(env, args...);
+    return (isOpenMpt() ? mpt : g_backend == BACKEND_LEGACY ? legacy : xmp)(env, args...);
   });
 }
 
 template <typename... A>
-static void dispatch(JNIEnv* env, const char* method, void (*mpt)(JNIEnv*, A...), void (*xmp)(JNIEnv*, A...), Plain<A>... args) {
+static void dispatch(JNIEnv* env, const char* method, void (*mpt)(JNIEnv*, A...), void (*xmp)(JNIEnv*, A...), void (*legacy)(JNIEnv*, A...), Plain<A>... args) {
   guarded(method, [&]() {
-    if (checkBackend(env, method)) (isOpenMpt() ? mpt : xmp)(env, args...);
+    if (checkBackend(env, method)) (isOpenMpt() ? mpt : g_backend == BACKEND_LEGACY ? legacy : xmp)(env, args...);
   });
 }
 
@@ -92,33 +93,29 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
 }
 
 METHOD(void, setBackend)(JNIEnv* env, jobject, jint backend) {
-  if (backend != BACKEND_OPENMPT && backend != BACKEND_LIBXMP) {
+  if (backend != BACKEND_OPENMPT && backend != BACKEND_LIBXMP && backend != BACKEND_LEGACY) {
     throwBadBackend(env);
     return;
   }
-  LOG_INFO("setBackend() - switching to %s", backend == BACKEND_OPENMPT ? "openmpt" : "libxmp");
+  LOG_INFO("setBackend() - switching to %s", backend == BACKEND_OPENMPT ? "openmpt" : backend == BACKEND_LEGACY ? "legacy" : "libxmp");
   g_backend = backend;
 }
 
 METHOD(void, deinitInactive)(JNIEnv* env, jobject) {
   guarded("deinitInactive", [&]() {
     if (!checkBackend(env, "deinitInactive")) return;
-    if (isOpenMpt()) {
-      LOG_INFO("deinitInactive() - freeing libxmp context");
-      xmp_freeContext(env);
-    } else {
-      LOG_INFO("deinitInactive() - freeing openmpt context");
-      openmpt_freeContext(env);
-    }
+    if (g_backend != BACKEND_LIBXMP) xmp_freeContext(env);
+    if (g_backend != BACKEND_OPENMPT) openmpt_freeContext(env);
+    if (g_backend != BACKEND_LEGACY) legacy_freeContext(env);
   });
 }
 
 METHOD(jboolean, init)(JNIEnv* env, jobject, jint rate, jint ms, jint mode, jint channels, jint api, jint flags) {
-  return dispatch(env, "init", JNI_FALSE, openmpt_init, xmp_init, rate, ms, mode, channels, api, flags);
+  return dispatch(env, "init", JNI_FALSE, openmpt_init, xmp_init, legacy_init, rate, ms, mode, channels, api, flags);
 }
 
 METHOD(jint, deinit)(JNIEnv* env, jobject) {
-  return dispatch(env, "deinit", -1, openmpt_deinit, xmp_deinit);
+  return dispatch(env, "deinit", -1, openmpt_deinit, xmp_deinit, legacy_deinit);
 }
 
 METHOD(jint, loadModuleFd)(JNIEnv* env, jobject, jint fd, jobject modInfo) {
@@ -127,6 +124,7 @@ METHOD(jint, loadModuleFd)(JNIEnv* env, jobject, jint fd, jobject modInfo) {
       close(fd); // ownership was transferred by ParcelFileDescriptor.detachFd()
       return -1;
     }
+    if (g_backend == BACKEND_LEGACY) return legacy_loadFd(env, fd, modInfo);
     return isOpenMpt() ? openmpt_loadFd(env, fd, modInfo) : xmp_loadFd(env, fd, modInfo);
   });
 }
@@ -134,6 +132,7 @@ METHOD(jint, loadModuleFd)(JNIEnv* env, jobject, jint fd, jobject modInfo) {
 METHOD(jboolean, testModuleFd)(JNIEnv* env, jobject, jint fd, jobject modInfo) {
   // Either is safe to call regardless of chosen backend.
   return guarded("testModuleFd", JNI_FALSE, [&]() -> jboolean {
+    if (g_backend == BACKEND_LEGACY) return legacy_testFd(env, fd, modInfo);
     return isOpenMpt() ? openmpt_testFd(env, fd, modInfo) : xmp_testFd(env, fd, modInfo);
   });
 }
@@ -143,6 +142,7 @@ METHOD(jboolean, testModuleFdForBackend)(JNIEnv* env, jobject, jint fd, jobject 
   return guarded("testModuleFdForBackend", JNI_FALSE, [&]() -> jboolean {
     if (backend == BACKEND_OPENMPT) return openmpt_testFd(env, fd, modInfo);
     if (backend == BACKEND_LIBXMP) return xmp_testFd(env, fd, modInfo);
+    if (backend == BACKEND_LEGACY) return legacy_testFd(env, fd, modInfo);
     close(fd);
     return JNI_FALSE;
   });
@@ -160,15 +160,25 @@ METHOD(void, fadeOutForTransition)(JNIEnv*, jobject) {
   fade_out_for_transition();
 }
 
+METHOD(jboolean, prepareCrossfade)(JNIEnv*, jobject, jint milliseconds) {
+  return guarded("prepareCrossfade", JNI_FALSE, [&]() -> jboolean {
+    return prepare_crossfade(milliseconds) ? JNI_TRUE : JNI_FALSE;
+  });
+}
+
+METHOD(void, clearCrossfade)(JNIEnv*, jobject) {
+  clear_crossfade();
+}
+
 METHOD(jshortArray, renderPreviewPcmFd)(JNIEnv* env, jobject, jint fd, jint backend, jint seconds) {
   return guarded("renderPreviewPcmFd", static_cast<jshortArray>(nullptr), [&]() -> jshortArray {
-    if (seconds < 1 || seconds > 20 || (backend != BACKEND_OPENMPT && backend != BACKEND_LIBXMP)) {
+    if (seconds < 1 || seconds > 20 || (backend != BACKEND_OPENMPT && backend != BACKEND_LIBXMP && backend != BACKEND_LEGACY)) {
       UniqueFd invalid(fd);
       return nullptr;
     }
     auto pcm = backend == BACKEND_OPENMPT
         ? openmpt_previewPcm(fd, seconds * 44100)
-        : xmp_previewPcm(fd, seconds * 44100);
+        : backend == BACKEND_LEGACY ? legacy_previewPcm(fd, seconds * 44100) : xmp_previewPcm(fd, seconds * 44100);
     if (pcm.empty()) return nullptr;
     auto output = env->NewShortArray(static_cast<jsize>(pcm.size()));
     if (output) env->SetShortArrayRegion(output, 0, static_cast<jsize>(pcm.size()), pcm.data());
@@ -196,11 +206,11 @@ METHOD(jboolean, encodeFlacFd)(JNIEnv*, jobject, jint wavFd, jint flacFd) {
 }
 
 METHOD(jint, startPlayer)(JNIEnv* env, jobject, jint rate, jint format) {
-  return dispatch(env, "startPlayer", -1, openmpt_startPlayer, xmp_startPlayer, rate, format);
+  return dispatch(env, "startPlayer", -1, openmpt_startPlayer, xmp_startPlayer, legacy_startPlayer, rate, format);
 }
 
 METHOD(jint, endPlayer)(JNIEnv* env, jobject) {
-  return dispatch(env, "endPlayer", -1, openmpt_endPlayer, xmp_endPlayer);
+  return dispatch(env, "endPlayer", -1, openmpt_endPlayer, xmp_endPlayer, legacy_endPlayer);
 }
 
 METHOD(jint, playAudio)(JNIEnv* env, jobject) {
@@ -208,7 +218,7 @@ METHOD(jint, playAudio)(JNIEnv* env, jobject) {
 }
 
 METHOD(jint, releaseModule)(JNIEnv* env, jobject) {
-  return dispatch(env, "releaseModule", -1, openmpt_releaseModule, xmp_releaseModule);
+  return dispatch(env, "releaseModule", -1, openmpt_releaseModule, xmp_releaseModule, legacy_releaseModule);
 }
 
 METHOD(jboolean, hasAudioDisconnected)(JNIEnv*, jobject) {
@@ -220,19 +230,19 @@ METHOD(jboolean, hasModuleEnded)(JNIEnv* env, jobject) {
 }
 
 METHOD(void, setPlaying)(JNIEnv* env, jobject, jboolean value) {
-  dispatch(env, "setPlaying", openmpt_setPlaying, xmp_setPlaying, value);
+  dispatch(env, "setPlaying", openmpt_setPlaying, xmp_setPlaying, legacy_setPlaying, value);
 }
 
 METHOD(void, setLoopMode)(JNIEnv* env, jobject, jboolean loop) {
-  dispatch(env, "setLoopMode", openmpt_setLoopMode, xmp_setLoopMode, loop);
+  dispatch(env, "setLoopMode", openmpt_setLoopMode, xmp_setLoopMode, legacy_setLoopMode, loop);
 }
 
 METHOD(jint, seek)(JNIEnv* env, jobject, jint time, jboolean precise) {
-  return dispatch(env, "seek", -1, openmpt_seek, xmp_seek, time, precise);
+  return dispatch(env, "seek", -1, openmpt_seek, xmp_seek, legacy_seek, time, precise);
 }
 
 METHOD(jint, mute)(JNIEnv* env, jobject, jint chn, jint status) {
-  return dispatch(env, "mute", -1, openmpt_mute, xmp_mute, chn, status);
+  return dispatch(env, "mute", -1, openmpt_mute, xmp_mute, legacy_mute, chn, status);
 }
 
 METHOD(jboolean, patchModCells)(JNIEnv* env, jobject, jintArray cells, jint channels) {
@@ -245,56 +255,57 @@ METHOD(jint, channelMix)(JNIEnv*, jobject, jint channel, jint volume, jint pan) 
   return guarded("channelMix", -1, [&]() -> jint {
     if (g_backend == BACKEND_INVALID) return -1;
     if (isOpenMpt()) return openmpt_channelMix(channel, volume, pan);
+    if (g_backend == BACKEND_LEGACY) return legacy_channelMix(channel, volume, pan);
     return pan == -1 ? xmp_channelMix(channel, volume) : -1;
   });
 }
 
 METHOD(void, getFrameInfo)(JNIEnv* env, jobject, jobject frameInfo) {
-  dispatch(env, "getFrameInfo", openmpt_getFrameInfo, xmp_getFrameInfo, frameInfo);
+  dispatch(env, "getFrameInfo", openmpt_getFrameInfo, xmp_getFrameInfo, legacy_getFrameInfo, frameInfo);
 }
 
 METHOD(jint, setPlayer)(JNIEnv* env, jobject, jint parm, jint value) {
-  return dispatch(env, "setPlayer", -1, openmpt_setPlayer, xmp_setPlayer, parm, value);
+  return dispatch(env, "setPlayer", -1, openmpt_setPlayer, xmp_setPlayer, legacy_setPlayer, parm, value);
 }
 
 METHOD(jint, getPlayer)(JNIEnv* env, jobject, jint parm) {
-  return dispatch(env, "getPlayer", 0, openmpt_getPlayer, xmp_getPlayer, parm);
+  return dispatch(env, "getPlayer", 0, openmpt_getPlayer, xmp_getPlayer, legacy_getPlayer, parm);
 }
 
 METHOD(void, getModVars)(JNIEnv* env, jobject, jobject modVars) {
-  dispatch(env, "getModVars", openmpt_getModVars, xmp_getModVars, modVars);
+  dispatch(env, "getModVars", openmpt_getModVars, xmp_getModVars, legacy_getModVars, modVars);
 }
 
 // Both format lists are static library data, so this works for either backend at any time,
 // independent of (and without touching) the one currently selected.
 METHOD(jobjectArray, getFormats)(JNIEnv* env, jobject, jint backend) {
   return guarded("getFormats", static_cast<jobjectArray>(nullptr), [&]() -> jobjectArray {
-    if (backend != BACKEND_OPENMPT && backend != BACKEND_LIBXMP) {
+    if (backend != BACKEND_OPENMPT && backend != BACKEND_LIBXMP && backend != BACKEND_LEGACY) {
       throwBadBackend(env);
       return nullptr;
     }
-    return backend == BACKEND_OPENMPT ? openmpt_getFormats(env) : xmp_getFormats(env);
+    return backend == BACKEND_OPENMPT ? openmpt_getFormats(env) : backend == BACKEND_LEGACY ? legacy_getFormats(env) : xmp_getFormats(env);
   });
 }
 
 METHOD(void, getChannelData)(JNIEnv* env, jobject, jobject channelInfo) {
-  dispatch(env, "getChannelData", openmpt_getChannelData, xmp_getChannelData, channelInfo);
+  dispatch(env, "getChannelData", openmpt_getChannelData, xmp_getChannelData, legacy_getChannelData, channelInfo);
 }
 
 METHOD(jint, getPatternRows)(JNIEnv* env, jobject, jint pat) {
-  return dispatch(env, "getPatternRows", 0, openmpt_getPatternRows, xmp_getPatternRows, pat);
+  return dispatch(env, "getPatternRows", 0, openmpt_getPatternRows, xmp_getPatternRows, legacy_getPatternRows, pat);
 }
 
 METHOD(void, getPatternRow)(JNIEnv* env, jobject, jint pat, jint row, jbyteArray rowNotes, jbyteArray rowInstruments, jbyteArray rowFxType, jbyteArray rowFxParm, jbyteArray rowFx2Type, jbyteArray rowFx2Parm) {
-  dispatch(env, "getPatternRow", openmpt_getPatternRow, xmp_getPatternRow, pat, row, rowNotes, rowInstruments, rowFxType, rowFxParm, rowFx2Type, rowFx2Parm);
+  dispatch(env, "getPatternRow", openmpt_getPatternRow, xmp_getPatternRow, legacy_getPatternRow, pat, row, rowNotes, rowInstruments, rowFxType, rowFxParm, rowFx2Type, rowFx2Parm);
 }
 
 METHOD(void, getSampleData)(JNIEnv* env, jobject, jint chn, jint width, jbyteArray buffer) {
-  dispatch(env, "getSampleData", openmpt_getSampleData, xmp_getSampleData, chn, width, buffer);
+  dispatch(env, "getSampleData", openmpt_getSampleData, xmp_getSampleData, legacy_getSampleData, chn, width, buffer);
 }
 
 METHOD(jboolean, setSequence)(JNIEnv* env, jobject, jint seq) {
-  return dispatch(env, "setSequence", JNI_FALSE, openmpt_setSequence, xmp_setSequence, seq);
+  return dispatch(env, "setSequence", JNI_FALSE, openmpt_setSequence, xmp_setSequence, legacy_setSequence, seq);
 }
 
 METHOD(void, setSpectrumCapture)(JNIEnv*, jobject, jboolean enabled) {

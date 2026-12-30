@@ -91,7 +91,7 @@ class ModuleHttpTest {
             unsupportedModuleMessage("song.med", "<html>".toByteArray()).contains("HTML"),
         )
         assertTrue(
-            unsupportedModuleMessage("unknown.mus", byteArrayOf(1, 2)).contains("libxmp"),
+            unsupportedModuleMessage("unknown.mus", byteArrayOf(1, 2)).contains("bundled decoders"),
         )
         assertEquals("MUS", sceneModule("/music/unknown.mus", 1234)?.format)
     }
