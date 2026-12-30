@@ -32,7 +32,7 @@
     <string name="discovery_unfollow_artist">Unfollow artist</string>
     <string name="discovery_no_artists">Favorite an artist from the track details page.</string>
     <string name="discovery_stations">Smart radio stations</string>
-    <string name="discovery_top">Most played</string>
+    <string name="discovery_top">My most played</string>
     <string name="discovery_recent">Recently played</string>
     <string name="discovery_similar_samples">Shared samples (local)</string>
     <string name="discovery_similar_samples_help">Matches local audio or sample names</string>
@@ -112,4 +112,19 @@
     <string name="discovery_change_radio">Switch radio station</string>
     <string name="spectrum_phase">Stereo phase</string>
     <string name="spectrum_phase_axes">Side ↔ · Mid ↕</string>
+    <string name="discovery_all_catalogues">All catalogues</string>
+    <string name="discovery_catalogue_top">Mod Archive · Top rated</string>
+    <string name="discovery_reviewed">Mod Archive · Reviewer picks</string>
+    <string name="discovery_popular_rated">Mod Archive · Downloads (rated tracks)</string>
+    <string name="discovery_favorited_rated">Mod Archive · Favorites (rated tracks)</string>
+    <string name="discovery_competitions">Demozoo · Competition podiums</string>
+    <string name="discovery_new_releases">Demozoo · Recent releases</string>
+    <string name="discovery_new_recommendations">Discover new tracks</string>
+    <string name="discovery_unplayed">Unplayed favorites</string>
+    <string name="discovery_rediscover">Rediscover · 30 days</string>
+    <string name="discovery_duplicates">Matching catalogue files</string>
+    <string name="discovery_chart_downloads">%1$d downloads</string>
+    <string name="discovery_chart_favorites">%1$d favorites</string>
+    <string name="discovery_chart_rating">%1$.1f/10</string>
+    <string name="discovery_chart_review">%1$d/10</string>
 </resources>

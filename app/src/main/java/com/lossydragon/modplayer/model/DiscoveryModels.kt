@@ -129,7 +129,9 @@ data class ListeningStats(
     val starts: Long = 0,
     val tracks: Int = 0,
     val formats: List<Pair<String, Long>> = emptyList(),
-    val artists: List<Pair<String, Long>> = emptyList()
+    val artists: List<Pair<String, Long>> = emptyList(),
+    val sources: List<Pair<String, Long>> = emptyList(),
+    val genres: List<Pair<String, Long>> = emptyList()
 )
 
 internal fun listeningStats(records: List<DiscoveryPlay>, year: Int): ListeningStats {
@@ -147,5 +149,53 @@ internal fun listeningStats(records: List<DiscoveryPlay>, year: Int): ListeningS
         counted.size,
         ranked { it.format.uppercase() },
         ranked { it.discoveryArtist()?.alias.orEmpty() },
+        ranked { it.downloadRoot },
+        ranked { it.genretext },
     )
 }
+
+/** Metadata similarity, excluding known catalogue identities and known file hashes. */
+internal fun newRecommendations(
+    candidates: List<Module>,
+    records: List<DiscoveryPlay>,
+    favorites: List<Module>
+): List<Module> {
+    val known = records.map { it.module } + favorites
+    val keys = known.map { it.discoveryKey }.toSet()
+    val urls = known.map { it.downloadUrl.substringBefore('#') }.filter { it.isNotBlank() }.toSet()
+    val hashes = known.map { it.hash.lowercase() }.filter { it.isNotBlank() }.toSet()
+    val anchors = records.sortedByDescending { it.starts }.take(20).map { it.module } +
+        favorites.take(20)
+    val artists = anchors.map { catalogueSearchKey(it.artist) }.filter { it.isNotBlank() }.toSet()
+    val genres = anchors.map { catalogueSearchKey(it.genretext) }.filter { it.isNotBlank() }.toSet()
+    val formats = anchors.map { it.format.uppercase() }.toSet()
+    return candidates.filter {
+        it.discoveryKey !in keys && it.downloadUrl.substringBefore('#') !in urls &&
+            (it.hash.isBlank() || it.hash.lowercase() !in hashes)
+    }.distinctBy { it.hash.lowercase().ifBlank { it.downloadUrl.substringBefore('#') } }
+        .sortedByDescending {
+            (if (catalogueSearchKey(it.artist) in artists) 8 else 0) +
+                (if (catalogueSearchKey(it.genretext) in genres) 5 else 0) +
+                (if (it.format.uppercase() in formats) 2 else 0)
+        }
+}
+
+internal fun discoveryDuplicates(records: List<DiscoveryPlay>, favorites: List<Module>): List<Module> {
+    val items = (records.map { it.module } + favorites).distinctBy { it.discoveryKey }
+    val hashes = items.filter { it.hash.isNotBlank() }.groupBy { it.hash.lowercase() }
+    val urls = items.filter { it.downloadUrl.isNotBlank() }.groupBy { it.downloadUrl.substringBefore('#') }
+    return (hashes.values + urls.values).filter { it.size > 1 }.flatten()
+        .distinctBy { it.discoveryKey }
+}
+
+internal fun unplayedFavorites(records: List<DiscoveryPlay>, favorites: List<Module>): List<Module> {
+    val heard = records.map { it.module.discoveryKey }.toSet()
+    return favorites.filter { it.discoveryKey !in heard }
+}
+
+internal fun rediscoverTracks(
+    records: List<DiscoveryPlay>,
+    now: Long = System.currentTimeMillis()
+): List<Module> = records.filter {
+    it.lastPlayedAt in 1..(now - 30L * 24 * 60 * 60 * 1000)
+}.sortedBy { it.lastPlayedAt }.map { it.module }

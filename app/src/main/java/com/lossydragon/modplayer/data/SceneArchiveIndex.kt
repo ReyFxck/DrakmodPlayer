@@ -36,7 +36,11 @@ data class CatalogueFilter(
     }
 
     fun forYear(year: Int?): CatalogueFilter =
-        if (year == null) this else copy(fromYear = year, toYear = year)
+        when {
+            year == null -> this
+            year < 0 -> copy(fromYear = -year, toYear = -year + 9)
+            else -> copy(fromYear = year, toYear = year)
+        }
 }
 
 private val leadingYear = Regex("[0-9]{4}([-/].*)?")

@@ -46,6 +46,7 @@ data class NoteCell(
         0x80 -> "==="
         0x81 -> "^^^"
         in NOTE_STR.indices -> NOTE_STR[note]
+        in Int.MIN_VALUE..-1 -> "---"
         else -> "???"
     }
 

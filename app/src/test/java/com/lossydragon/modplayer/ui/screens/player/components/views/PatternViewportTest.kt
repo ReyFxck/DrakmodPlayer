@@ -40,23 +40,27 @@ class PatternViewportTest {
     }
 
     @Test
-    fun compactDetailsKeepStableRowGeometryWithoutSquashingGlyphs() {
-        val channel = PatternViewport.channelWidth(720f, 26f, 32)
-        val notes = PatternViewport.fitPlan(channel, false, 32f, 56f, 112f)
-        val details = PatternViewport.fitPlan(channel, true, 32f, 56f, 112f)
-        assertEquals(1, notes.lines)
-        assertEquals(2, details.lines)
-        assertTrue(details.scale * 56f <= channel)
-        assertTrue(notes.scale * 32f <= channel)
-        assertEquals(1, PatternViewport.fitPlan(120f, true, 32f, 56f, 112f).lines)
-        assertEquals(1f, PatternViewport.fitPlan(120f, true, 32f, 56f, 112f).scale)
+    fun fitsAllChannelsWithUniformScale() {
+        for (channels in listOf(4, 8, 16, 32, 64)) {
+            for (cellWidth in listOf(32f, 112f)) {
+                val total = 26f + channels * cellWidth
+                val scale = PatternViewport.uniformScale(720f, total)
+                assertTrue(scale > 0f && scale <= 1f)
+                assertTrue(total * scale <= 720.001f)
+            }
+        }
     }
 
     @Test
-    fun patternEdgesDoNotLeaveEmptySpaceAboveOrBelowNotes() {
-        assertEquals(0f, PatternViewport.rowOffset(0, 64, 10f, 100f, 0f))
-        assertEquals(-540f, PatternViewport.rowOffset(63, 64, 10f, 100f, 0f))
-        assertEquals(0f, PatternViewport.rowOffset(7, 8, 10f, 100f, 50f))
-        assertEquals(-275f, PatternViewport.rowOffset(32, 64, 10f, 100f, 0f))
+    fun cursorStaysCenteredAtEveryRowAndZoom() {
+        for (row in listOf(0, 1, 32, 63, 127, 255)) {
+            for (rowHeight in listOf(3f, 10f, 30f)) {
+                for (height in listOf(100f, 260f, 600f)) {
+                    val offset = PatternViewport.rowOffset(row, rowHeight, height)
+                    assertEquals(height / 2f, offset + (row + 0.5f) * rowHeight, 0.001f)
+                }
+            }
+        }
+        assertEquals("---", NoteCell(-1, -1, -1, -1).noteStr)
     }
 }

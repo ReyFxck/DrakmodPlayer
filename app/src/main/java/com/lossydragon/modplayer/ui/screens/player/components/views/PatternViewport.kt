@@ -5,37 +5,17 @@ internal object PatternViewport {
     fun channelWidth(viewport: Float, rowNumberWidth: Float, channels: Int): Float =
         if (channels > 0) ((viewport - rowNumberWidth) / channels).coerceAtLeast(0f) else 0f
 
-    data class FitPlan(val scale: Float, val lines: Int)
-
-    /** A uniform fit, with a fixed two-line compact layout independent of pattern contents. */
-    fun fitPlan(
-        width: Float,
-        details: Boolean,
-        noteWidth: Float,
-        compactWidth: Float,
-        fullWidth: Float
-    ): FitPlan {
-        val available = (width - 2f).coerceAtLeast(1f)
-        val lines = if (details && available < fullWidth * 0.72f) 2 else 1
-        val required = when {
-            !details -> noteWidth
-            lines == 2 -> compactWidth
-            else -> fullWidth
+    /** Scale both axes together, including the row-number gutter. */
+    fun uniformScale(viewport: Float, logicalWidth: Float): Float =
+        if (viewport > 0f && logicalWidth > 0f) {
+            (viewport / logicalWidth).coerceAtMost(1f)
+        } else {
+            0f
         }
-        return FitPlan((available / required.coerceAtLeast(1f)).coerceIn(0.05f, 1f), lines)
-    }
 
-    fun rowOffset(
-        row: Int,
-        rows: Int,
-        rowHeight: Float,
-        viewportHeight: Float,
-        userOffset: Float
-    ): Float {
-        val minimum = (viewportHeight - rows * rowHeight).coerceAtMost(0f)
-        val centered = viewportHeight / 2f - (row + 0.5f) * rowHeight + userOffset
-        return centered.coerceIn(minimum, 0f)
-    }
+    /** The blank space at pattern edges keeps the active row stationary. */
+    fun rowOffset(row: Int, rowHeight: Float, viewportHeight: Float): Float =
+        viewportHeight / 2f - (row + 0.5f) * rowHeight
 
     fun clampOffset(
         offset: Float,

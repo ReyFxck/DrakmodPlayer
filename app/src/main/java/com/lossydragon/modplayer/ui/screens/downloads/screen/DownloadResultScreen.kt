@@ -23,6 +23,7 @@ import com.lossydragon.modplayer.model.ResultItem
 import com.lossydragon.modplayer.ui.components.BackButton
 import com.lossydragon.modplayer.ui.components.MessageBox
 import com.lossydragon.modplayer.ui.components.SegmentedListSpacing
+import com.lossydragon.modplayer.ui.screens.downloads.DiscoveryStation
 import com.lossydragon.modplayer.ui.screens.downloads.DownloadSearchState
 import com.lossydragon.modplayer.ui.screens.downloads.DownloadsViewModel
 import com.lossydragon.modplayer.ui.screens.downloads.ResultRequest
@@ -56,6 +57,7 @@ internal fun DownloadResultScreen(
         onBack = onBack,
         onModuleClick = onModuleClick,
         onArtistClick = onArtistClick,
+        station = (request as? ResultRequest.Station)?.station,
     )
 }
 
@@ -67,7 +69,8 @@ private fun DownloadScreenContent(
     onBack: () -> Unit,
     onModuleClick: (Module) -> Unit,
     modifier: Modifier = Modifier,
-    onArtistClick: (Int, String) -> Unit
+    onArtistClick: (Int, String) -> Unit,
+    station: DiscoveryStation? = null
 ) {
     val noResultsText = when (state.activeType) {
         SearchResultType.ARTISTS -> stringResource(R.string.message_no_artists)
@@ -150,9 +153,27 @@ private fun DownloadScreenContent(
                                 is Module -> DownloadListItem(
                                     modifier = itemModifier,
                                     text = item.songtitle,
-                                    supportingText = item.artist,
+                                    supportingText = "${item.artist} · ${item.downloadRoot}",
                                     leadingText = item.format,
                                     trailingText = when {
+                                        station == DiscoveryStation.POPULAR ->
+                                            stringResource(R.string.discovery_chart_downloads, item.hits)
+
+                                        station == DiscoveryStation.MOST_FAVORITED ->
+                                            stringResource(R.string.discovery_chart_favorites, item.favourites.favoured)
+
+                                        station == DiscoveryStation.TOP ->
+                                            stringResource(
+                                                R.string.discovery_chart_rating,
+                                                item.overallRatings.comment_rating,
+                                            )
+
+                                        station == DiscoveryStation.REVIEWED ->
+                                            stringResource(
+                                                R.string.discovery_chart_review,
+                                                item.overallRatings.review_rating,
+                                            )
+
                                         item.localStarts > 0 ->
                                             stringResource(
                                                 R.string.discovery_play_count,

@@ -718,3 +718,10 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
   personal-key builds publicly. No literal key is stored in Git.
 - Runtime validation on physical devices, full XM/IT editing, and untested
   catalogue/decoder combinations remain separate tasks.
+
+### Discovery and pattern follow-up
+
+- Keep the active row centred at the start and end of every pattern. Fit and manual zoom use a uniform transform of the logical single-line grid. Absent secondary effects have no redundant placeholders.
+- Search all catalogues, discover by decade, browse and tune into community/reviewer rankings, rated-track download/favorite counts, Demozoo podiums and recent releases, metadata-based recommendations of unheard candidates, unplayed favorites, and tracks not played for 30 days.
+- Personal annual statistics count playback in the selected year, not the release year. Catalogue duplicates use matching hashes or download URLs. Download/favorite charts are a bounded rated-track sample, not global playback charts.
+- Actual Android and authenticated API verification remain necessary.

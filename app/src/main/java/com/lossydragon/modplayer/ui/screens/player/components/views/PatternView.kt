@@ -70,7 +70,7 @@ private class LayoutTable(size: Int) {
         slots[index] ?: measure().also { slots[index] = it }
 }
 
-/** [currentRow] is read inside the draw pass only, so a new row redraws without recomposing. */
+/** The current row stays under a fixed cursor, even at the first and last pattern row. */
 @Composable
 fun PatternView(
     module: ModuleEntity,
@@ -82,340 +82,196 @@ fun PatternView(
     fitChannels: Boolean = false,
     fitDetails: Boolean = true
 ) {
-    var zoom by remember { mutableFloatStateOf(1f) }
-    var userOffset by remember { mutableStateOf(Offset.Zero) }
+    var zoom by remember(module) { mutableFloatStateOf(1f) }
+    var scrollX by remember(module) { mutableFloatStateOf(0f) }
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val viewportWidth = constraints.maxWidth
         val landscape = LocalConfiguration.current.screenWidthDp >
             LocalConfiguration.current.screenHeightDp
-        val fit = landscape && fitChannels && pattern.numChannels > 0
-        LaunchedEffect(fit, fitDetails) {
-            userOffset = Offset.Zero
-        }
-
-        LaunchedEffect(module) {
-            zoom = 1f
-            userOffset = Offset.Zero
-        }
-
+        val fit = landscape && fitChannels
+        val notesOnly = fit && !fitDetails
         val density = LocalDensity.current
-        val baseRowHeight = with(density) { 14.sp.toPx() }
-        val baseColumnGap = with(density) { 6.dp.toPx() }
-        val rowNumberWidth = with(density) { 26.dp.toPx() }
-
-        // Use one scale for glyphs, columns and rows; never stretch characters horizontally.
-        val manualZoom = zoom.coerceIn(if (landscape) 0.25f else 0.5f, 4f)
-        val scaledRowNumWidth = if (fit) rowNumberWidth else rowNumberWidth * manualZoom
-        val fitWidth = PatternViewport.channelWidth(
-            viewportWidth.toFloat(),
-            scaledRowNumWidth,
-            pattern.numChannels,
-        )
-        val textMeasurer = rememberTextMeasurer()
-        val referenceStyle = remember {
-            TextStyle(fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-        }
-        val referenceWidths = remember(textMeasurer) {
-            listOf("C-10", "C-10 00", "F00 F00", "C-10 00 F00 F00")
-                .map { textMeasurer.measure(it, referenceStyle).size.width.toFloat() }
-        }
-        val compact = PatternViewport.fitPlan(
-            fitWidth,
-            fitDetails,
-            referenceWidths[0],
-            maxOf(referenceWidths[1], referenceWidths[2]),
-            referenceWidths[3],
-        )
-        val fontSize = 12.sp * (if (fit) compact.scale else manualZoom)
-        val columnGap = if (fit) 0f else baseColumnGap * manualZoom
-        val textCache = remember(fontSize, textMeasurer) { TextCache(128) }
-
-        val baseStyle = remember(fontSize) {
-            TextStyle(fontSize = fontSize, fontFamily = FontFamily.Monospace)
-        }
-        val headerStyle = remember(fontSize) {
-            baseStyle.copy(fontWeight = FontWeight.Bold)
-        }
-        val rowLayouts = remember(pattern.numRows, fontSize, showRowNumbers, textMeasurer) {
+        val measurer = rememberTextMeasurer()
+        val style = remember { TextStyle(fontSize = 12.sp, fontFamily = FontFamily.Monospace) }
+        val headerStyle = remember(style) { style.copy(fontWeight = FontWeight.Bold) }
+        val cache = remember(measurer) { TextCache(128) }
+        val rows = remember(pattern.numRows, showRowNumbers, measurer) {
             LayoutTable(pattern.numRows)
         }
-        val headerLayouts = remember(pattern.numChannels, fontSize, textMeasurer) {
-            LayoutTable(pattern.numChannels)
-        }
+        val headers = remember(pattern.numChannels, measurer) { LayoutTable(pattern.numChannels) }
 
-        // Reserve both effect columns consistently across patterns. Whether an individual
-        // pattern happens to contain volume-column events must not resize the grid.
-        val fields = remember(baseStyle, textMeasurer) {
-            val gap = with(density) { fontSize.toPx() } * 0.25f
-            val noteWidth = textMeasurer.measure("C-10", baseStyle).size.width.toFloat()
-            val insWidth = textMeasurer.measure("00", baseStyle).size.width.toFloat()
-            val fxWidth = textMeasurer.measure("F00", baseStyle).size.width.toFloat()
-            PatternCellGeometry(noteWidth, insWidth, fxWidth, gap, true)
+        // Measure the characters at the original size, then transform the entire
+        // drawing uniformly. Tiny rounded text measurements cannot overlap fields.
+        val fields = remember(measurer, density) {
+            PatternCellGeometry(
+                measurer.measure("C-10", style).size.width.toFloat(),
+                measurer.measure("00", style).size.width.toFloat(),
+                measurer.measure("F00", style).size.width.toFloat(),
+                with(density) { 3.dp.toPx() },
+                true,
+            )
         }
-        val channelWidth = if (fit) fitWidth else fields.width + columnGap
-        val detailLines = if (fit) compact.lines else 1
-        val lineHeight = remember(baseStyle, textMeasurer) {
-            textMeasurer.measure("C-10", baseStyle).size.height.toFloat()
+        val lineHeight = remember(measurer) {
+            measurer.measure("C-10", style).size.height.toFloat()
         }
-        val rowHeight = maxOf(
-            baseRowHeight * (if (fit) compact.scale else manualZoom),
-            lineHeight * detailLines + (if (detailLines > 1) 1f else 0f),
+        val rowHeight = maxOf(with(density) { 14.sp.toPx() }, lineHeight)
+        val headerHeight = maxOf(rowHeight * 1.5f, lineHeight + 2f)
+        val gutter = maxOf(
+            with(density) { 26.dp.toPx() },
+            measurer.measure("255", style).size.width + fields.gap * 2,
         )
-        val headerHeight = maxOf(
-            baseRowHeight * (if (fit) compact.scale else manualZoom) * 1.5f,
-            lineHeight + 2f,
-        )
-
-        // Keep the compact view's instrument identity even when all columns are visible.
-        // Carry the last explicit instrument within this pattern for notes using memory.
-        val compactInstruments = remember(pattern, fit) {
-            if (!fit) return@remember emptyArray<IntArray>()
-            val last = IntArray(pattern.numChannels)
-            Array(pattern.numRows) { row ->
-                IntArray(pattern.numChannels) { channel ->
-                    val instrument = pattern.cells[row][channel].instrument
-                    if (instrument > 0) last[channel] = instrument
-                    last[channel].takeIf { it > 0 } ?: channel + 1
-                }
-            }
+        val gap = with(density) { 6.dp.toPx() }
+        val channelWidth = (if (notesOnly) fields.noteWidth else fields.width) + gap
+        val minZoom = if (landscape) 0.25f else 0.5f
+        val factor = if (fit) {
+            PatternViewport.uniformScale(
+                constraints.maxWidth.toFloat(),
+                gutter + pattern.numChannels * channelWidth,
+            )
+        } else {
+            zoom.coerceIn(minZoom, 4f)
         }
-        val compactPalette = remember(colors) {
-            listOf(colors.instrument, colors.effectType, colors.effectParam, colors.note)
+        LaunchedEffect(fit, fitDetails, landscape, pattern.numChannels) {
+            scrollX = 0f
         }
-
-        val channelWidthState = rememberUpdatedState(channelWidth)
-        val rowNumWidthState = rememberUpdatedState(scaledRowNumWidth)
+        val channelState = rememberUpdatedState(channelWidth)
+        val gutterState = rememberUpdatedState(gutter)
 
         Canvas(
-            modifier = Modifier
-                .fillMaxSize()
+            Modifier.fillMaxSize()
                 .clipToBounds()
-                .pointerInput(pattern.numChannels, fit, landscape) {
-                    detectTransformGestures { _, pan, gestureZoom, _ ->
+                .pointerInput(fit, landscape, pattern.numChannels) {
+                    detectTransformGestures { _, pan, change, _ ->
                         if (!fit) {
-                            val minZoom = if (landscape) 0.25f else 0.5f
-                            zoom = (zoom * gestureZoom).coerceIn(minZoom, 4f)
+                            zoom = (zoom * change).coerceIn(minZoom, 4f)
+                            scrollX = PatternViewport.clampOffset(
+                                scrollX + pan.x,
+                                size.width.toFloat(),
+                                gutterState.value * zoom,
+                                channelState.value * zoom,
+                                pattern.numChannels,
+                            )
                         }
-                        val cw = channelWidthState.value
-                        val rnw = rowNumWidthState.value
-                        val minX = ((size.width - rnw) - pattern.numChannels * cw)
-                            .coerceAtMost(0f)
-                        userOffset = Offset(
-                            if (fit) 0f else (userOffset.x + pan.x).coerceIn(minX, 0f),
-                            if (fit) 0f else userOffset.y + pan.y
-                        )
                     }
                 }
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onLongPress = {
-                            zoom = 1f
-                            userOffset = Offset.Zero
-                        }
-                    )
-                }
+                .pointerInput(module) {
+                    detectTapGestures(onLongPress = {
+                        zoom = 1f
+                        scrollX = 0f
+                    })
+                },
         ) {
-            if (pattern.numRows == 0 || pattern.numChannels == 0 || channelWidth <= 0f ||
-                size.height <= headerHeight || size.width <= scaledRowNumWidth
-            ) {
-                return@Canvas
-            }
-
-            val offsetX = if (fit) {
-                0f
-            } else {
-                PatternViewport.clampOffset(
-                    userOffset.x,
-                    size.width,
-                    scaledRowNumWidth,
-                    channelWidth,
-                    pattern.numChannels,
-                )
-            }
+            if (pattern.numRows <= 0 || pattern.numChannels <= 0 || factor <= 0f) return@Canvas
+            val width = size.width / factor
+            val height = size.height / factor
+            if (height <= headerHeight || width <= gutter) return@Canvas
+            val offsetX = if (fit) 0f else PatternViewport.clampOffset(
+                scrollX / factor,
+                width,
+                gutter,
+                channelWidth,
+                pattern.numChannels,
+            )
             val row = currentRow().coerceIn(0, pattern.numRows - 1)
-
-            drawRect(
-                color = colors.background,
-                size = size
-            )
-            drawRect(
-                color = colors.headerBackground,
-                topLeft = Offset.Zero,
-                size = Size(size.width, headerHeight)
-            )
-
-            // Channel header labels
-            clipRect(
-                left = scaledRowNumWidth,
-                top = 0f,
-                right = size.width,
-                bottom = headerHeight
-            ) {
-                for (ch in 0 until pattern.numChannels) {
-                    val cellX = scaledRowNumWidth + ch * channelWidth + offsetX
-                    if (cellX + channelWidth < 0 || cellX > size.width) continue
-                    val layout = headerLayouts.get(ch) {
-                        textMeasurer.measure((ch + 1).toString(), headerStyle)
-                    }
-                    drawText(
-                        textLayoutResult = layout,
-                        color = colors.headerText,
-                        topLeft = Offset(
-                            cellX + (channelWidth - columnGap - layout.size.width) / 2f,
-                            (headerHeight - layout.size.height) / 2f
-                        )
-                    )
-                }
-            }
-
-            val gridHeight = size.height - headerHeight
             val scrollY = headerHeight + PatternViewport.rowOffset(
                 row,
-                pattern.numRows,
                 rowHeight,
-                gridHeight,
-                userOffset.y,
+                height - headerHeight,
             )
+            val first = ((headerHeight - scrollY) / rowHeight).toInt().coerceAtLeast(0)
+            val last = ((height - scrollY) / rowHeight).toInt().coerceAtMost(pattern.numRows - 1)
 
-            val firstRow = ((headerHeight - scrollY) / rowHeight).toInt()
-                .coerceAtLeast(0)
-            val lastRow = ((size.height - scrollY) / rowHeight).toInt()
-                .coerceAtMost(pattern.numRows - 1)
-
-            // Row number column background
-            drawRect(
-                color = colors.rowNumberBackground,
-                topLeft = Offset(0f, headerHeight),
-                size = Size(scaledRowNumWidth, size.height - headerHeight)
-            )
-
-            // Beat tints (every 4 rows)
-            clipRect(scaledRowNumWidth, headerHeight, size.width, size.height) {
-                for (r in firstRow..lastRow) {
-                    if (r % 4 == 0) {
-                        drawRect(
-                            color = colors.beat,
-                            topLeft = Offset(scaledRowNumWidth, r * rowHeight + scrollY),
-                            size = Size(size.width - scaledRowNumWidth, rowHeight)
-                        )
-                    }
-                }
-            }
-
-            // Current row highlight
-            clipRect(top = headerHeight) {
+            scale(factor, factor, pivot = Offset.Zero) {
+                drawRect(colors.background, size = Size(width, height))
+                drawRect(colors.headerBackground, size = Size(width, headerHeight))
                 drawRect(
-                    color = colors.currentRow,
-                    topLeft = Offset(0f, row * rowHeight + scrollY),
-                    size = Size(size.width, rowHeight)
+                    colors.rowNumberBackground,
+                    topLeft = Offset(0f, headerHeight),
+                    size = Size(gutter, height - headerHeight),
                 )
-            }
-
-            // Row numbers
-            clipRect(0f, headerHeight, scaledRowNumWidth, size.height) {
-                for (r in firstRow..lastRow) {
-                    val rowY = r * rowHeight + scrollY
-                    val layout = rowLayouts.get(r) {
-                        val text = if (showRowNumbers) r.toString() else "%02X".format(r)
-                        textMeasurer.measure(text, baseStyle)
-                    }
-                    drawText(
-                        textLayoutResult = layout,
-                        color = if (r == row) colors.currentRowNumber else colors.rowNumber,
-                        topLeft = Offset(
-                            (scaledRowNumWidth - layout.size.width) / 2f,
-                            rowY + (rowHeight - layout.size.height) / 2f
-                        )
-                    )
-                }
-            }
-
-            // Cell data
-            clipRect(scaledRowNumWidth, headerHeight, size.width, size.height) {
-                for (r in firstRow..lastRow) {
-                    val rowY = r * rowHeight + scrollY
-                    val rowCells = pattern.cells[r]
+                clipRect(gutter, 0f, width, headerHeight) {
                     for (ch in 0 until pattern.numChannels) {
-                        val cellX = scaledRowNumWidth + ch * channelWidth + offsetX
-                        if (cellX + channelWidth < 0 || cellX > size.width) continue
-                        val cell = rowCells[ch]
-                        val noteColor = if (fit && cell.note > 0) {
-                            compactPalette[(compactInstruments[r][ch] - 1) % compactPalette.size]
-                        } else {
-                            colors.note
+                        val x = gutter + ch * channelWidth + offsetX
+                        if (x + channelWidth < gutter || x >= width) continue
+                        val layout = headers.get(ch) {
+                            measurer.measure((ch + 1).toString(), headerStyle)
                         }
-                        val isCurrent = r == row
-                        if (fit && (!fitDetails || detailLines == 2)) {
-                            // Fit all channels without squash transforms or 3–4 giant rows.
-                            // The first line is note + instrument, the second both effects.
-                            val top = rowY + (rowHeight - lineHeight * detailLines) / 2f
-                            val center = cellX + channelWidth / 2f
-                            fun text(
-                                value: String,
-                                tint: Color,
-                                empty: Boolean,
-                                x: Float,
-                                y: Float
-                            ) {
-                                val layout = cached(textMeasurer, textCache, value, baseStyle)
-                                drawText(
-                                    textLayoutResult = layout,
-                                    color = patternFieldColor(colors, tint, empty, isCurrent),
-                                    topLeft = Offset(x, y),
-                                )
-                            }
-                            if (fitDetails) {
-                                val topWidth =
-                                    fields.noteWidth + fields.gap + fields.instrumentWidth
-                                val effectWidth = 2 * fields.effectWidth + fields.gap
-                                val firstX = center - topWidth / 2f
-                                val secondX = center - effectWidth / 2f
-                                text(cell.noteStr, noteColor, cell.note <= 0, firstX, top)
-                                text(
-                                    cell.instrumentStr,
-                                    colors.instrument,
-                                    cell.instrument <= 0,
-                                    firstX + fields.instrumentX,
-                                    top,
-                                )
-                                text(
-                                    cell.effectText,
-                                    colors.effectType,
-                                    cell.fxType < 0,
-                                    secondX,
-                                    top + lineHeight,
-                                )
-                                text(
-                                    cell.effect2Text,
-                                    colors.effectParam,
-                                    cell.fx2Type < 0,
-                                    secondX + fields.effectWidth + fields.gap,
-                                    top + lineHeight,
-                                )
-                            } else {
-                                val width = cached(textMeasurer, textCache, cell.noteStr, baseStyle)
-                                    .size.width
-                                text(
-                                    cell.noteStr,
-                                    noteColor,
-                                    cell.note <= 0,
-                                    center - width / 2f,
-                                    top
-                                )
-                            }
-                        } else {
-                            drawCell(
-                                measurer = textMeasurer,
-                                cache = textCache,
-                                cell = cell,
-                                style = baseStyle,
-                                colors = colors,
-                                fields = fields,
-                                noteColor = noteColor,
-                                current = isCurrent,
-                                x = cellX + if (fit) (channelWidth - fields.width) / 2f else 0f,
-                                y = rowY + (rowHeight - lineHeight) / 2f,
+                        drawText(
+                            layout,
+                            colors.headerText,
+                            Offset(
+                                x + (channelWidth - layout.size.width) / 2f,
+                                (headerHeight - layout.size.height) / 2f,
+                            ),
+                        )
+                    }
+                }
+                clipRect(0f, headerHeight, width, height) {
+                    for (r in first..last) {
+                        if (r % 4 == 0 && r != row) {
+                            drawRect(
+                                colors.beat,
+                                Offset(gutter, scrollY + r * rowHeight),
+                                Size(width - gutter, rowHeight),
                             )
+                        }
+                    }
+                    drawRect(
+                        colors.currentRow,
+                        Offset(0f, scrollY + row * rowHeight),
+                        Size(width, rowHeight),
+                    )
+                    clipRect(0f, headerHeight, gutter, height) {
+                        for (r in first..last) {
+                            val layout = rows.get(r) {
+                                val label = if (showRowNumbers) r.toString() else "%02X".format(r)
+                                measurer.measure(label, style)
+                            }
+                            drawText(
+                                layout,
+                                if (r == row) colors.currentRowNumber else colors.rowNumber,
+                                Offset(
+                                    (gutter - layout.size.width) / 2f,
+                                    scrollY + r * rowHeight + (rowHeight - layout.size.height) / 2f,
+                                ),
+                            )
+                        }
+                    }
+                    clipRect(gutter, headerHeight, width, height) {
+                        for (r in first..last) {
+                            val y = scrollY + r * rowHeight
+                            val rowCells = pattern.cells[r]
+                            for (ch in 0 until pattern.numChannels) {
+                                val x = gutter + ch * channelWidth + offsetX
+                                if (x + channelWidth < gutter || x >= width) continue
+                                val cell = rowCells[ch]
+                                val textY = y + (rowHeight - lineHeight) / 2f
+                                clipRect(x, y, x + channelWidth, y + rowHeight) {
+                                    if (notesOnly) {
+                                        val layout = cached(measurer, cache, cell.noteStr, style)
+                                        val tint = patternFieldColor(
+                                            colors, colors.note, cell.note <= 0, r == row,
+                                        )
+                                        drawText(
+                                            layout,
+                                            tint,
+                                            Offset(x + (channelWidth - layout.size.width) / 2f, textY),
+                                        )
+                                    } else {
+                                        drawCell(
+                                            measurer = measurer,
+                                            cache = cache,
+                                            cell = cell,
+                                            style = style,
+                                            colors = colors,
+                                            fields = fields,
+                                            noteColor = colors.note,
+                                            current = r == row,
+                                            x = x + gap / 2f,
+                                            y = textY,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -431,7 +287,7 @@ private fun patternFieldColor(
     current: Boolean
 ): Color = when {
     current && empty -> colors.currentRowNumber.copy(alpha = 0.4f)
-    current -> lerp(color, colors.currentRowNumber, 0.55f)
+    current -> color
     empty -> colors.empty
     else -> color
 }
@@ -464,7 +320,7 @@ private fun DrawScope.drawCell(
         field(param, colors.effectParam, empty, offset + typeWidth)
     }
     effect(cell.effectTypeStr, cell.effectParamStr, cell.fxType < 0, fields.effectX)
-    if (fields.hasSecondary) {
+    if (fields.hasSecondary && cell.fx2Type >= 0) {
         effect(cell.effect2TypeStr, cell.effect2ParamStr, cell.fx2Type < 0, fields.secondaryX)
     }
 }

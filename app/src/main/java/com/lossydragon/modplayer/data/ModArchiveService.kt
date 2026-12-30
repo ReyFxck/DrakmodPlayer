@@ -77,6 +77,19 @@ class ModArchiveService(private val client: HttpClient, private val prefs: AppPr
 
     suspend fun getRandomModule(): Result<ModuleResult> = executeRequest("random")
 
+    suspend fun ratedModules(page: Int, reviews: Boolean = false): Result<SearchListResult> =
+        executeRequest(
+            if (reviews) "view_by_rating_reviews" else "view_by_rating_comments",
+            "query" to 10,
+            "page" to page,
+        )
+
+    suspend fun searchGenre(id: Int, page: Int = 1): Result<SearchListResult> =
+        executeRequest("search", "type" to "genre", "query" to id, "page" to page)
+
+    suspend fun guessedArtist(alias: String, page: Int = 1): Result<SearchListResult> =
+        executeRequest("view_modules_by_guessed_artist", "query" to alias, "page" to page)
+
     suspend fun searchByFileNameOrTitle(
         query: String,
         page: Int? = null

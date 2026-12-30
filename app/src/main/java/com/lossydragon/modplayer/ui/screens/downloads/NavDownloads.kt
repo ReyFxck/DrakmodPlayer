@@ -49,6 +49,12 @@ private sealed interface NavKeyDownload : NavKey {
         val year: Int? = null
     ) : NavKeyDownload
 
+    @Serializable data class Station(
+        val station: DiscoveryStation,
+        val year: Int?,
+        val filter: CatalogueFilter
+    ) : NavKeyDownload
+
     @Serializable data class DemozooArtist(val id: Int, val alias: String) : NavKeyDownload
 
     @Serializable data class SearchResult(val query: String, val type: SearchType) : NavKeyDownload
@@ -244,6 +250,9 @@ fun NavDownloads(
                         }
                     },
                     onStopRadio = downloadsViewModel::stopRadio,
+                    onBrowseStation = { station, year, filter ->
+                        backStack.add(NavKeyDownload.Station(station, year, filter))
+                    },
                     onHistory = { backStack.add(NavKeyDownload.History) },
                     onPublicModule = { backStack.add(NavKeyDownload.PublicModule(it)) },
                 )
@@ -272,6 +281,10 @@ fun NavDownloads(
 
             entry<NavKeyDownload.DemozooArtist> {
                 results(ResultRequest.DemozooArtist(it.id, it.alias))
+            }
+
+            entry<NavKeyDownload.Station> {
+                results(ResultRequest.Station(it.station, it.year, it.filter))
             }
 
             entry<NavKeyDownload.Smart> {
