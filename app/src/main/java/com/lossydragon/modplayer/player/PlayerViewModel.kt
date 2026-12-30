@@ -29,7 +29,17 @@ import kotlinx.coroutines.launch
 enum class PlaybackStatus { IDLE, LOADING, PLAYING, PAUSED }
 
 /** The player visualisations; persisted by ordinal. */
-enum class PlayerView { PATTERN, CHANNELS, DEBUG, SPECTRUM, MIXER, INSPECTOR, DOTS }
+enum class PlayerView {
+    PATTERN,
+    CHANNELS,
+    DEBUG,
+    SPECTRUM,
+    MIXER,
+    INSPECTOR,
+    DOTS,
+    PIANO_ROLL,
+    SONG_MAP
+}
 
 @Immutable
 data class PlayerUiState(
@@ -170,6 +180,40 @@ class PlayerViewModel(
 
     fun togglePlayPause() =
         if (state.value.status == PlaybackStatus.PLAYING) player.pause() else player.play()
+
+    val observedOrderPositions = MutableStateFlow<Map<Int, Long>>(emptyMap())
+
+    init {
+        var path: String? = null
+        var sequence = -1
+        var lastOrder = -1
+        engine.positionMs.onEach {
+            val frame = frameInfo.value
+            val currentPath = state.value.currentModule?.filePath
+            if (currentPath != path || frame.sequence != sequence) {
+                path = currentPath
+                sequence = frame.sequence
+                lastOrder = -1
+                observedOrderPositions.value = emptyMap()
+            }
+            if (state.value.status == PlaybackStatus.PLAYING && frame.row == 0 &&
+                frame.pos >= 0 && frame.time >= 0 && lastOrder != frame.pos
+            ) {
+                lastOrder = frame.pos
+                if (frame.pos !in observedOrderPositions.value) {
+                    observedOrderPositions.value =
+                        observedOrderPositions.value + (frame.pos to frame.time.toLong())
+                }
+            }
+        }.launchIn(viewModelScope)
+    }
+
+    val rangeLoop = player.rangeLoop
+
+    fun markLoopStart() = player.markLoopStart()
+    fun markLoopEnd() = player.markLoopEnd()
+    fun clearLoopRange() = player.clearLoopRange()
+    fun bookmarkPosition() = player.positionForBookmark()
 
     fun seek(posMs: Long) = player.seekTo(player.currentMediaItemIndex, posMs)
 

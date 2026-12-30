@@ -51,6 +51,8 @@ import com.lossydragon.modplayer.ui.screens.player.components.views.DebugView
 import com.lossydragon.modplayer.ui.screens.player.components.views.NoteDotsView
 import com.lossydragon.modplayer.ui.screens.player.components.views.PatternInspectionView
 import com.lossydragon.modplayer.ui.screens.player.components.views.PatternView
+import com.lossydragon.modplayer.ui.screens.player.components.views.PianoRollView
+import com.lossydragon.modplayer.ui.screens.player.components.views.SongMapView
 import com.lossydragon.modplayer.ui.screens.player.components.views.SpectrumView
 import com.lossydragon.modplayer.ui.theme.AppTheme
 import com.lossydragon.renderer.model.AudioStats
@@ -79,6 +81,8 @@ private sealed class PlayerAction {
     data object OnBack : PlayerAction()
     data object OnInstruments : PlayerAction()
     data object OnLoop : PlayerAction()
+    data object OnTrackDetails : PlayerAction()
+    data object OnTools : PlayerAction()
     data object OnModInfo : PlayerAction()
     data object OnNext : PlayerAction()
     data object OnPlayPause : PlayerAction()
@@ -165,12 +169,23 @@ fun PlayerScreen(
     var audioStats by remember { mutableStateOf<AudioStats?>(null) }
     var showInstruments by remember { mutableStateOf(false) }
     var showModInfo by remember { mutableStateOf(false) }
+    var showDetails by rememberSaveable { mutableStateOf(false) }
+    var showTools by rememberSaveable { mutableStateOf(false) }
+    if (showDetails && state.currentModule != null) {
+        key(state.currentModule?.filePath) {
+            CurrentTrackDetails(state, onDismiss = { showDetails = false })
+        }
+    }
+    if (showTools && state.currentModule != null) {
+        PlaybackToolsDialog(state, viewModel, onDismiss = { showTools = false })
+    }
+    val observedPositions by viewModel.observedOrderPositions.collectAsStateWithLifecycle()
     var showCommentInfo by remember { mutableStateOf(false) }
 
     PlayerNavigationBars(
         enabled = state.currentModule != null && state.status == PlaybackStatus.PLAYING &&
             !showQueue && !showDurations && !showAudioInfo && !showInstruments &&
-            !showModInfo && !showCommentInfo,
+            !showModInfo && !showCommentInfo && !showDetails && !showTools,
     )
 
     // Only the pattern index is needed here; deriving it keeps the 50 Hz flow out of this scope.
@@ -302,6 +317,7 @@ fun PlayerScreen(
         showQueue = showQueue,
         showDurations = showDurations,
         exportingAudio = exportState.busy,
+        observedPositions = observedPositions,
         loadPattern = { index ->
             withContext(Dispatchers.Default) { viewModel.getPatternData(index) }
         },
@@ -351,6 +367,10 @@ fun PlayerScreen(
                         showInstruments = true
                     }
                 }
+
+                PlayerAction.OnTrackDetails -> showDetails = true
+
+                PlayerAction.OnTools -> showTools = true
 
                 PlayerAction.OnModInfo -> showModInfo = true
 
@@ -426,6 +446,7 @@ private fun PlayerScreenContent(
     showDurations: Boolean,
     modifier: Modifier = Modifier,
     exportingAudio: Boolean = false,
+    observedPositions: Map<Int, Long> = emptyMap(),
     loadPattern: suspend (Int) -> PatternData = { PatternData() },
     onAction: (PlayerAction) -> Unit
 ) {
@@ -535,6 +556,9 @@ private fun PlayerScreenContent(
                             )
                         }
                     }
+                    IconButton(onClick = { onAction(PlayerAction.OnTrackDetails) }) {
+                        Icon(Icons.Default.Info, "Track details")
+                    }
                     Box {
                         var showViews by remember { mutableStateOf(false) }
                         IconButton(onClick = { showViews = true }) {
@@ -546,6 +570,11 @@ private fun PlayerScreenContent(
                         DropdownMenu(expanded = showViews, onDismissRequest = {
                             showViews = false
                         }) {
+                            DropdownMenuItem(text = { Text("Playback tools") }, onClick = {
+                                showViews = false
+                                onAction(PlayerAction.OnTools)
+                            })
+                            HorizontalDivider()
                             PlayerView.entries.forEach { view ->
                                 val label = when (view) {
                                     PlayerView.PATTERN -> R.string.player_view_patterns
@@ -555,6 +584,8 @@ private fun PlayerScreenContent(
                                     PlayerView.MIXER -> R.string.player_channel_mixer
                                     PlayerView.INSPECTOR -> R.string.player_pattern_inspector
                                     PlayerView.DOTS -> R.string.player_note_dots
+                                    PlayerView.PIANO_ROLL -> R.string.player_piano_roll
+                                    PlayerView.SONG_MAP -> R.string.player_song_map
                                 }
                                 DropdownMenuItem(
                                     text = { Text(stringResource(label)) },
@@ -757,6 +788,21 @@ private fun PlayerScreenContent(
                         modifier = Modifier.fillMaxSize(),
                         numChannels = state.modVars.chn.coerceIn(0, 64),
                         isPlaying = isPlaying,
+                    )
+
+                    PlayerView.PIANO_ROLL -> PianoRollView(
+                        patternData,
+                        { row.value },
+                        Modifier.fillMaxSize()
+                    )
+
+                    PlayerView.SONG_MAP -> SongMapView(
+                        state.currentModule,
+                        frameInfo,
+                        observedPositions,
+                        loadPattern,
+                        { onAction(PlayerAction.OnSeek(it)) },
+                        Modifier.fillMaxSize()
                     )
 
                     PlayerView.DEBUG -> DebugView(

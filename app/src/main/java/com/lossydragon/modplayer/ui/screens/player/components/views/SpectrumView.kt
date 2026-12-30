@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.lossydragon.modplayer.R
@@ -40,6 +41,7 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
     var showWave by rememberSaveable { mutableStateOf(false) }
     var showWaterfall by rememberSaveable { mutableStateOf(false) }
     var showPhase by rememberSaveable { mutableStateOf(false) }
+    var showSpectrogram by rememberSaveable { mutableStateOf(false) }
     val waveformMode = showWave || showPhase
     var waterfall by remember { mutableStateOf<List<FloatArray>>(emptyList()) }
     var displayedRate by remember { mutableIntStateOf(48000) }
@@ -50,7 +52,7 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
         Player.setSpectrumCapture(true)
         onDispose { Player.setSpectrumCapture(false) }
     }
-    LaunchedEffect(isPlaying, showWave, showWaterfall, showPhase) {
+    LaunchedEffect(isPlaying, showWave, showWaterfall, showPhase, showSpectrogram) {
         val samples = ShortArray(FFT_SAMPLES * 2)
         val left = ShortArray(FFT_SAMPLES)
         val right = ShortArray(FFT_SAMPLES)
@@ -79,7 +81,12 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
             } else {
                 // Fast attack and slower release, without fabricating energy in silent bands.
                 bands = FloatArray(BAND_COUNT) { i -> max(next[i], bands[i] * 0.75f) }
-                if (showWaterfall) waterfall = (waterfall + listOf(next)).takeLast(24)
+                if (showWaterfall ||
+                    showSpectrogram
+                ) {
+                    waterfall =
+                        (waterfall + listOf(next)).takeLast(if (showSpectrogram) 120 else 24)
+                }
             }
             delay(50)
         }
@@ -94,11 +101,12 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
-                selected = !showWave && !showWaterfall && !showPhase,
+                selected = !showWave && !showWaterfall && !showPhase && !showSpectrogram,
                 onClick = {
                     showWave = false
                     showWaterfall = false
                     showPhase = false
+                    showSpectrogram = false
                 },
                 label = { Text(stringResource(R.string.spectrum_bars)) },
             )
@@ -108,6 +116,7 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
                     showWave = true
                     showWaterfall = false
                     showPhase = false
+                    showSpectrogram = false
                 },
                 label = { Text(stringResource(R.string.spectrum_waveform)) },
             )
@@ -117,6 +126,7 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
                     showWave = false
                     showWaterfall = true
                     showPhase = false
+                    showSpectrogram = false
                     waterfall = emptyList()
                 },
                 label = { Text(stringResource(R.string.spectrum_waterfall)) },
@@ -125,13 +135,40 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
                 selected = showPhase,
                 onClick = {
                     showPhase = true
+                    showSpectrogram = false
                     showWave = false
                     showWaterfall = false
                 },
                 label = { Text(stringResource(R.string.spectrum_phase)) },
             )
+            FilterChip(
+                selected = showSpectrogram,
+                onClick = {
+                    showSpectrogram = true
+                    showWave = false
+                    showWaterfall = false
+                    showPhase = false
+                    waterfall = emptyList()
+                },
+                label = { Text(stringResource(R.string.spectrum_spectrogram)) }
+            )
         }
         Canvas(Modifier.weight(1f).fillMaxWidth()) {
+            if (showSpectrogram) {
+                val w = size.width / 120
+                val h = size.height / BAND_COUNT
+                waterfall.forEachIndexed { index, frame ->
+                    val x = (120 - waterfall.size + index) * w
+                    frame.forEachIndexed { bin, level ->
+                        drawRect(
+                            lerp(trackColor, color, level.coerceIn(0f, 1f)),
+                            Offset(x, size.height - (bin + 1) * h),
+                            Size(w + 0.5f, h + 0.5f)
+                        )
+                    }
+                }
+                return@Canvas
+            }
             if (showWaterfall) {
                 // Perspective history of actual recent FFT frames (oldest at the back).
                 waterfall.forEachIndexed { index, frame ->
@@ -223,7 +260,7 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
                 }
             }
         }
-        if (!waveformMode) {
+        if (!waveformMode && !showSpectrogram) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 val high = min(16000.0, displayedRate / 2.0).coerceAtLeast(40.0)
                 for (i in 0..4) {
@@ -232,6 +269,9 @@ fun SpectrumView(isPlaying: Boolean, modifier: Modifier = Modifier) {
                     Text(label, style = MaterialTheme.typography.labelSmall)
                 }
             }
+        }
+        if (showSpectrogram) {
+            Text("Frequency ↑ · Time → · 6 s", style = MaterialTheme.typography.labelSmall)
         }
         if (showPhase) {
             Text(

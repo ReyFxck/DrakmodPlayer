@@ -41,6 +41,25 @@ class PlaylistRepository(
     suspend fun reorderEntries(playlistId: Long, files: List<ModuleEntity>) =
         dao.replaceEntries(playlistId, files.map { it.toEntry(playlistId) })
 
+    suspend fun backupSnapshot(): PlaylistExport = parsePlaylistExport(
+        exportPlaylistsToJson(
+            dao.getAllPlaylistsOnce(),
+            dao.getAllEntries().groupBy { it.playlistId }
+        )
+    )
+
+    suspend fun restoreSnapshot(snapshot: PlaylistExport): ImportResult {
+        val existing = backupSnapshot().playlists.map { it.copy(createdAt = 0) }.toSet()
+        val new = snapshot.copy(
+            playlists = snapshot.playlists.filterNot {
+                it.copy(createdAt = 0) in existing
+            }
+        )
+        val batch = new.toRoomEntities { uri -> saf.isAccessible(uri.toUri()) }
+        batch.playlists.forEach { dao.createPlaylistWithEntries(it.playlist, it.entries) }
+        return batch.result
+    }
+
     /** Writes every playlist as JSON to [outputUri]. */
     suspend fun exportTo(outputUri: Uri) {
         val all = dao.getAllPlaylistsOnce()

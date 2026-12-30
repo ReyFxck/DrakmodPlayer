@@ -285,6 +285,13 @@ class PlayerEngine(
         positionMs.value = posMs.toLong()
     }
 
+    override fun seekPrecise(posMs: Int) {
+        if (!initialized) return
+        Player.clearCrossfade()
+        Player.seek(posMs, true)
+        positionMs.value = posMs.toLong()
+    }
+
     /** Keeps the Oboe stream open and silent so the DAC never deactivates (no pop). */
     override fun stop() {
         Player.clearCrossfade()

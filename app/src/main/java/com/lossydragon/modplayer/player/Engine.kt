@@ -64,6 +64,7 @@ interface Engine {
 
     fun pause()
     fun seek(posMs: Int)
+    fun seekPrecise(posMs: Int) = seek(posMs)
 
     /** Unloads the module but keeps the stream open for the next [load]. */
     fun stop()

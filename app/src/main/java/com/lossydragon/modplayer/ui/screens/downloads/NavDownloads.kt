@@ -44,6 +44,8 @@ private sealed interface NavKeyDownload : NavKey {
 
     @Serializable data object Favorites : NavKeyDownload
 
+    @Serializable data object DiscoveryHub : NavKeyDownload
+
     @Serializable data class Station(
         val station: DiscoveryStation,
         val year: Int?,
@@ -265,6 +267,7 @@ fun NavDownloads(
                     radioStatus = radioStatus,
                     availableGenres = availableGenres,
                     listeningSummary = listeningSummary,
+                    onDiscoveryHub = { backStack.add(NavKeyDownload.DiscoveryHub) },
                     onTopYear = { year ->
                         backStack.add(NavKeyDownload.Smart(SmartList.TOP, year = year))
                     },
@@ -281,6 +284,24 @@ fun NavDownloads(
                     onStopRadio = downloadsViewModel::stopRadio,
                     onHistory = { backStack.add(NavKeyDownload.History) },
                     onPublicModule = { backStack.add(NavKeyDownload.PublicModule(it)) },
+                )
+            }
+
+            entry<NavKeyDownload.DiscoveryHub> {
+                DiscoveryHub(
+                    vm = downloadsViewModel,
+                    onBack = { backStack.removeLastOrNull() },
+                    onOpenModule = { module ->
+                        if (module.downloadRoot == "TheModArchive" && module.id > 0) {
+                            backStack.add(NavKeyDownload.Module(module.id))
+                        } else {
+                            backStack.add(NavKeyDownload.PublicModule(module))
+                        }
+                    },
+                    onPlayLocal = {
+                        playerViewModel.play(it)
+                        onNavigateToPlayer()
+                    }
                 )
             }
 

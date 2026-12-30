@@ -13,7 +13,10 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.lossydragon.modplayer.BuildConfig
 import com.lossydragon.modplayer.data.DemozooCredential
+import com.lossydragon.modplayer.data.LibraryBackup
+import com.lossydragon.modplayer.data.LibrarySettings
 import com.lossydragon.modplayer.data.ModArchiveCredential
+import com.lossydragon.modplayer.data.PlaylistExport
 import com.lossydragon.modplayer.data.RadioPreset
 import com.lossydragon.modplayer.data.updateRadioPresets
 import com.lossydragon.modplayer.db.entity.ModuleEntity
@@ -22,6 +25,7 @@ import com.lossydragon.modplayer.model.DiscoveryPlay
 import com.lossydragon.modplayer.model.Module
 import com.lossydragon.modplayer.model.discoveryKey
 import com.lossydragon.modplayer.model.discoveryMetadata
+import com.lossydragon.modplayer.player.TrackBookmark
 import com.lossydragon.renderer.Player
 import com.lossydragon.renderer.RenderingBackend
 import kotlinx.coroutines.CancellationException
@@ -165,6 +169,133 @@ open class AppPreferences(context: Context) {
         runCatching<List<T>> {
             if (value.isNullOrBlank()) emptyList() else Json.decodeFromString<List<T>>(value)
         }.getOrDefault(emptyList())
+
+    private val bookmarksJson = stringPreferencesKey("track_bookmarks")
+
+    fun bookmarksFlow(): Flow<List<TrackBookmark>> = discoveryStore.data
+        .map { decodeList<TrackBookmark>(it[bookmarksJson]) }.distinctUntilChanged()
+
+    suspend fun saveBookmark(bookmark: TrackBookmark) {
+        discoveryStore.edit { prefs ->
+            val bookmarks = decodeList<TrackBookmark>(prefs[bookmarksJson])
+            prefs[bookmarksJson] = Json.encodeToString(
+                (listOf(bookmark) + bookmarks).distinctBy {
+                    Triple(it.path, it.sequence, it.positionMs)
+                }.take(2000)
+            )
+        }
+    }
+
+    suspend fun removeBookmark(bookmark: TrackBookmark) {
+        discoveryStore.edit { prefs ->
+            prefs[bookmarksJson] = Json.encodeToString(
+                decodeList<TrackBookmark>(prefs[bookmarksJson]).filterNot { it == bookmark }
+            )
+        }
+    }
+
+    suspend fun libraryBackup(playlists: PlaylistExport): LibraryBackup {
+        val discovery = discoveryStore.data.first()
+        val settings = dataStore.data.first()
+        return LibraryBackup(
+            favorites = decodeFavorites(discovery[favoritesJson]),
+            artists = decodeList(discovery[artistFavoritesJson]),
+            plays = decodeList(discovery[playsJson]),
+            presets = decodeList(discovery[radioPresetsJson]),
+            bookmarks = decodeList(discovery[bookmarksJson]),
+            settings = LibrarySettings(
+                settings[appThemeMode] ?: DEFAULT_THEME_MODE,
+                settings[appThemeAmoled] ?: false,
+                settings[appThemeStyle] ?: legacyPaletteStyleName(settings[legacyAppThemeStyle]),
+                settings[appThemeColor] ?: DEFAULT_THEME_COLOR,
+                settings[composerOrientation] ?: "auto",
+                settings[playerView] ?: 0,
+                settings[showRowNumbers] ?: false,
+                settings[globalShuffle] ?: false,
+                settings[globalSubSongs] ?: false,
+                settings[crossfade] ?: false,
+                settings[preciseSeek] ?: false,
+                settings[autoResume] ?: false,
+                discovery[offlineCatalogue] ?: false
+            ),
+            playlists = playlists
+        )
+    }
+
+    /** Merge rather than add historical counters; importing the same backup twice is idempotent. */
+    suspend fun restoreLibrary(backup: LibraryBackup) {
+        discoveryStore.edit { prefs ->
+            prefs[favoritesJson] = Json.encodeToString(
+                (decodeFavorites(prefs[favoritesJson]) + backup.favorites).distinctBy {
+                    it.discoveryKey
+                }.take(1000)
+            )
+            prefs[artistFavoritesJson] = Json.encodeToString(
+                (decodeList<DiscoveryArtist>(prefs[artistFavoritesJson]) + backup.artists)
+                    .distinctBy { it.key }.take(500)
+            )
+            prefs[playsJson] = Json.encodeToString(
+                (decodeList<DiscoveryPlay>(prefs[playsJson]) + backup.plays)
+                    .groupBy { it.module.discoveryKey }.values.map { group ->
+                        val newest = group.maxBy { it.lastPlayedAt }
+                        newest.copy(
+                            starts = group.maxOf { it.starts },
+                            yearlyStarts = group.flatMap { it.yearlyStarts.entries }.groupBy {
+                                it.key
+                            }
+                                .mapValues { (_, entries) -> entries.maxOf { it.value } }
+                                .toSortedMap(compareByDescending { it }).entries
+                                .take(10).associate {
+                                    it.toPair()
+                                },
+                            monthlyStarts = group.flatMap { it.monthlyStarts.entries }.groupBy {
+                                it.key
+                            }
+                                .mapValues { (_, entries) -> entries.maxOf { it.value } }
+                                .toSortedMap(compareByDescending { it }).entries
+                                .take(120).associate {
+                                    it.toPair()
+                                }
+                        )
+                    }.sortedByDescending { it.lastPlayedAt }.take(500)
+            )
+            prefs[radioPresetsJson] = Json.encodeToString(
+                (decodeList<RadioPreset>(prefs[radioPresetsJson]) + backup.presets).distinctBy {
+                    it.key
+                }.take(50)
+            )
+            prefs[bookmarksJson] = Json.encodeToString(
+                (decodeList<TrackBookmark>(prefs[bookmarksJson]) + backup.bookmarks)
+                    .distinctBy { Triple(it.path, it.sequence, it.positionMs) }.take(2000)
+            )
+            prefs[offlineCatalogue] = backup.settings.offlineCatalogue
+        }
+        val saved = backup.settings
+        dataStore.edit {
+            it[appThemeMode] =
+                saved.themeMode.takeIf { mode -> mode in listOf("dark", "light", "auto") }
+                    ?: DEFAULT_THEME_MODE
+            it[appThemeAmoled] = saved.amoled
+            it[appThemeStyle] = saved.themeStyle.take(80)
+            it[appThemeColor] = saved.themeColor
+            it[composerOrientation] =
+                saved.composerOrientation.takeIf { mode ->
+                    mode in listOf("auto", "portrait", "landscape")
+                }
+                    ?: "auto"
+            it[playerView] =
+                saved.playerView.coerceIn(
+                    0,
+                    com.lossydragon.modplayer.player.PlayerView.entries.lastIndex
+                )
+            it[showRowNumbers] = saved.rowNumbers
+            it[globalShuffle] = saved.shuffle
+            it[globalSubSongs] = saved.subsongs
+            it[crossfade] = saved.crossfade
+            it[preciseSeek] = saved.preciseSeek
+            it[autoResume] = saved.autoResume
+        }
+    }
 
     private val radioPresetsJson = stringPreferencesKey("radio_presets")
     private val offlineCatalogue = booleanPreferencesKey("offline_catalogue")

@@ -360,4 +360,7 @@
 
     <!-- Tracker composer -->
     <string name="desc_close_playback">Close playback</string>
+    <string name="player_piano_roll">Piano roll</string>
+    <string name="player_song_map">Song map</string>
+    <string name="spectrum_spectrogram">Spectrogram</string>
 </resources>

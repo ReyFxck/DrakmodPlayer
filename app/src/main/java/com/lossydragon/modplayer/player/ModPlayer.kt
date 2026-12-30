@@ -139,10 +139,50 @@ class ModPlayer(
     private var positionUpdateJob: Job? = null
     private var crossfade = false
 
+    private val _rangeLoop = MutableStateFlow(PlaybackRange())
+    val rangeLoop: StateFlow<PlaybackRange> = _rangeLoop
+
+    fun markLoopStart() {
+        if (phase != Phase.PLAYING && phase != Phase.READY) return
+        _rangeLoop.value = PlaybackRange(currentPositionForUi(), null)
+    }
+
+    fun markLoopEnd(): Boolean {
+        val start = _rangeLoop.value.startMs ?: return false
+        val end = currentPositionForUi()
+        val duration =
+            engine.modVarsFlow.value.sequenceDuration(engine.currentSequenceFlow.value).toLong()
+        if (!validPlaybackRange(start, end, duration)) return false
+        _rangeLoop.value = PlaybackRange(start, end)
+        seekWithinCurrent(start, precise = true)
+        return true
+    }
+
+    fun clearLoopRange() {
+        _rangeLoop.value = PlaybackRange()
+    }
+
+    fun technicalMetadata() = engine.modVarsFlow.value
+
+    fun positionForBookmark(): Long = currentPositionForUi()
+
     /** Module files carry no artwork, so the notification gets a static drawable. */
     private val artworkUri = context.drawableUri(R.drawable.aa_album_art)
 
     init {
+        scope.launch {
+            engine.positionMs.collect { position ->
+                val range = _rangeLoop.value
+                if (phase == Phase.PLAYING && pendingSeekPositionMs < 0 &&
+                    range.startMs != null && range.endMs != null && position >= range.endMs
+                ) {
+                    seekWithinCurrent(range.startMs, precise = true)
+                }
+            }
+        }
+        scope.launch {
+            engine.currentSequenceFlow.collect { clearLoopRange() }
+        }
         scope.launch { prefs.getCrossfadeFlow().collect { crossfade = it } }
         scope.launch {
             prefs.getGlobalSubSongsFlow().collect { engine.playAllSequences = it }
@@ -173,9 +213,12 @@ class ModPlayer(
     // --- public API used by the UI --------------------------------------------------------
 
     /** Switches to sequence [index] of the loaded module. */
-    fun setSequence(index: Int) = engine.post {
-        // Paused has no position ticker to pick up the new duration.
-        if (engine.setSequence(index)) mainHandler.post { invalidateState() }
+    fun setSequence(index: Int) {
+        clearLoopRange()
+        engine.post {
+            // Paused has no position ticker to pick up the new duration.
+            if (engine.setSequence(index)) mainHandler.post { invalidateState() }
+        }
     }
 
     /** Switches to the next sequence of the loaded module, wrapping to the first. */
@@ -560,6 +603,7 @@ class ModPlayer(
 
     /** Invalidates in-flight engine results and parks at [resumeMs] with nothing loaded. */
     private fun goIdle(resumeMs: Long) {
+        clearLoopRange()
         loadGeneration++
         phase = Phase.IDLE
         resumePositionMs = resumeMs
@@ -598,6 +642,7 @@ class ModPlayer(
     }
 
     private fun startLoad(index: Int, startPositionMs: Long) {
+        clearLoopRange()
         val file = queue.items.getOrNull(index) ?: return
         val generation = ++loadGeneration
         if (!holdState && (phase == Phase.READY || phase == Phase.PLAYING)) {
@@ -677,7 +722,7 @@ class ModPlayer(
         }
     }
 
-    private fun seekWithinCurrent(targetMs: Long) {
+    private fun seekWithinCurrent(targetMs: Long, precise: Boolean = false) {
         when (phase) {
             Phase.IDLE, Phase.LOADING -> resumePositionMs = targetMs
 
@@ -687,7 +732,13 @@ class ModPlayer(
                 pendingSeekPositionMs = targetMs
                 val generation = loadGeneration
                 engine.post {
-                    engine.seek(targetMs.toInt())
+                    if (precise) {
+                        engine.seekPrecise(targetMs.toInt())
+                    } else {
+                        engine.seek(
+                            targetMs.toInt()
+                        )
+                    }
                     mainHandler.post { clearPendingSeek(generation, targetMs) }
                 }
             }
@@ -865,7 +916,8 @@ class ModPlayer(
             var lastPersist = System.currentTimeMillis()
             while (true) {
                 delay((if (crossfade) 100L else 500L).milliseconds)
-                if (crossfade && phase == Phase.PLAYING && playWhenReady &&
+                if (crossfade && _rangeLoop.value.endMs == null && phase == Phase.PLAYING &&
+                    playWhenReady &&
                     queue.repeatMode != RepeatMode.ONE && queue.size > 1 &&
                     (queue.currentIndex + 1 < queue.size || queue.repeatMode == RepeatMode.ALL)
                 ) {

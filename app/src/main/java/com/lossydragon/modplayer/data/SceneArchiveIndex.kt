@@ -14,7 +14,12 @@ data class CatalogueFilter(
     val toYear: Int? = null,
     val podiumOnly: Boolean = false,
     val genre: String = "",
-    val artist: String = ""
+    val artist: String = "",
+    val minChannels: Int = 0,
+    val maxChannels: Int = 0,
+    val minDurationSeconds: Int = 0,
+    val maxDurationSeconds: Int = 0,
+    val minInstruments: Int = 0
 ) {
     fun accepts(module: Module): Boolean {
         val year = if (fromYear != null || toYear != null) catalogueYear(module.date) else null
@@ -25,6 +30,14 @@ data class CatalogueFilter(
             artists.any { catalogueSearchKey(it).contains(key) }
         }
         return artistMatches &&
+            (minChannels <= 0 || module.channels >= minChannels) &&
+            (maxChannels <= 0 || module.channels in 1..maxChannels) &&
+            (minDurationSeconds <= 0 || module.durationMs.toLong() >= minDurationSeconds * 1000L) &&
+            (
+                maxDurationSeconds <= 0 ||
+                    module.durationMs.toLong() in 1L..maxDurationSeconds * 1000L
+                ) &&
+            (minInstruments <= 0 || module.instrumentCount >= minInstruments) &&
             (
                 genre.isBlank() ||
                     catalogueSearchKey(module.genretext) == catalogueSearchKey(genre) ||

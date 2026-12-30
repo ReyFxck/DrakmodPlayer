@@ -22,6 +22,7 @@ import com.lossydragon.modplayer.data.ResultPagingSource
 import com.lossydragon.modplayer.data.SafDataSource
 import com.lossydragon.modplayer.data.archiveGenreId
 import com.lossydragon.modplayer.data.archiveGenres
+import com.lossydragon.modplayer.data.catalogueYear
 import com.lossydragon.modplayer.data.unsupportedModuleMessage
 import com.lossydragon.modplayer.data.withModuleResponse
 import com.lossydragon.modplayer.db.AppPreferences
@@ -252,6 +253,151 @@ class DownloadsViewModel(
     val listeningSummary = plays.map { records ->
         listeningStats(records, java.util.Calendar.getInstance().get(java.util.Calendar.YEAR))
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ListeningStats())
+
+    fun currentMetadata(path: String): Module? = listeningHistory.metadata(path)
+
+    fun metadataByFingerprint(sha256: String, md5: String): Module? =
+        (
+            plays.value.firstOrNull {
+                (sha256.isNotEmpty() && it.fileSha256.equals(sha256, true)) ||
+                    (md5.isNotEmpty() && it.fileMd5.equals(md5, true))
+            }?.module ?: knownModules.firstOrNull {
+                it.hash.isNotBlank() && (it.hash.equals(sha256, true) || it.hash.equals(md5, true))
+            }
+            )
+
+    suspend fun completeMetadata(module: Module): Module =
+        if (module.downloadRoot == "TheModArchive" && module.id > 0) {
+            service.getModuleById(module.id).getOrNull()?.module ?: module
+        } else {
+            module
+        }
+
+    fun localSamples(): List<Module> = knownModules.distinctBy { it.discoveryKey }
+        .filter { it.instruments.isNotBlank() }
+
+    suspend fun indexedFiles(): List<ModuleEntity> = moduleRepo.getAllValidModules()
+
+    fun recapYears(): List<Int> = (
+        plays.value.flatMap { it.yearlyStarts.keys } +
+            java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        ).distinct().sortedDescending()
+
+    fun recap(year: Int): ListeningStats = listeningStats(plays.value, year)
+
+    fun localRelated(module: Module): List<Module> = relatedSamples(
+        module,
+        plays.value,
+        favorites.value
+    )
+
+    suspend fun onlineRelated(module: Module): List<Module> = onlineSampleMatches(module)
+
+    suspend fun artistTimeline(artist: DiscoveryArtist, maxPages: Int = 5): List<Module> {
+        val found = mutableListOf<Module>()
+        for (page in 1..maxPages) {
+            val response = when (artist.source) {
+                "TheModArchive" -> service.getArtistById(artist.id, page)
+                "Demozoo" -> demozoo.search("", page, author = artist.id)
+                "Modland" -> publicCatalog.searchModland(artist.alias, page, artistOnly = true)
+                else -> return emptyList()
+            }.getOrThrow()
+            found.addAll(response.module)
+            if (page >= response.totalpages || response.module.isEmpty()) break
+        }
+        return found.distinctBy { it.discoveryKey }.sortedWith(
+            compareByDescending<Module> { catalogueYear(it.date) ?: 0 }.thenByDescending { it.date }
+        )
+    }
+
+    suspend fun followedReleases(): List<Module> = supervisorScope {
+        favoriteArtists.value.take(12).map { artist ->
+            async {
+                try {
+                    withTimeoutOrNull(25_000) { artistTimeline(artist, 2) }.orEmpty()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            }
+        }.awaitAll().flatten().filter { catalogueYear(it.date) != null }
+            .distinctBy { it.discoveryKey }
+            .sortedWith(
+                compareByDescending<Module> { catalogueYear(it.date) ?: 0 }.thenByDescending {
+                    it.date
+                }
+            )
+    }
+
+    suspend fun crossReferences(
+        module: Module,
+        sha256: String = "",
+        md5: String = ""
+    ): List<Module> {
+        val query = module.filename.ifBlank { module.songtitle }.substringBeforeLast('.')
+        if (query.length < 2) return emptyList()
+        val hashes = setOf(module.hash, sha256, md5).filter { it.length in setOf(32, 64) }
+            .map { it.lowercase() }.toSet()
+        val candidates = searchAll(query, 1).getOrThrow().module + knownModules
+        return candidates.filter {
+            it.downloadRoot != module.downloadRoot &&
+                (
+                    it.hash.lowercase() in hashes ||
+                        (
+                            module.downloadUrl.startsWith("https://") &&
+                                it.downloadUrl.substringBefore('#') ==
+                                module.downloadUrl.substringBefore('#')
+                            )
+                    )
+        }.distinctBy { it.discoveryKey }
+    }
+
+    suspend fun chart(station: DiscoveryStation, filter: CatalogueFilter): List<Module> =
+        stationCandidates(station, null, filter).let { items ->
+            when (station) {
+                DiscoveryStation.COMMUNITY_RATED -> items.filter {
+                    it.overallRatings.comment_total > 0
+                }
+                    .sortedWith(
+                        compareByDescending<Module> { it.overallRatings.comment_rating }
+                            .thenByDescending { it.overallRatings.comment_total }
+                    )
+
+                DiscoveryStation.REVIEWER_RATED -> items.filter {
+                    it.overallRatings.review_total > 0
+                }
+                    .sortedWith(
+                        compareByDescending<Module> { it.overallRatings.review_rating }
+                            .thenByDescending { it.overallRatings.review_total }
+                    )
+
+                else -> items
+            }
+        }
+
+    suspend fun advancedDiscovery(filter: CatalogueFilter): List<Module> {
+        val broad = filter.copy(
+            minChannels = 0,
+            maxChannels = 0,
+            minDurationSeconds = 0,
+            maxDurationSeconds = 0,
+            minInstruments = 0
+        )
+        val indexed = knownModules.associateBy { it.discoveryKey }
+        val remote = mixedCandidates(null, broad)
+        return (
+            remote.map { item ->
+                indexed[item.discoveryKey]?.let { known ->
+                    item.copy(
+                        channels = item.channels.takeIf { it > 0 } ?: known.channels,
+                        durationMs = known.durationMs,
+                        instrumentCount = known.instrumentCount,
+                    )
+                } ?: item
+            } + indexed.values
+            ).distinctBy { it.discoveryKey }.filter(filter::accepts)
+    }
 
     val radioStatus: StateFlow<RadioStatus> = radio.status
 

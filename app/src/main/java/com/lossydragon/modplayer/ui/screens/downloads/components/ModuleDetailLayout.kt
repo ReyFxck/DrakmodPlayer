@@ -112,12 +112,16 @@ internal fun ModuleDetailLayout(
 
         ModuleStats(module = module)
 
-        SectionCard(
-            title = stringResource(R.string.module_detail_license),
-            content = {
-                key(module.filename) { LicenseContent(license = module.license) }
-            }
-        )
+        if (module.license.title.isNotBlank() || module.license.description.isNotBlank() ||
+            module.license.deedurl.isNotBlank() || module.license.legalurl.isNotBlank()
+        ) {
+            SectionCard(
+                title = stringResource(R.string.module_detail_license),
+                content = {
+                    key(module.filename) { LicenseContent(license = module.license) }
+                }
+            )
+        }
 
         val artistNotes = remember(module) {
             module.artistInfo.artist.mapNotNull { artist ->

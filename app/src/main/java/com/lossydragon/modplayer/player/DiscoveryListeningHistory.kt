@@ -40,7 +40,17 @@ class DiscoveryListeningHistory(
                     lastPlayedPath = null
                 }
                 if (!player.isPlaying || path == null || path == lastPlayedPath) return
-                val module = registered[path] ?: return
+                val source = registered[path] ?: return
+                val vars = this@DiscoveryListeningHistory.player.technicalMetadata()
+                val module = source.copy(
+                    channels = vars.chn.takeIf { it > 0 } ?: source.channels,
+                    durationMs = vars.seqData.firstOrNull()?.duration ?: source.durationMs,
+                    instrumentCount = vars.ins.takeIf { it > 0 } ?: source.instrumentCount,
+                    instruments = source.instruments.ifBlank {
+                        vars.instruments.joinToString("\n")
+                    },
+                )
+                registered[path] = module
                 lastPlayedPath = path
                 scope.launch {
                     try {
@@ -79,6 +89,8 @@ class DiscoveryListeningHistory(
         } ?: return@withLock
         prefs.recordDiscoverySamples(module, hashes)
     }
+
+    fun metadata(path: String): Module? = registered[path]
 
     fun register(path: String, module: Module) {
         registered.remove(path)

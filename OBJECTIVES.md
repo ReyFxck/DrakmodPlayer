@@ -735,3 +735,12 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
 - Optional two-second overlap crossfade for the next loaded track, including early queue advancement near a known duration. Slow loading or audio-device changes can still cause gaps. No crossfade on repeat-one or before an upcoming subsong.
 - Dedicated, bounded HivelyTracker AHX/HVL replay with pattern and channel data, plus a basic Doom MUS polyphonic synthesizer. MUS is an event score rather than a tracker; no fake patterns or soundfont bundled. Unknown .mus variants remain subject to the existing decoders. Hively seek replays effects but does not reconstruct the discarded waveform phase.
 - Native synthetic fixtures, mutation coverage and JNI syntax checks; actual Android compilation and hardware/API validation remain necessary.
+
+## Player and discovery expansion
+
+- Player: current-track details using registered catalogue metadata, exact hashes from history, or local decoder metadata; shared samples, author timeline, and confirmed catalogue matches.
+- Playback tools: sequence-specific A/B range with precise seek; persistent bookmarks per file and sequence. Range is cleared when loading another file or changing sequences.
+- Visualizations: real FFT spectrogram history, actual pattern note-onset piano roll, and order-table song map (MOD/XM/S3M/IT, with jump positions captured as orders play).
+- Discovery & library hub: Mod Archive lifetime-counter charts from sampled rated pages, technical filters with unknown fields excluded, followed-artist release feed and timeline, local sample/instrument header browser, annual catalogue listening recap with sharing.
+- Versioned JSON backup of playlists, favorites, follows, listening records, bookmarks, presets, and selected interface/playback preferences. Music files, credentials, signing keys, folder grants, and device-specific audio settings are not included. Restore merges recorded counters without double-counting; inaccessible playlist entries are skipped.
+- Scope: discovery rankings and timelines are bounded by actual API metadata and page availability; no download-count estimates or fuzzy identity claims.

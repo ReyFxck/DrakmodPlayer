@@ -67,7 +67,8 @@ fun DownloadSearchScreen(
     onTopYear: (Int) -> Unit = {},
     onLocalDuplicates: () -> Unit = {},
     onBrowseStation: (DiscoveryStation, Int?, CatalogueFilter) -> Unit = { _, _, _ -> },
-    listeningSummary: ListeningStats = ListeningStats()
+    listeningSummary: ListeningStats = ListeningStats(),
+    onDiscoveryHub: () -> Unit = {}
 ) {
     val resource = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -320,6 +321,10 @@ fun DownloadSearchScreen(
                             Icon(Icons.Default.MoreVert, stringResource(R.string.discovery_more))
                         }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("Charts & discovery") }, onClick = {
+                                menu = false
+                                onDiscoveryHub()
+                            })
                             DropdownMenuItem(text = { Text("Mod Archive · API") }, onClick = {
                                 menu =
                                     false
@@ -443,6 +448,12 @@ fun DownloadSearchScreen(
                     }
 
                     1 -> {
+                        FilledTonalButton(
+                            onClick = onDiscoveryHub,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Charts & discovery")
+                        }
                         CatalogueChoice(
                             label = stringResource(R.string.discovery_catalogue),
                             selected = stationLabel(station),
