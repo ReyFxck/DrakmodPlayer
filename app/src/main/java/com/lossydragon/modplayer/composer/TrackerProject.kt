@@ -46,7 +46,7 @@ fun encodePitch(semitone: Int): Int {
 
 fun pitchSemitone(note: Int): Int = if (note >= 84) note - NOTE_COUNT else note
 const val MAX_PATTERNS = 128
-const val MAX_TRACK_CHANNELS = 32
+const val MAX_TRACK_CHANNELS = 64
 
 /** Inclusive rectangular selection in a 64-row, four-channel MOD pattern. */
 data class TrackerRange(
@@ -324,6 +324,12 @@ enum class TrackerFormat(val extension: String, val description: String) {
         MOD -> 2
         XM, S3M -> 3
         IT -> 4
+    }
+
+    val maxEditableChannels: Int get() = when (this) {
+        IT, MOD -> 64
+        XM -> 32
+        S3M -> 16
     }
 
     val variableRows: Boolean get() = this == XM || this == IT

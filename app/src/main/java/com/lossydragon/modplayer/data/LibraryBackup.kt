@@ -4,6 +4,7 @@ import com.lossydragon.modplayer.model.DiscoveryArtist
 import com.lossydragon.modplayer.model.DiscoveryPlay
 import com.lossydragon.modplayer.model.Module
 import com.lossydragon.modplayer.player.TrackBookmark
+import com.lossydragon.modplayer.player.TrackDecorationBackup
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -34,7 +35,9 @@ data class LibraryBackup(
     val presets: List<RadioPreset>,
     val bookmarks: List<TrackBookmark>,
     val settings: LibrarySettings,
-    val playlists: PlaylistExport
+    val playlists: PlaylistExport,
+    val smartRules: List<SmartPlaylistRule> = emptyList(),
+    val decorations: TrackDecorationBackup = TrackDecorationBackup()
 )
 
 internal val libraryBackupJson = Json {
@@ -45,6 +48,12 @@ internal val libraryBackupJson = Json {
 internal fun parseLibraryBackup(text: String): LibraryBackup {
     require(text.length <= 20 * 1024 * 1024) { "Backup is too large" }
     return libraryBackupJson.decodeFromString<LibraryBackup>(text).also {
+        val validRules = it.smartRules.all { rule ->
+            rule.name.length in 1..80 && rule.query.length <= 120 &&
+                rule.limit in 1..1000 && rule.maxKb >= 0
+        }
+        require(it.smartRules.size <= 100 && validRules) { "Invalid smart playlist rules" }
+        it.decorations.validate()
         require(it.version == 1 && it.playlists.version == 1) { "Unsupported backup version" }
         require(
             it.favorites.size <= 1000 && it.artists.size <= 500 && it.plays.size <= 500 &&

@@ -71,7 +71,7 @@ internal suspend fun exportModuleAudio(
 }
 
 /** The native render owns both detached descriptors and never touches the live decoder. */
-private fun renderModuleWav(context: Context, input: Uri, target: File, solo: Int = -1) {
+internal fun renderModuleWav(context: Context, input: Uri, target: File, solo: Int = -1) {
     val module = context.contentResolver.openFileDescriptor(input, "r")
         ?: error("Module cannot be opened")
     module.use { src ->

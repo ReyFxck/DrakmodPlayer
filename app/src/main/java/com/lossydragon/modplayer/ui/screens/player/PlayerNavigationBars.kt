@@ -13,16 +13,20 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 
 /** Hide only the Android navigation bar while listening; swipe from an edge to reveal it. */
 @Composable
-internal fun PlayerNavigationBars(enabled: Boolean) {
+internal fun PlayerNavigationBars(enabled: Boolean, immersive: Boolean = false) {
     val window = LocalActivity.current?.window
     val view = LocalView.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(window, view, lifecycle, enabled) {
+    DisposableEffect(window, view, lifecycle, enabled, immersive) {
         if (!enabled || window == null || view.isInEditMode) {
             onDispose {}
         } else {
             val controller = WindowCompat.getInsetsController(window, view)
-            val bars = WindowInsetsCompat.Type.navigationBars()
+            val bars = if (immersive) {
+                WindowInsetsCompat.Type.systemBars()
+            } else {
+                WindowInsetsCompat.Type.navigationBars()
+            }
             val previousBehavior = controller.systemBarsBehavior
 
             fun hide() {

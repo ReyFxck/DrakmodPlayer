@@ -8,6 +8,9 @@ object XmExporter {
         require(project.customSamples.all { it.channels == 1 }) { "XM cannot preserve stereo PCM" }
         val events = nativeEvents(project, TrackerFormat.XM)
         val channels = project.channelCount
+        require(channels <= TrackerFormat.XM.maxEditableChannels) {
+            "XM supports up to 32 channels"
+        }
         val patternCount = project.order.max() + 1
         val instruments = ModExporter.allInstruments(project)
         val out = ByteArrayOutputStream()

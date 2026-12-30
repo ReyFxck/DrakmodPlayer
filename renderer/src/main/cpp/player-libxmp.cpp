@@ -82,6 +82,7 @@ struct XmpPlayerState {
   int actual_rate = 0;
   int sequence = 0;
   int decay = 4;
+  double playback_speed = 1.0;
 
   xmp_context ctx = nullptr;
   xmp_module_info mi{};
@@ -120,6 +121,7 @@ static void drop_module(XmpPlayerState& state) {
   if (state.mod_is_loaded && state.ctx) xmp_release_module(state.ctx);
   state.mod_is_loaded = false;
   state.playing = false;
+  state.playback_speed = 1.0;
   state.mi = {};
   g_frame.reset();
   clear_module_ended();
@@ -426,6 +428,21 @@ jint xmp_seek(JNIEnv* env, jint time, jboolean precise) {
   return precise ? xmp_seek_time_frame(state.ctx, time) : xmp_seek_time(state.ctx, time);
 }
 
+// The pinned libxmp uses scan_time_factor for its reported position, so the
+// relative tick duration can change without changing the original song timeline.
+jboolean xmp_setPlaybackSpeed(float speed) {
+  if (!std::isfinite(speed) || speed < 0.5f || speed > 2.0f) return JNI_FALSE;
+  XmpPlayerState& state = XmpPlayerState::instance();
+  RenderPause pause;
+  auto lock = state.lock();
+  if (!state.ctx || !state.mod_is_loaded) return JNI_FALSE;
+  if (state.playing && xmp_set_tempo_factor_relative(state.ctx, 1.0 / speed) != 0) {
+    return JNI_FALSE;
+  }
+  state.playback_speed = speed;
+  return JNI_TRUE;
+}
+
 jint xmp_setPlayer(JNIEnv* env, jint parm, jint value) {
   XmpPlayerState& state = XmpPlayerState::instance();
   RenderPause pause;
@@ -458,6 +475,12 @@ jint xmp_startPlayer(JNIEnv* env, jint rate, jint format) {
   set_render_callback(render_xmp);
   int ret = xmp_start_player(state.ctx, use_rate, get_effective_format_flags());
   if (ret == 0) {
+    if (state.playback_speed != 1.0 &&
+        xmp_set_tempo_factor_relative(state.ctx, 1.0 / state.playback_speed) != 0) {
+      xmp_end_player(state.ctx);
+      state.playing = false;
+      return -XMP_ERROR_INVALID;
+    }
     state.playing = true;
     set_playing(1);
   } else {

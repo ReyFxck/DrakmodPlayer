@@ -170,6 +170,7 @@ class PlayerEngine(
     @Volatile
     private var crossfade = false
     private var activeTempo = 1f
+    private var originalFocusMix: IntArray? = null
 
     init {
         prefs.getPreciseSeekFlow().onEach { preciseSeek = it }.launchIn(scope)
@@ -207,6 +208,7 @@ class PlayerEngine(
             if (!overlap) Player.fadeOutForTransition()
         }
         activeTempo = 1f
+        originalFocusMix = null
         patternCache = ConcurrentHashMap()
         for (backend in p.backend.playbackOrder(file.fileExtension)) {
             selectBackend(backend)
@@ -306,6 +308,7 @@ class PlayerEngine(
 
     private fun stopForLoad() {
         Timber.d("stop: initialized=$initialized")
+        originalFocusMix = null
         patternCache = ConcurrentHashMap()
         joinPollThread()
         if (initialized) {
@@ -338,7 +341,33 @@ class PlayerEngine(
     }
 
     override fun supportsPlaybackFactors(): Boolean =
+        initialized && Player.renderingBackend in setOf(
+            RenderingBackend.OPENMPT,
+            RenderingBackend.LIBXMP
+        )
+
+    override fun supportsPitch(): Boolean =
         initialized && Player.renderingBackend == RenderingBackend.OPENMPT
+
+    override fun setChannelFocus(channel: Int, count: Int): Boolean {
+        if (!initialized || count !in 1..64 || channel !in -1 until count) return false
+        val old = originalFocusMix
+        if (channel == -1 && old == null) return true
+        val base = old ?: IntArray(count) { Player.channelMix(it) }
+        if (base.size != count || base.any { it < 0 }) return false
+        val changed = base.indices.all { index ->
+            val volume = (base[index] shr 9).coerceIn(0, 64)
+            val desired = if (channel < 0 || index == channel) volume else volume / 4
+            Player.channelMix(index, volume = desired) >= 0
+        }
+        if (!changed) {
+            base.forEachIndexed { index, mix -> Player.channelMix(index, volume = mix shr 9) }
+            originalFocusMix = null
+            return false
+        }
+        originalFocusMix = base.takeIf { channel >= 0 }
+        return true
+    }
 
     override fun setPlaybackFactors(tempo: Float, pitch: Float): Boolean {
         if (!supportsPlaybackFactors() || !Player.setPlaybackFactors(tempo, pitch)) return false

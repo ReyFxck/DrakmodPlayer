@@ -27,6 +27,9 @@ object ModuleImporter {
         val patterns = b.word(70)
         val instruments = b.word(72)
         val bpm = b.word(78)
+        require(channels <= TrackerFormat.XM.maxEditableChannels) {
+            "Use the native pattern editor for XM files with more than 32 channels"
+        }
         validate(channels, patterns, instruments, order, bpm)
         val frequencyTable = b.word(74)
         val speed = b.word(76)

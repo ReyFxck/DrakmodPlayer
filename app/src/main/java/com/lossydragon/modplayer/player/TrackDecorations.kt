@@ -5,11 +5,29 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.AtomicFile
+import android.util.Base64
 import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class TrackDecorationBackup(
+    val notes: Map<String, String> = emptyMap(),
+    val covers: Map<String, String> = emptyMap()
+) {
+    internal fun validate() {
+        val hash = Regex("[a-f0-9]{64}")
+        require(notes.size <= 2000 && covers.size <= 2000)
+        require(notes.all { (key, value) -> hash.matches(key) && value.length <= 4096 })
+        require(covers.all { (key, value) -> hash.matches(key) && value.length <= 1_398_104 })
+        require(covers.values.sumOf { it.length.toLong() } <= 8L * 1024 * 1024) {
+            "Cover backup is too large"
+        }
+    }
+}
 
 /** Local artwork and notes, identified by a module's stable URI, never written into the module. */
 internal object TrackDecorations {
@@ -97,6 +115,64 @@ internal object TrackDecorations {
 
     fun saveNotes(context: Context, path: String, notes: String) {
         prefs(context).edit().putString(key(path), notes.take(4096)).apply()
+    }
+
+    fun backup(context: Context): TrackDecorationBackup {
+        val notes = prefs(context).all.mapNotNull { (key, value) ->
+            (value as? String)?.let { key to it }
+        }.toMap()
+        val covers = mutableMapOf<String, String>()
+        var size = 0L
+        File(context.filesDir, "track_covers").listFiles().orEmpty().forEach { image ->
+            if (image.name.matches(Regex("[a-f0-9]{64}\\.png"))) {
+                require(image.length() <= 1024 * 1024) { "Invalid cover" }
+                val value = Base64.encodeToString(image.readBytes(), Base64.NO_WRAP)
+                size += value.length
+                require(size <= 8L * 1024 * 1024) { "Cover backup exceeds 8 MiB" }
+                covers[image.nameWithoutExtension] = value
+            }
+        }
+        return TrackDecorationBackup(notes, covers).also { it.validate() }
+    }
+
+    fun validateImages(backup: TrackDecorationBackup) {
+        backup.validate()
+        for (encoded in backup.covers.values) {
+            val bytes = Base64.decode(encoded, Base64.NO_WRAP)
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            require(
+                options.outMimeType == "image/png" &&
+                    options.outWidth in 1..320 && options.outHeight in 1..320
+            ) { "Invalid cover image" }
+        }
+    }
+
+    fun restore(context: Context, backup: TrackDecorationBackup) {
+        validateImages(backup)
+        val directory = File(context.filesDir, "track_covers").apply { mkdirs() }
+        for ((key, encoded) in backup.covers) {
+            val bytes = Base64.decode(encoded, Base64.NO_WRAP)
+            val target = File(directory, "$key.png")
+            if (!target.exists()) {
+                val atomic = AtomicFile(target)
+                val stream = atomic.startWrite()
+                try {
+                    stream.write(bytes)
+                    atomic.finishWrite(stream)
+                } catch (e: Exception) {
+                    atomic.failWrite(stream)
+                    throw e
+                }
+            }
+        }
+        val store = prefs(context)
+        val edit = store.edit()
+        backup.notes.forEach { (key, value) ->
+            if (!store.contains(key)) edit.putString(key, value)
+        }
+        edit.apply()
+        changes.update { it + 1 }
     }
 
     private fun prefs(context: Context) =

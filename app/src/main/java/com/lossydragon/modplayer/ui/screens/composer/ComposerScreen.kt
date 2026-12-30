@@ -46,6 +46,7 @@ import com.lossydragon.modplayer.composer.MAX_TRACK_CHANNELS
 import com.lossydragon.modplayer.composer.MidiKeyboard
 import com.lossydragon.modplayer.composer.NO_EFFECT
 import com.lossydragon.modplayer.composer.NoteEntrySession
+import com.lossydragon.modplayer.composer.PerformanceRecorder
 import com.lossydragon.modplayer.composer.PianoGeometry
 import com.lossydragon.modplayer.composer.SampleAsset
 import com.lossydragon.modplayer.composer.TRACK_CHANNELS
@@ -111,6 +112,8 @@ fun ComposerScreen(
     val channel = chosenChannel.coerceIn(0, project.channelCount - 1)
     val heldKeys = remember { mutableStateListOf<Int>() }
     val entry = remember { NoteEntrySession() }
+    var take by remember { mutableStateOf<PerformanceRecorder?>(null) }
+    var showCheckpoints by remember { mutableStateOf(false) }
     var selectionRevision by remember { mutableIntStateOf(0) }
     var scale by rememberSaveable { mutableIntStateOf(0) }
     val context = LocalContext.current
@@ -156,6 +159,17 @@ fun ComposerScreen(
     val patternIndex = chosenPattern.coerceIn(project.patterns.indices)
     val pattern = project.patterns[patternIndex]
     val row = chosenRow.coerceIn(0, pattern.rowCount - 1)
+    LaunchedEffect(
+        project.name,
+        project.format,
+        project.channelCount,
+        project.bpm,
+        project.initialSpeed,
+        patternIndex,
+        pattern.rowCount
+    ) {
+        take = null
+    }
     val octaveRange = PianoGeometry.octaveRange(project.format, octaves)
     val minOctave = octaveRange.first
     val maxOctave = octaveRange.last
@@ -319,6 +333,23 @@ fun ComposerScreen(
         val instrument = selectedSample.coerceIn(1, current.instrumentCount)
         heldKeys.add(pitch)
         viewModel.pressKey(instrument - 1, pitch)
+        val performance = take
+        if (performance != null) {
+            val target = current.patterns.getOrNull(performance.pattern)?.let {
+                performance.target(android.os.SystemClock.elapsedRealtime(), it)
+            }
+            if (target == null) {
+                viewModel.message("No free cell in the current take")
+            } else {
+                viewModel.edit {
+                    it.withNote(performance.pattern, target.first, target.second, pitch, instrument)
+                }
+                chosenPattern = performance.pattern
+                chosenRow = target.first
+                chosenChannel = target.second
+            }
+            return
+        }
         val target = entry.press(
             pitch,
             currentCursor(current),
@@ -334,6 +365,7 @@ fun ComposerScreen(
     fun releaseNote(pitch: Int) {
         viewModel.releaseKey(pitch)
         heldKeys.remove(pitch)
+        if (take != null) return
         val current = viewModel.state.value.project
         val cursor = currentCursor(current)
         val next = entry.release(pitch, cursor, step, current.patterns[cursor.pattern].rowCount)
@@ -406,6 +438,7 @@ fun ComposerScreen(
         }
     }
 
+    if (showCheckpoints) CheckpointDialog(viewModel) { showCheckpoints = false }
     if (showEq) LiveEqDialog { showEq = false }
     if (showGenerator) {
         GenerateBaseDialog(
@@ -783,7 +816,7 @@ fun ComposerScreen(
                     )
                     Text(
                         "${project.format.name} · ${project.channelCount} CH" +
-                            "  |  ${project.bpm} BPM",
+                            "  |  ${project.bpm} BPM" + (if (take != null) "  ·  REC" else ""),
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
@@ -845,6 +878,30 @@ fun ComposerScreen(
                         showMenu = false
                         action()
                     }
+                    DropdownMenuItem(
+                        text = { Text("Project checkpoints") },
+                        enabled = !state.busy,
+                        onClick = close { showCheckpoints = true }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (take == null) "Record live take" else "Stop live take") },
+                        enabled = !state.busy && heldKeys.isEmpty(),
+                        onClick = close {
+                            take = if (take == null) {
+                                viewModel.message("Live take armed · play the piano or MIDI")
+                                PerformanceRecorder(
+                                    patternIndex,
+                                    row,
+                                    channel,
+                                    project.bpm,
+                                    project.initialSpeed
+                                )
+                            } else {
+                                viewModel.message("Live take stopped")
+                                null
+                            }
+                        }
+                    )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_tutorial)) },
                         onClick = close { showTutorial = true },
@@ -908,6 +965,7 @@ fun ComposerScreen(
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.composer_export_xm)) },
+                        enabled = project.channelCount <= TrackerFormat.XM.maxEditableChannels,
                         onClick = close { exportXm.launch("$filename.xm") },
                     )
                     DropdownMenuItem(
@@ -1871,7 +1929,7 @@ private fun ProjectSettings(
                         }
                         FilterChip(
                             selected = project.format == format,
-                            enabled = (format != TrackerFormat.S3M || project.channelCount <= 16) &&
+                            enabled = project.channelCount <= format.maxEditableChannels &&
                                 (format != TrackerFormat.MOD || canConvertToMod) &&
                                 compatibleStereo && compatibleXm && compatiblePatterns,
                             onClick = {
@@ -1913,8 +1971,7 @@ private fun ProjectSettings(
                         onClick = { onEdit { it.resizeChannels(it.channelCount - 1) } },
                     ) { Text("−") }
                     TextButton(
-                        enabled = project.channelCount <
-                            if (project.format == TrackerFormat.S3M) 16 else MAX_TRACK_CHANNELS,
+                        enabled = project.channelCount < project.format.maxEditableChannels,
                         onClick = { onEdit { it.resizeChannels(it.channelCount + 1) } },
                     ) { Text("+") }
                 }

@@ -76,6 +76,8 @@ interface Engine {
     fun release()
 
     fun supportsPlaybackFactors(): Boolean = false
+    fun supportsPitch(): Boolean = supportsPlaybackFactors()
+    fun setChannelFocus(channel: Int, count: Int): Boolean = false
     fun setPlaybackFactors(tempo: Float, pitch: Float): Boolean = false
 
     fun setSequence(index: Int): Boolean

@@ -18,12 +18,30 @@ import java.security.SecureRandom
 import java.util.Timer
 import java.util.TimerTask
 
+internal interface LanSession : Closeable {
+    val url: String
+    val active: Boolean
+}
+
+internal fun privateWifiAddress(context: Context): Inet4Address {
+    val cm = context.getSystemService(ConnectivityManager::class.java)
+        ?: error("Network unavailable")
+    return cm.allNetworks.asSequence()
+        .filter {
+            cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        }
+        .flatMap { cm.getLinkProperties(it)?.linkAddresses.orEmpty().asSequence() }
+        .mapNotNull { it.address as? Inet4Address }
+        .firstOrNull { it.isSiteLocalAddress }
+        ?: error("Connect to a private Wi-Fi network first")
+}
+
 /** One explicitly selected local file, on private Wi-Fi, for one download or five minutes. */
 internal class LanFileShare private constructor(
     address: Inet4Address,
     private val bytes: ByteArray,
     private val filename: String
-) : Closeable {
+) : LanSession {
     private val token = ByteArray(24).also(SecureRandom()::nextBytes)
         .joinToString("") { "%02x".format(it) }
     private val server = ServerSocket().apply {
@@ -36,10 +54,10 @@ internal class LanFileShare private constructor(
     private var connection: Socket? = null
 
     @Volatile
-    var active = true
+    override var active = true
         private set
 
-    val url = "http://${address.hostAddress}:${server.localPort}/$token"
+    override val url = "http://${address.hostAddress}:${server.localPort}/$token"
 
     init {
         val timeout = object : TimerTask() {
@@ -128,18 +146,7 @@ internal class LanFileShare private constructor(
         private const val MAX_BYTES = 32 * 1024 * 1024
 
         fun start(context: Context, uri: Uri): LanFileShare {
-            val cm = context.getSystemService(ConnectivityManager::class.java)
-                ?: error("Network unavailable")
-            val address = cm.allNetworks.asSequence()
-                .filter {
-                    cm.getNetworkCapabilities(it)?.hasTransport(
-                        NetworkCapabilities.TRANSPORT_WIFI
-                    ) == true
-                }
-                .flatMap { cm.getLinkProperties(it)?.linkAddresses.orEmpty().asSequence() }
-                .mapNotNull { it.address as? Inet4Address }
-                .firstOrNull { it.isSiteLocalAddress }
-                ?: error("Connect to a private Wi-Fi network first")
+            val address = privateWifiAddress(context)
             val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
                 val output = ByteArrayOutputStream()
                 val buffer = ByteArray(8192)

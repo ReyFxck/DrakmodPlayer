@@ -206,6 +206,7 @@ object ScreamExporter {
             offset
         }
         packed.forEachIndexed { index, data ->
+            require(data.size <= 65535) { "IT pattern $index exceeds the packed format limit" }
             out.dword(patternTable + index * 4, out.size)
             out.appendWord(data.size)
             out.appendWord(project.patterns[index].rowCount)

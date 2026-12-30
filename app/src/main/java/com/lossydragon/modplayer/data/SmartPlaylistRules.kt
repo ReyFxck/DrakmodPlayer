@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 @Serializable
-internal data class SmartPlaylistRule(
+data class SmartPlaylistRule(
     val name: String = "",
     val query: String = "",
     val format: String = "All",
@@ -44,6 +44,11 @@ internal class SmartPlaylistStore(context: Context) {
     fun save(rule: SmartPlaylistRule) {
         val rules = all().filterNot { it.name == rule.name } + rule
         prefs.edit().putString("rules", json.encodeToString(rules.takeLast(100))).apply()
+    }
+
+    fun restore(rules: List<SmartPlaylistRule>) {
+        val merged = (all() + rules).distinctBy { it.name }.take(100)
+        prefs.edit().putString("rules", json.encodeToString(merged)).apply()
     }
 
     fun remove(name: String) {

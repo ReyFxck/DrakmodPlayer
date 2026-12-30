@@ -1,5 +1,6 @@
 package com.lossydragon.modplayer.ui.screens.player
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
@@ -49,6 +50,7 @@ import com.lossydragon.modplayer.ui.screens.player.components.views.ChannelMixer
 import com.lossydragon.modplayer.ui.screens.player.components.views.ChannelView
 import com.lossydragon.modplayer.ui.screens.player.components.views.DebugView
 import com.lossydragon.modplayer.ui.screens.player.components.views.NoteDotsView
+import com.lossydragon.modplayer.ui.screens.player.components.views.NoteSpaceView
 import com.lossydragon.modplayer.ui.screens.player.components.views.PatternInspectionView
 import com.lossydragon.modplayer.ui.screens.player.components.views.PatternView
 import com.lossydragon.modplayer.ui.screens.player.components.views.PianoRollView
@@ -106,6 +108,7 @@ fun PlayerScreen(
     val viewModel = activityViewModel<PlayerViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val exportState by viewModel.audioExport.collectAsStateWithLifecycle()
+    val focusedChannel by viewModel.focusedChannel.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val view = LocalView.current
     DisposableEffect(view) {
@@ -188,10 +191,14 @@ fun PlayerScreen(
     val observedPositions by viewModel.observedOrderPositions.collectAsStateWithLifecycle()
     var showCommentInfo by remember { mutableStateOf(false) }
 
+    var presentation by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = presentation) { presentation = false }
+    val hideNavigation = state.currentModule != null && state.status == PlaybackStatus.PLAYING &&
+        !showQueue && !showDurations && !showAudioInfo && !showInstruments &&
+        !showModInfo && !showCommentInfo && !showDetails && !showTools
     PlayerNavigationBars(
-        enabled = state.currentModule != null && state.status == PlaybackStatus.PLAYING &&
-            !showQueue && !showDurations && !showAudioInfo && !showInstruments &&
-            !showModInfo && !showCommentInfo && !showDetails && !showTools,
+        immersive = presentation,
+        enabled = presentation || hideNavigation,
     )
 
     // Only the pattern index is needed here; deriving it keeps the 50 Hz flow out of this scope.
@@ -313,6 +320,14 @@ fun PlayerScreen(
     }
 
     PlayerScreenContent(
+        presentation = presentation,
+        onPresentation = { presentation = it },
+        focusedChannel = focusedChannel,
+        onFocus = { channel ->
+            state.currentModule?.filePath?.let {
+                viewModel.focusChannel(it, channel, state.modVars.chn)
+            }
+        },
         modifier = modifier,
         snackBarHostState = snackbarHostState,
         state = state,
@@ -452,6 +467,10 @@ private fun PlayerScreenContent(
     showDurations: Boolean,
     modifier: Modifier = Modifier,
     exportingAudio: Boolean = false,
+    presentation: Boolean = false,
+    onPresentation: (Boolean) -> Unit = {},
+    focusedChannel: Int = -1,
+    onFocus: (Int) -> Unit = {},
     observedPositions: Map<Int, Long> = emptyMap(),
     loadPattern: suspend (Int) -> PatternData = { PatternData() },
     onAction: (PlayerAction) -> Unit
@@ -496,7 +515,8 @@ private fun PlayerScreenContent(
     Scaffold(
         modifier = modifier,
         snackbarHost = { SnackbarHost(hostState = snackBarHostState) },
-        topBar = {
+        topBar = topBar@{
+            if (presentation) return@topBar
             CenterAlignedTopAppBar(
                 title = {
                     Column(
@@ -580,6 +600,13 @@ private fun PlayerScreenContent(
                                 showViews = false
                                 onAction(PlayerAction.OnTools)
                             })
+                            DropdownMenuItem(
+                                text = { Text("Presentation mode") },
+                                onClick = {
+                                    showViews = false
+                                    onPresentation(true)
+                                }
+                            )
                             HorizontalDivider()
                             PlayerView.entries.forEach { view ->
                                 val label = when (view) {
@@ -592,6 +619,7 @@ private fun PlayerScreenContent(
                                     PlayerView.DOTS -> R.string.player_note_dots
                                     PlayerView.PIANO_ROLL -> R.string.player_piano_roll
                                     PlayerView.SONG_MAP -> R.string.player_song_map
+                                    PlayerView.NOTE_SPACE -> R.string.player_note_space
                                 }
                                 DropdownMenuItem(
                                     text = { Text(stringResource(label)) },
@@ -611,7 +639,8 @@ private fun PlayerScreenContent(
                 }
             )
         },
-        bottomBar = {
+        bottomBar = bottomBar@{
+            if (presentation) return@bottomBar
             // Height-less BottomAppBar
             Surface(
                 color = BottomAppBarDefaults.containerColor,
@@ -779,6 +808,8 @@ private fun PlayerScreenContent(
                         ),
                         isPlaying = isPlaying,
                         exportingAudio = exportingAudio,
+                        focusedChannel = focusedChannel,
+                        onFocus = onFocus,
                         onExport = { onAction(PlayerAction.OnExportAudio(it)) },
                     )
 
@@ -815,12 +846,27 @@ private fun PlayerScreenContent(
                         Modifier.fillMaxSize()
                     )
 
+                    PlayerView.NOTE_SPACE -> NoteSpaceView(
+                        patternData,
+                        { row.value },
+                        Modifier.fillMaxSize()
+                    )
+
                     PlayerView.DEBUG -> DebugView(
                         modifier = Modifier.fillMaxSize(),
                         state = state,
                         frameInfo = frameInfo,
                         isPlaying = isPlaying,
                     )
+                }
+            }
+
+            if (presentation) {
+                Box(Modifier.fillMaxSize().padding(contentPadding)) {
+                    FilledTonalIconButton(
+                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                        onClick = { onPresentation(false) }
+                    ) { Icon(Icons.Default.FullscreenExit, "Exit presentation") }
                 }
             }
 

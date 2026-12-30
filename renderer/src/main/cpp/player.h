@@ -21,6 +21,7 @@ jint xmp_channelMix(jint channel, jint volume);
 jint xmp_releaseModule(JNIEnv* env);
 jint xmp_seek(JNIEnv* env, jint time, jboolean precise);
 jint xmp_setPlayer(JNIEnv* env, jint parm, jint value);
+jboolean xmp_setPlaybackSpeed(float speed);
 jint xmp_startPlayer(JNIEnv* env, jint rate, jint format);
 jobjectArray xmp_getFormats(JNIEnv* env);
 void xmp_getChannelData(JNIEnv* env, jobject channelInfo);

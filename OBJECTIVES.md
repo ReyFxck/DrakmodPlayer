@@ -766,3 +766,30 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
 
 The MIDI import quantizes to sixteenths and uses built-in samples, rather than claiming General MIDI instrument fidelity.
 The charts do not represent complete worldwide rankings.
+
+### Final expansion and hardening
+
+- [x] Compare local MOD/XM/S3M/IT modules by pattern statistics, pitch classes,
+  row onsets, intervals, density, identical pattern slots and exact PCM samples.
+  Similar-track suggestions compare up to 80 indexed local modules; this is not
+  acoustic matching or a scan of the online catalogues.
+- [x] Save a separately named copy with the embedded module title changed, using
+  each format's fixed-width ASCII field; all other bytes are preserved.
+- [x] Artist connections from explicit co-credits in known catalogue entries
+  (not inferred links or complete demogroup membership).
+- [x] Library backup includes custom cover PNGs, notes and smart playlist rules;
+  credentials and music files remain excluded. Restore retains existing entries.
+- [x] Eight persistent composer checkpoints, undoable restore, and piano/MIDI
+  note-on recording quantized to tracker rows without overwriting occupied cells.
+- [x] IT composer supports 64 channels; MOD supports 64, XM 32 and S3M 16 in the
+  PCM composer subset. Native pattern-only editing retains opaque XM/S3M/IT data.
+- [x] Playback focus attenuates other channels while preserving their gain settings.
+- [x] libxmp relative playback speed using the original scanned timeline.
+  Independent pitch remains exclusive to libopenmpt.
+- [x] Presentation mode, perspective 3D note-onset view, and opt-in local Wi-Fi
+  audio streaming of up to six user-selected modules as WAV with HTTP seeking.
+- [x] Synthetic unit regression coverage for quantization, 64-channel IT, title
+  preservation, similarity and HTTP byte-range validation.
+- [ ] Full Android compilation/runtime verification, physical-device checks at
+  32/64 channels, native instrument/sample editors outside the supported PCM
+  subset, catalogue-wide similarity, and independent pitch on other decoders.

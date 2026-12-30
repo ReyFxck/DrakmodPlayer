@@ -19,6 +19,7 @@ import kotlin.math.roundToInt
 internal fun PlaybackTimingDialog(vm: PlayerViewModel, path: String, onDismiss: () -> Unit) {
     val timing by vm.playbackTiming.collectAsStateWithLifecycle()
     val enabled = vm.canAdjustTiming()
+    val pitchEnabled = vm.canAdjustPitch()
     var speed by remember(path) { mutableFloatStateOf(timing.speed) }
     var semitones by remember(path) {
         mutableIntStateOf((12 * log2(timing.pitch)).roundToInt())
@@ -32,7 +33,7 @@ internal fun PlaybackTimingDialog(vm: PlayerViewModel, path: String, onDismiss: 
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (!enabled) {
-                    Text("Available for tracks playing through libopenmpt.")
+                    Text("Available for libopenmpt and libxmp.")
                 } else {
                     Text("Speed: ${(speed * 100).roundToInt()}%")
                     Slider(
@@ -41,13 +42,17 @@ internal fun PlaybackTimingDialog(vm: PlayerViewModel, path: String, onDismiss: 
                         valueRange = 0.5f..2f,
                         steps = 14
                     )
-                    Text("Pitch: $semitones semitones")
-                    Slider(
-                        semitones.toFloat(),
-                        onValueChange = { semitones = it.roundToInt() },
-                        valueRange = -12f..12f,
-                        steps = 23
-                    )
+                    if (pitchEnabled) {
+                        Text("Pitch: $semitones semitones")
+                        Slider(
+                            semitones.toFloat(),
+                            onValueChange = { semitones = it.roundToInt() },
+                            valueRange = -12f..12f,
+                            steps = 23
+                        )
+                    } else {
+                        Text("Independent pitch is available with libopenmpt.")
+                    }
                     Text(
                         "Seek and bookmarks use the original song timeline.",
                         style = MaterialTheme.typography.bodySmall
@@ -63,7 +68,10 @@ internal fun PlaybackTimingDialog(vm: PlayerViewModel, path: String, onDismiss: 
         confirmButton = {
             Button(
                 enabled = enabled,
-                onClick = { vm.adjustTiming(path, speed, 2f.pow(semitones / 12f)) }
+                onClick = {
+                    val pitch = if (pitchEnabled) 2f.pow(semitones / 12f) else 1f
+                    vm.adjustTiming(path, speed, pitch)
+                }
             ) { Text("Apply") }
         },
         dismissButton = {

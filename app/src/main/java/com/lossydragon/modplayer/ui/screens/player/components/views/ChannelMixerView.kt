@@ -42,6 +42,8 @@ fun ChannelMixerView(
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
     exportingAudio: Boolean = false,
+    focusedChannel: Int = -1,
+    onFocus: (Int) -> Unit = {},
     onExport: (AudioExportFormat) -> Unit = {}
 ) {
     val count = channels.coerceIn(0, 64)
@@ -111,7 +113,7 @@ fun ChannelMixerView(
             }
         }
     }
-    LaunchedEffect(selected, ready, backend, modulePath) { refreshMix() }
+    LaunchedEffect(selected, ready, backend, modulePath, focusedChannel) { refreshMix() }
 
     fun changeMute(index: Int) {
         if (solo >= 0) {
@@ -357,6 +359,21 @@ fun ChannelMixerView(
                     }
                     drawPath(path, waveformColor, style = Stroke(1.5.dp.toPx()))
                 }
+                FilledTonalButton(
+                    enabled = ready && available,
+                    onClick = { onFocus(if (focusedChannel == selected) -1 else selected) }
+                ) {
+                    Text(
+                        if (focusedChannel == selected) {
+                            "Restore channel levels"
+                        } else {
+                            "Focus CH ${selected + 1}"
+                        }
+                    )
+                }
+                if (focusedChannel >= 0 && focusedChannel != selected) {
+                    TextButton(onClick = { onFocus(-1) }) { Text("Clear focus") }
+                }
                 Text(
                     "CH ${selected + 1} · ${stringResource(
                         R.string.composer_fx_volume
@@ -364,7 +381,7 @@ fun ChannelMixerView(
                 )
                 Slider(
                     value = volume.toFloat(),
-                    enabled = ready && available,
+                    enabled = ready && available && focusedChannel < 0,
                     onValueChange = { volume = it.toInt() },
                     valueRange = 0f..64f,
                     onValueChangeFinished = { Player.channelMix(selected, volume = volume) },

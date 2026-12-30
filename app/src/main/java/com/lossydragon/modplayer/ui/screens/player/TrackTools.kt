@@ -52,6 +52,11 @@ internal fun PlaybackToolsDialog(state: PlayerUiState, vm: PlayerViewModel, onDi
     var audioStudio by remember { mutableStateOf(false) }
     var timingStudio by remember { mutableStateOf(false) }
     var appearance by remember { mutableStateOf(false) }
+    var analysis by remember { mutableStateOf(false) }
+    if (analysis) {
+        TrackAnalysisDialog(file, vm) { analysis = false }
+        return
+    }
     if (appearance) {
         TrackAppearanceDialog(file, vm) { appearance = false }
         return
@@ -84,6 +89,10 @@ internal fun PlaybackToolsDialog(state: PlayerUiState, vm: PlayerViewModel, onDi
                     onClick = { appearance = true },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Cover & notes") }
+                FilledTonalButton(
+                    onClick = { analysis = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Analysis & comparison") }
                 HorizontalDivider()
                 Text("A/B loop", style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

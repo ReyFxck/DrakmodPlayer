@@ -150,7 +150,9 @@ METHOD(jboolean, testModuleFdForBackend)(JNIEnv* env, jobject, jint fd, jobject 
 
 METHOD(jboolean, setPlaybackFactors)(JNIEnv*, jobject, jfloat tempo, jfloat pitch) {
   return guarded("setPlaybackFactors", JNI_FALSE, [&]() -> jboolean {
-    return isOpenMpt() ? openmpt_setPlaybackFactors(tempo, pitch) : JNI_FALSE;
+    if (isOpenMpt()) return openmpt_setPlaybackFactors(tempo, pitch);
+    if (g_backend == BACKEND_LIBXMP && pitch == 1.0f) return xmp_setPlaybackSpeed(tempo);
+    return JNI_FALSE;
   });
 }
 

@@ -364,4 +364,5 @@
     <string name="player_song_map">Song map</string>
     <string name="spectrum_spectrogram">Spectrogram</string>
     <string name="widget_no_track" translatable="false">No track</string>
+    <string name="player_note_space">3D note space</string>
 </resources>

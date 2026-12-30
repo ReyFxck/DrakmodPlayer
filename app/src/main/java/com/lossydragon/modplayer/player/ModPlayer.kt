@@ -145,6 +145,24 @@ class ModPlayer(
 
     private val _timing = MutableStateFlow(PlaybackParameters.DEFAULT)
     val timing: StateFlow<PlaybackParameters> = _timing
+    private val _focusedChannel = MutableStateFlow(-1)
+    val focusedChannel: StateFlow<Int> = _focusedChannel
+
+    fun canAdjustPitch(): Boolean = canAdjustTiming() && engine.supportsPitch()
+
+    fun focusChannel(path: String, channel: Int, count: Int) {
+        if (queue.current?.filePath != path || phase !in setOf(Phase.PLAYING, Phase.READY)) return
+        val generation = loadGeneration
+        engine.post {
+            if (engine.setChannelFocus(channel, count)) {
+                mainHandler.post {
+                    if (generation == loadGeneration && queue.current?.filePath == path) {
+                        _focusedChannel.value = channel
+                    }
+                }
+            }
+        }
+    }
 
     fun canAdjustTiming(): Boolean =
         (phase == Phase.READY || phase == Phase.PLAYING) && engine.supportsPlaybackFactors()
@@ -152,6 +170,7 @@ class ModPlayer(
     fun adjustTiming(path: String, tempo: Float, pitch: Float) {
         if (!canAdjustTiming() || queue.current?.filePath != path) return
         if (tempo !in 0.5f..2f || pitch !in 0.5f..2f) return
+        if (!engine.supportsPitch() && pitch != 1f) return
         val generation = loadGeneration
         engine.post {
             if (engine.setPlaybackFactors(tempo, pitch)) {
@@ -631,6 +650,7 @@ class ModPlayer(
         loadGeneration++
         phase = Phase.IDLE
         _timing.value = PlaybackParameters.DEFAULT
+        _focusedChannel.value = -1
         resumePositionMs = resumeMs
         pendingSeekPositionMs = -1L
         stopPositionUpdates()
@@ -676,6 +696,7 @@ class ModPlayer(
         }
         phase = Phase.LOADING
         _timing.value = PlaybackParameters.DEFAULT
+        _focusedChannel.value = -1
         playerError = null
         loadedItem = null
         pendingSeekPositionMs = -1L
@@ -794,6 +815,7 @@ class ModPlayer(
         loadGeneration++
         phase = Phase.IDLE
         _timing.value = PlaybackParameters.DEFAULT
+        _focusedChannel.value = -1
         setPlayWhenReadyInternal(false)
         invalidateState()
     }

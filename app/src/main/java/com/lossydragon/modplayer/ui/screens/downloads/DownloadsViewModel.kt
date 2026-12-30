@@ -273,6 +273,8 @@ class DownloadsViewModel(
             module
         }
 
+    fun artistGraphTracks(): List<Module> = knownModules.distinctBy { it.discoveryKey }
+
     fun localSamples(): List<Module> = knownModules.distinctBy { it.discoveryKey }
         .filter { it.instruments.isNotBlank() }
 

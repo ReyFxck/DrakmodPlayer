@@ -140,7 +140,8 @@ jint legacy_channelMix(jint ch, jint volume, jint p) {
   if (!song || ch < 0 || ch >= song->info.channels) return -1;
   if (volume >= 0) mix[ch] = std::clamp<int>(volume, 0, 64) * 100 / 64;
   if (p >= 0) pan[ch] = std::clamp<int>(p, 0, 255);
-  song->setMix(ch, mix[ch], pan[ch]); return 0;
+  if (volume >= 0 || p >= 0) song->setMix(ch, mix[ch], pan[ch]);
+  return (((mix[ch] * 64 + 50) / 100) << 9) | pan[ch];
 }
 jint legacy_setPlayer(JNIEnv*, jint parm, jint value) {
   if (parm == 7) globalVolume = std::clamp<int>(value, 0, 100);

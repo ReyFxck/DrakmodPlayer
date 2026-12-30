@@ -23,11 +23,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lossydragon.modplayer.data.CatalogueFilter
 import com.lossydragon.modplayer.data.PlaylistRepository
+import com.lossydragon.modplayer.data.SmartPlaylistStore
 import com.lossydragon.modplayer.data.libraryBackupJson
 import com.lossydragon.modplayer.data.parseLibraryBackup
 import com.lossydragon.modplayer.db.entity.ModuleEntity
 import com.lossydragon.modplayer.model.ListeningStats
 import com.lossydragon.modplayer.model.Module
+import com.lossydragon.modplayer.player.TrackDecorations
 import com.lossydragon.modplayer.player.localSampleNames
 import com.lossydragon.modplayer.ui.components.BackButton
 import com.lossydragon.modplayer.ui.components.rememberAppPreferences
@@ -447,6 +449,21 @@ private fun NumericField(
 
 @Composable
 private fun FollowedPanel(vm: DownloadsViewModel, onOpen: (Module) -> Unit) {
+    var connections by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+        HubSwitch("Release feed", "Connections", connections) { connections = it }
+        Box(Modifier.weight(1f)) {
+            if (connections) {
+                ArtistConnectionsPanel(vm.artistGraphTracks(), onOpen)
+            } else {
+                FollowedFeedPanel(vm, onOpen)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FollowedFeedPanel(vm: DownloadsViewModel, onOpen: (Module) -> Unit) {
     val scope = rememberCoroutineScope()
     val artists by vm.favoriteArtists.collectAsState()
     var artistKey by rememberSaveable { mutableStateOf("") }
@@ -677,9 +694,15 @@ private fun BackupPanel() {
                     try {
                         val snapshot = prefs.libraryBackup(playlists.backupSnapshot())
                         withContext(Dispatchers.IO) {
+                            val complete = snapshot.copy(
+                                smartRules = SmartPlaylistStore(context).all(),
+                                decorations = TrackDecorations.backup(context)
+                            )
+                            val json = libraryBackupJson.encodeToString(complete)
+                            require(json.length <= 20 * 1024 * 1024) { "Backup exceeds 20 MiB" }
                             val stream = context.contentResolver.openOutputStream(uri, "wt")
                             stream?.bufferedWriter()?.use {
-                                it.write(libraryBackupJson.encodeToString(snapshot))
+                                it.write(json)
                             } ?: error("Cannot write backup")
                         }
                         status = "Backup saved"
@@ -713,10 +736,16 @@ private fun BackupPanel() {
                                 }
                             }
                         } ?: error("Cannot read backup")
-                        parseLibraryBackup(content)
+                        parseLibraryBackup(content).also {
+                            TrackDecorations.validateImages(it.decorations)
+                        }
                     }
                     val imported = playlists.restoreSnapshot(snapshot.playlists)
                     prefs.restoreLibrary(snapshot)
+                    withContext(Dispatchers.IO) {
+                        SmartPlaylistStore(context).restore(snapshot.smartRules)
+                        TrackDecorations.restore(context, snapshot.decorations)
+                    }
                     status =
                         "Restored · ${imported.playlistsImported} playlists, " +
                         "${imported.skipped} inaccessible entries skipped"
@@ -741,7 +770,8 @@ private fun BackupPanel() {
         Text("Backup & restore", style = MaterialTheme.typography.titleLarge)
         Text(
             "Includes playlists, favorites, followed artists, catalogue history, bookmarks, " +
-                "radio presets and interface/playback preferences. No API keys, signing keys or music files."
+                "radio presets, smart rules, covers, notes and interface preferences. " +
+                "No API keys, signing keys or music files."
         )
         Button(enabled = !busy, onClick = {
             export.launch("drakmod-library.json")

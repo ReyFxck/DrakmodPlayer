@@ -38,7 +38,8 @@ enum class PlayerView {
     INSPECTOR,
     DOTS,
     PIANO_ROLL,
-    SONG_MAP
+    SONG_MAP,
+    NOTE_SPACE
 }
 
 @Immutable
@@ -252,6 +253,11 @@ class PlayerViewModel(
     val playbackTiming get() = player.timing
 
     fun canAdjustTiming(): Boolean = player.canAdjustTiming()
+    fun canAdjustPitch(): Boolean = player.canAdjustPitch()
+    val focusedChannel get() = player.focusedChannel
+
+    fun focusChannel(path: String, channel: Int, count: Int) =
+        player.focusChannel(path, channel, count)
 
     fun adjustTiming(path: String, tempo: Float, pitch: Float) =
         player.adjustTiming(path, tempo, pitch)

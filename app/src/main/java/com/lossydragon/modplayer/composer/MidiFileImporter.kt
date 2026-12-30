@@ -128,7 +128,7 @@ internal object MidiFileImporter {
             val end = maxOf(start + 1, row(interval.end))
             require(end < maxRows) { "MIDI exceeds pattern capacity" }
             val lane = laneEnds.indexOfFirst { it <= start }
-            require(lane >= 0) { "More than 32 simultaneous quantized voices" }
+            require(lane >= 0) { "More than 64 simultaneous quantized voices" }
             laneEnds[lane] = end
             Placement(start, end, lane, interval.event)
         }
