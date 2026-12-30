@@ -51,9 +51,8 @@ internal object TrackDecorations {
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 640) sample *= 2
         val bitmap = resolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply {
-                inSampleSize = sample
-            })
+            val options = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeStream(it, null, options)
         } ?: error("Cannot read image")
         try {
             val ratio = 320f / maxOf(bitmap.width, bitmap.height)

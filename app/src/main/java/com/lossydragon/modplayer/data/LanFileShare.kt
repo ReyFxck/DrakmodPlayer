@@ -42,9 +42,10 @@ internal class LanFileShare private constructor(
     val url = "http://${address.hostAddress}:${server.localPort}/$token"
 
     init {
-        expiry.schedule(object : TimerTask() {
+        val timeout = object : TimerTask() {
             override fun run() = close()
-        }, 5 * 60 * 1000L)
+        }
+        expiry.schedule(timeout, 5 * 60 * 1000L)
         Thread(::serve, "lan-file-share").apply {
             isDaemon = true
             start()

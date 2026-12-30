@@ -16,11 +16,12 @@ internal data class SmartPlaylistRule(
 ) {
     fun matches(files: List<ModuleEntity>): List<ModuleEntity> {
         val selected = files.filter { file ->
+            val matchesQuery = query.isBlank() || file.name.contains(query, ignoreCase = true) ||
+                file.filename.contains(query, ignoreCase = true)
             file.isValidModule && !file.isDirectory &&
                 (format == "All" || file.fileExtension.equals(format, ignoreCase = true)) &&
                 (maxKb <= 0 || file.fileSize in 1..maxKb.toLong() * 1024) &&
-                (query.isBlank() || file.name.contains(query, ignoreCase = true) ||
-                    file.filename.contains(query, ignoreCase = true))
+                matchesQuery
         }.distinctBy { it.filePath }
         val ordered = when (order) {
             "Smallest" -> selected.sortedBy { it.fileSize }
