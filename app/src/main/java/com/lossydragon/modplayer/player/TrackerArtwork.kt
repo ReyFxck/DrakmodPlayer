@@ -96,13 +96,21 @@ internal object TrackerArtwork {
 
     @Synchronized
     fun png(style: TrackerArt): ByteArray = encoded.getOrPut(style) {
-        ByteArrayOutputStream().use { output ->
-            bitmap(style).compress(Bitmap.CompressFormat.PNG, 100, output)
-            output.toByteArray()
+        // SystemUI uses the centre of the cover as a wide media-card background.
+        // Keep the normal square cover for the app, and make these media covers crop-safe.
+        val patternCover = style == TrackerArt.PROTRACKER || style == TrackerArt.MOD
+        val image = if (patternCover) render(style, mediaPattern = true) else bitmap(style)
+        try {
+            ByteArrayOutputStream().use { output ->
+                image.compress(Bitmap.CompressFormat.PNG, 100, output)
+                output.toByteArray()
+            }
+        } finally {
+            if (patternCover) image.recycle()
         }
     }
 
-    private fun render(style: TrackerArt): Bitmap {
+    private fun render(style: TrackerArt, mediaPattern: Boolean = false): Bitmap {
         val result = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(result)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -175,11 +183,17 @@ internal object TrackerArtwork {
                 paint.style = Paint.Style.FILL
             }
 
-            3 -> for (i in 0..5) {
-                paint.alpha = 85 + i * 25
-                val left = 40f + i * 34
-                val top = 50f + (i % 3) * 28
-                canvas.drawRoundRect(left, top, left + 24, 190f, 5f, 5f, paint)
+            3 -> {
+                if (mediaPattern) {
+                    drawPatternArtwork(canvas, paint, style)
+                } else {
+                    for (i in 0..5) {
+                        paint.alpha = 85 + i * 25
+                        val left = 40f + i * 34
+                        val top = 50f + (i % 3) * 28
+                        canvas.drawRoundRect(left, top, left + 24, 190f, 5f, 5f, paint)
+                    }
+                }
             }
 
             4 -> {
@@ -216,5 +230,82 @@ internal object TrackerArtwork {
         paint.textSize = 12f
         canvas.drawText("DRAKMOD / MODULE MUSIC", 30f, 283f, paint)
         return result
+    }
+
+    /**
+     * Original four-lane tracker-inspired illustration, not a screenshot or song data.
+     * Place the strongest details at y=108..212 so a 3:1 centre crop retains the grid.
+     */
+    private fun drawPatternArtwork(canvas: Canvas, paint: Paint, style: TrackerArt) {
+        val accent = rgb(style.accent)
+        val panel = Color.rgb(23, 27, 43)
+        paint.alpha = 255
+        paint.color = panel
+        canvas.drawRoundRect(10f, 36f, 310f, 214f, 9f, 9f, paint)
+
+        // A small four-channel meter above the crop zone remains legible in the square tile.
+        val meterWidths = floatArrayOf(48f, 31f, 42f, 23f)
+        for (channel in 0..3) {
+            val left = 35f + channel * 67f
+            paint.color = rgb(style.light)
+            canvas.drawRoundRect(left, 56f, left + 55f, 71f, 3f, 3f, paint)
+            paint.color = accent
+            canvas.drawRoundRect(
+                left,
+                56f,
+                left + meterWidths[channel],
+                71f,
+                3f,
+                3f,
+                paint
+            )
+        }
+
+        paint.typeface = Typeface.create("monospace", Typeface.BOLD)
+        paint.textSize = 10f
+        paint.color = accent
+        canvas.drawText("PATTERN / 4 CHANNELS", 18f, 102f, paint)
+        paint.color = rgb(style.light)
+        canvas.drawRect(14f, 108f, 306f, 125f, paint)
+        paint.color = Color.WHITE
+        paint.textSize = 9f
+        for (channel in 0..3) {
+            val x = 35f + channel * 67f
+            canvas.drawText("CH ${channel + 1}", x + 13f, 119f, paint)
+        }
+
+        for (row in 0..6) {
+            val top = 126f + row * 12f
+            paint.color = when {
+                row == 3 -> rgb(style.light)
+                row % 2 == 0 -> Color.rgb(38, 43, 60)
+                else -> panel
+            }
+            canvas.drawRect(14f, top, 306f, top + 12f, paint)
+            paint.color = if (row == 3) Color.WHITE else Color.rgb(187, 193, 216)
+            paint.textSize = 8f
+            canvas.drawText("0$row", 18f, top + 9f, paint)
+            for (channel in 0..3) {
+                val x = 35f + channel * 67f
+                paint.color = if (row == 3) Color.WHITE else Color.rgb(105, 116, 144)
+                paint.alpha = 145
+                canvas.drawLine(x - 4f, top, x - 4f, top + 12f, paint)
+
+                // Abstract event marks evoke pattern columns without encoding any notes.
+                val active = (row + channel * 2) % 4 != 1
+                paint.color = if (active) accent else Color.rgb(123, 132, 156)
+                paint.alpha = if (active) 255 else 150
+                canvas.drawRect(x, top + 5f, x + 13f, top + 7f, paint)
+                canvas.drawRect(x + 17f, top + 5f, x + 23f, top + 7f, paint)
+                if (active) {
+                    paint.color = Color.rgb(153, 217, 232)
+                    canvas.drawRect(x + 29f, top + 4f, x + 33f, top + 8f, paint)
+                    paint.color = accent
+                }
+                canvas.drawRect(x + 39f, top + 5f, x + 48f, top + 7f, paint)
+                paint.alpha = 255
+            }
+        }
+        paint.alpha = 255
     }
 }
