@@ -755,7 +755,14 @@ Inspecionar o código e a licença do upstream; registrar a revisão base; const
 - [x] Original offline tracker-format artwork in Media3 metadata, mini player, playlists and module details.
 - [x] Home-screen playback widget; parametric EQ with saved per-format profiles; bounded MIDI 0/1 import into IT.
 - [ ] Verify Android rendering, gesture responsiveness, widget lifecycle, and signed release on real devices.
-- [ ] Remaining ideas: tempo/pitch controls, richer metadata and smart playlists, artist graphs, calendar, editable format-safe metadata, local network sharing, persistent composer checkpoints, and extended editable formats.
+- [x] Keep the display awake while the full player visualizations are on screen.
+- [x] Independent speed (0.5–2×) and pitch (±12 semitones) on libopenmpt; original-timeline seeking, bookmarks and loop anchors.
+- [x] Demozoo release calendar by month (up to five API pages per request; exact month dates only).
+- [x] Saved smart-list filters for indexed files with fresh preview and regular playlist snapshots.
+- [x] Local custom covers for mini player, playlists and Media3 notifications/widget; private notes without editing module files.
+- [x] Opt-in one-file sharing on private Wi-Fi, a random temporary URL, explicit stop, one download or five minutes, and automatic stop on leaving the dialog/app.
+- [ ] Remaining longer-term ideas: artist graph, embedded format-safe metadata editor, persistent composer checkpoints, and extended editable formats.
+- [ ] Android device and release build validation for the new additions; other decoder families do not yet support independent speed/pitch.
 
 The MIDI import quantizes to sixteenths and uses built-in samples, rather than claiming General MIDI instrument fidelity.
 The charts do not represent complete worldwide rankings.

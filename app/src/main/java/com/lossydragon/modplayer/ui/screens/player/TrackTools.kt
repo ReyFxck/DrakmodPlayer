@@ -50,6 +50,16 @@ internal fun PlaybackToolsDialog(state: PlayerUiState, vm: PlayerViewModel, onDi
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf("") }
     var audioStudio by remember { mutableStateOf(false) }
+    var timingStudio by remember { mutableStateOf(false) }
+    var appearance by remember { mutableStateOf(false) }
+    if (appearance) {
+        TrackAppearanceDialog(file, vm) { appearance = false }
+        return
+    }
+    if (timingStudio) {
+        PlaybackTimingDialog(vm, file.filePath) { timingStudio = false }
+        return
+    }
     if (audioStudio) {
         AudioStudioDialog(file.fileExtension) { audioStudio = false }
         return
@@ -66,6 +76,14 @@ internal fun PlaybackToolsDialog(state: PlayerUiState, vm: PlayerViewModel, onDi
                     onClick = { audioStudio = true },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Parametric EQ") }
+                FilledTonalButton(
+                    onClick = { timingStudio = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Speed & pitch") }
+                FilledTonalButton(
+                    onClick = { appearance = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Cover & notes") }
                 HorizontalDivider()
                 Text("A/B loop", style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

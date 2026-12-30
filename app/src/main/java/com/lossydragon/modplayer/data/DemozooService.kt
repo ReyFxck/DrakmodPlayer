@@ -15,6 +15,7 @@ import io.ktor.client.statement.bodyAsChannel
 import io.ktor.utils.io.readAvailable
 import java.io.ByteArrayOutputStream
 import java.net.URI
+import java.time.YearMonth
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -99,12 +100,18 @@ class DemozooService(private val client: HttpClient, private val prefs: AppPrefe
         SearchListResult(module = listOfNotNull(module), results = if (module == null) 0 else 1)
     }
 
+    suspend fun releases(month: YearMonth, page: Int): Result<SearchListResult> = request {
+        val response = fetch(page, month = month).toResult(page = page)
+        response.copy(module = response.module.filter { it.date.take(7) == month.toString() })
+    }
+
     private suspend fun fetch(
         page: Int,
         year: Int? = null,
         title: String? = null,
         author: Int? = null,
-        filter: CatalogueFilter = CatalogueFilter()
+        filter: CatalogueFilter = CatalogueFilter(),
+        month: YearMonth? = null
     ): DemozooPage = json.decodeFromString(
         requestBytes("https://demozoo.org/api/v1/productions/", authenticated = true) {
             parameter("supertype", "music")
@@ -113,8 +120,13 @@ class DemozooService(private val client: HttpClient, private val prefs: AppPrefe
             parameter("page", page.coerceAtLeast(1))
             val firstYear = year ?: filter.fromYear
             val lastYear = year ?: filter.toYear
-            if (firstYear != null) parameter("released_since", "$firstYear-01-01")
-            if (lastYear != null) parameter("released_before", "${lastYear + 1}-01-01")
+            if (month != null) {
+                parameter("released_since", month.atDay(1).toString())
+                parameter("released_before", month.plusMonths(1).atDay(1).toString())
+            } else {
+                if (firstYear != null) parameter("released_since", "$firstYear-01-01")
+                if (lastYear != null) parameter("released_before", "${lastYear + 1}-01-01")
+            }
             if (!title.isNullOrBlank()) parameter("title", title.trim())
             if (author != null) parameter("author", author)
             if (filter.podiumOnly) parameter("competition_placing_min", 3)
@@ -234,7 +246,9 @@ internal data class DemozooPage(
         page: Int = 1
     ) = SearchListResult(
         results = count,
-        totalpages = if (next == null) page.coerceAtLeast(1) else {
+        totalpages = if (next == null) {
+            page.coerceAtLeast(1)
+        } else {
             val pageSize = results.size.coerceAtLeast(1)
             maxOf(page + 1, ((count.toLong() + pageSize - 1) / pageSize).toInt())
         },

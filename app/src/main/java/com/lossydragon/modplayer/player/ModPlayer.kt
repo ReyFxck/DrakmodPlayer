@@ -11,6 +11,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
@@ -141,6 +142,28 @@ class ModPlayer(
 
     private val _rangeLoop = MutableStateFlow(PlaybackRange())
     val rangeLoop: StateFlow<PlaybackRange> = _rangeLoop
+
+    private val _timing = MutableStateFlow(PlaybackParameters.DEFAULT)
+    val timing: StateFlow<PlaybackParameters> = _timing
+
+    fun canAdjustTiming(): Boolean =
+        (phase == Phase.READY || phase == Phase.PLAYING) && engine.supportsPlaybackFactors()
+
+    fun adjustTiming(path: String, tempo: Float, pitch: Float) {
+        if (!canAdjustTiming() || queue.current?.filePath != path) return
+        if (tempo !in 0.5f..2f || pitch !in 0.5f..2f) return
+        val generation = loadGeneration
+        engine.post {
+            if (engine.setPlaybackFactors(tempo, pitch)) {
+                mainHandler.post {
+                    if (loadGeneration == generation && queue.current?.filePath == path) {
+                        _timing.value = PlaybackParameters(tempo, pitch)
+                        invalidateState()
+                    }
+                }
+            }
+        }
+    }
 
     fun markLoopStart() {
         if (phase != Phase.PLAYING && phase != Phase.READY) return
@@ -399,6 +422,7 @@ class ModPlayer(
             .setPlayWhenReady(playWhenReady, playWhenReadyReason)
             .setPlaybackSuppressionReason(suppressionReason)
             .setPlaybackState(playbackState)
+            .setPlaybackParameters(_timing.value)
             .setPlayerError(playerError)
             .setContentPositionMs(currentPositionForUi())
             .build()
@@ -606,6 +630,7 @@ class ModPlayer(
         clearLoopRange()
         loadGeneration++
         phase = Phase.IDLE
+        _timing.value = PlaybackParameters.DEFAULT
         resumePositionMs = resumeMs
         pendingSeekPositionMs = -1L
         stopPositionUpdates()
@@ -650,6 +675,7 @@ class ModPlayer(
             mainHandler.postDelayed(releaseHold, HOLD_MS)
         }
         phase = Phase.LOADING
+        _timing.value = PlaybackParameters.DEFAULT
         playerError = null
         loadedItem = null
         pendingSeekPositionMs = -1L
@@ -687,7 +713,6 @@ class ModPlayer(
         }
         queue.onLoadSucceeded()
         phase = Phase.READY
-        AudioProfiles.applyForFormat(context, file.fileExtension)
 
         val mv = engine.modVarsFlow.value
         loadedItem = file.toMediaItem(
@@ -696,6 +721,7 @@ class ModPlayer(
                 artist = mv.modType.ifBlank { file.fileExtension.uppercase() },
                 durationMs = mv.sequenceDuration(engine.currentSequenceFlow.value).toLong(),
                 art = trackerArt(mv.modType.ifBlank { file.type }, file.fileExtension),
+                customCover = TrackDecorations.cover(context, file.filePath),
             )
         )
         applyLoadedItem()
@@ -767,6 +793,7 @@ class ModPlayer(
         playerError = playbackError(message)
         loadGeneration++
         phase = Phase.IDLE
+        _timing.value = PlaybackParameters.DEFAULT
         setPlayWhenReadyInternal(false)
         invalidateState()
     }
@@ -904,6 +931,22 @@ class ModPlayer(
         invalidateState()
     }
 
+    fun refreshArtwork(path: String) {
+        val file = queue.current ?: return
+        if (file.filePath != path || phase == Phase.LOADING || phase == Phase.IDLE) return
+        val item = loadedItem ?: return
+        val vars = engine.modVarsFlow.value
+        val art = trackerArt(vars.modType.ifBlank { file.type }, file.fileExtension)
+        val cover = TrackDecorations.cover(context, path) ?: TrackerArtwork.png(art)
+        loadedItem = item.buildUpon().setMediaMetadata(
+            item.mediaMetadata.buildUpon()
+                .setArtworkData(cover, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                .build()
+        ).build()
+        applyLoadedItem()
+        invalidateState()
+    }
+
     /** Puts [loadedItem] at the current index while that is still the loaded file. */
     private fun applyLoadedItem() {
         playlistDirty = true
@@ -926,7 +969,8 @@ class ModPlayer(
                     val vars = engine.modVarsFlow.value
                     val sequence = engine.currentSequenceFlow.value
                     val duration = vars.sequenceDuration(sequence).toLong()
-                    val remaining = duration - engine.positionMs.value
+                    val remaining = ((duration - engine.positionMs.value) / _timing.value.speed)
+                        .toLong()
                     if ((!engine.playAllSequences || sequence + 1 >= vars.miNumSequences) &&
                         duration > 4000 && remaining in 1L..2000L
                     ) {
@@ -986,14 +1030,19 @@ class ModPlayer(
         title: String,
         artist: String,
         durationMs: Long? = null,
-        art: TrackerArt? = null
+        art: TrackerArt? = null,
+        customCover: ByteArray? = null
     ): MediaMetadata = MediaMetadata.Builder()
         .setTitle(title)
         .setArtist(artist)
         .apply { durationMs?.let { setDurationMs(it) } }
         .apply {
-            if (art == null) setArtworkUri(artworkUri)
-            else setArtworkData(TrackerArtwork.png(art), MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+            val cover = customCover ?: art?.let(TrackerArtwork::png)
+            if (cover == null) {
+                setArtworkUri(artworkUri)
+            } else {
+                setArtworkData(cover, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+            }
         }
         .setIsPlayable(true)
         .build()

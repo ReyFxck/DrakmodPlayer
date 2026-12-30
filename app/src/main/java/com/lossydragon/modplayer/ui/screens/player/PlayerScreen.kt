@@ -107,6 +107,12 @@ fun PlayerScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val exportState by viewModel.audioExport.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val previous = view.keepScreenOn
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = previous }
+    }
     var pendingExportPath by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingChannelCount by rememberSaveable { mutableIntStateOf(0) }
     val wavLauncher = rememberLauncherForActivityResult(

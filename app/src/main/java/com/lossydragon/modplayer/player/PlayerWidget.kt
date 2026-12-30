@@ -6,12 +6,16 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.widget.RemoteViews
+import androidx.annotation.OptIn
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import com.lossydragon.modplayer.MainActivity
 import com.lossydragon.modplayer.R
 
 /** Home-screen controller for the existing media service; does not start media unexpectedly. */
+@OptIn(UnstableApi::class)
 class PlayerWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         appWidgetIds.forEach { manager.updateAppWidget(it, views(context)) }
@@ -23,10 +27,13 @@ class PlayerWidget : AppWidgetProvider() {
         if (player.currentMediaItem == null) return
         when (intent.action) {
             PLAY_PAUSE -> if (player.playWhenReady) player.pause() else player.play()
+
             PREVIOUS -> if (player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS)) {
                 player.seekToPrevious()
             }
+
             NEXT -> if (player.hasNextMediaItem()) player.seekToNextMediaItem()
+
             else -> return
         }
         publish(context)
@@ -63,22 +70,36 @@ class PlayerWidget : AppWidgetProvider() {
             val artist = if (hasTrack) player?.mediaMetadata?.artist else null
             val playing = hasTrack && player?.playWhenReady == true
             val open = PendingIntent.getActivity(
-                context, 0, Intent(context, MainActivity::class.java),
+                context,
+                0,
+                Intent(context, MainActivity::class.java),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
             fun action(id: Int, name: String) = if (hasTrack) {
                 PendingIntent.getBroadcast(
-                    context, id, Intent(context, PlayerWidget::class.java).setAction(name),
+                    context,
+                    id,
+                    Intent(context, PlayerWidget::class.java).setAction(name),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                 )
-            } else open
+            } else {
+                open
+            }
             return RemoteViews(context.packageName, R.layout.player_widget).apply {
                 setTextViewText(R.id.widget_title, title ?: context.getString(R.string.app_name))
-                setTextViewText(R.id.widget_artist, artist ?: context.getString(R.string.widget_no_track))
-                setImageViewBitmap(R.id.widget_cover, TrackerArtwork.bitmap(trackerArt(artist?.toString().orEmpty())))
+                setTextViewText(
+                    R.id.widget_artist,
+                    artist ?: context.getString(R.string.widget_no_track)
+                )
+                setImageViewBitmap(
+                    R.id.widget_cover,
+                    player?.mediaMetadata?.artworkData?.let { data ->
+                        BitmapFactory.decodeByteArray(data, 0, data.size)
+                    } ?: TrackerArtwork.bitmap(trackerArt(artist?.toString().orEmpty()))
+                )
                 setImageViewResource(
                     R.id.widget_play,
-                    if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+                    if (playing) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
                 )
                 setContentDescription(
                     R.id.widget_play,

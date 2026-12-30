@@ -81,6 +81,11 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Werror tools/tests/parametric-eq-test.cpp -o "${{ runner.temp }}/parametric-eq-test"
           "${{ runner.temp }}/parametric-eq-test"
 
+      - name: Test playback tempo timeline
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror tools/tests/tempo-timeline-test.cpp -o "${{ runner.temp }}/tempo-timeline-test"
+          "${{ runner.temp }}/tempo-timeline-test"
+
       - name: Test lossless FLAC export
         run: bash tools/tests/flac-roundtrip.sh
 

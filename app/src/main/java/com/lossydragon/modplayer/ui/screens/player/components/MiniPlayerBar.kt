@@ -141,7 +141,8 @@ fun MiniPlayerBar(
                     TrackerCover(
                         state.modVars.modType.ifBlank { state.currentModule?.type.orEmpty() },
                         state.currentModule?.fileExtension.orEmpty(),
-                        Modifier.size(48.dp)
+                        Modifier.size(48.dp),
+                        modulePath = state.currentModule?.filePath
                     )
                 },
                 trailingContent = {

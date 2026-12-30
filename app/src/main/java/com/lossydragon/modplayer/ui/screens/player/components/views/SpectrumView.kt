@@ -67,7 +67,9 @@ fun SpectrumView(isPlaying: Boolean, modulePath: String, modifier: Modifier = Mo
             Bitmap.createBitmap(pixels, HISTORY_FRAMES, HISTORY_BANDS, Bitmap.Config.ARGB_8888)
                 .asImageBitmap()
         }
-    } else null
+    } else {
+        null
+    }
     DisposableEffect(Unit) {
         Player.setSpectrumCapture(true)
         onDispose { Player.setSpectrumCapture(false) }
@@ -126,7 +128,9 @@ fun SpectrumView(isPlaying: Boolean, modulePath: String, modifier: Modifier = Mo
                                 onClick = { mode = which },
                                 shape = SegmentedButtonDefaults.itemShape(index, rowLabels.size),
                                 icon = {},
-                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = {
+                                    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                },
                             )
                         }
                     }
@@ -138,7 +142,10 @@ fun SpectrumView(isPlaying: Boolean, modulePath: String, modifier: Modifier = Mo
                 spectrumImage?.let {
                     drawImage(
                         it,
-                        dstSize = IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1)),
+                        dstSize = IntSize(
+                            size.width.toInt().coerceAtLeast(1),
+                            size.height.toInt().coerceAtLeast(1)
+                        ),
                         filterQuality = FilterQuality.Low,
                     )
                 }
@@ -182,8 +189,16 @@ fun SpectrumView(isPlaying: Boolean, modulePath: String, modifier: Modifier = Mo
                 val origin = center
                 drawCircle(trackColor, radius, origin, style = Stroke(1.dp.toPx()))
                 drawCircle(trackColor, radius / 2, origin, style = Stroke(0.7.dp.toPx()))
-                drawLine(trackColor, origin.copy(x = origin.x - radius), origin.copy(x = origin.x + radius))
-                drawLine(trackColor, origin.copy(y = origin.y - radius), origin.copy(y = origin.y + radius))
+                drawLine(
+                    trackColor,
+                    origin.copy(x = origin.x - radius),
+                    origin.copy(x = origin.x + radius)
+                )
+                drawLine(
+                    trackColor,
+                    origin.copy(y = origin.y - radius),
+                    origin.copy(y = origin.y + radius)
+                )
                 val path = Path()
                 for (index in 0 until wave.size / 2) {
                     val phase = stereoPhasePoint(wave[index * 2], wave[index * 2 + 1])
@@ -204,7 +219,11 @@ fun SpectrumView(isPlaying: Boolean, modulePath: String, modifier: Modifier = Mo
                         val y = mid - wave[i * 2 + channel].coerceIn(-1f, 1f) * size.height * 0.22f
                         if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                     }
-                    drawPath(path, if (channel == 0) color else rightColor, style = Stroke(1.5.dp.toPx()))
+                    drawPath(
+                        path,
+                        if (channel == 0) color else rightColor,
+                        style = Stroke(1.5.dp.toPx())
+                    )
                 }
                 return@Canvas
             }
@@ -240,7 +259,10 @@ fun SpectrumView(isPlaying: Boolean, modulePath: String, modifier: Modifier = Mo
             }
         }
         if (showSpectrogram) {
-            Text("Frequency ↑ · Time → · ~6 s · −70 to 0 dB", style = MaterialTheme.typography.labelSmall)
+            Text(
+                "Frequency ↑ · Time → · ~6 s · −70 to 0 dB",
+                style = MaterialTheme.typography.labelSmall
+            )
         }
         if (showPhase) {
             Text(
@@ -274,7 +296,11 @@ internal fun reduceBands(input: FloatArray, size: Int): FloatArray =
     }
 
 private val heatPalette = listOf(
-    Color(0xFF080B14), Color(0xFF292060), Color(0xFF1D87A4), Color(0xFFF2A93C), Color(0xFFFFF3BA)
+    Color(0xFF080B14),
+    Color(0xFF292060),
+    Color(0xFF1D87A4),
+    Color(0xFFF2A93C),
+    Color(0xFFFFF3BA)
 )
 private val heatLookup = IntArray(256) { i ->
     val position = i / 255f * (heatPalette.size - 1)

@@ -148,6 +148,12 @@ METHOD(jboolean, testModuleFdForBackend)(JNIEnv* env, jobject, jint fd, jobject 
   });
 }
 
+METHOD(jboolean, setPlaybackFactors)(JNIEnv*, jobject, jfloat tempo, jfloat pitch) {
+  return guarded("setPlaybackFactors", JNI_FALSE, [&]() -> jboolean {
+    return isOpenMpt() ? openmpt_setPlaybackFactors(tempo, pitch) : JNI_FALSE;
+  });
+}
+
 METHOD(jint, getAudioEq)(JNIEnv*, jobject) {
   return static_cast<jint>(get_audio_eq());
 }

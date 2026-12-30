@@ -122,6 +122,7 @@ object Player {
     external fun patchModCells(cells: IntArray, channels: Int): Boolean
     external fun playAudio(): Int
     external fun releaseModule(): Int
+    external fun setPlaybackFactors(tempo: Float, pitch: Float): Boolean
     external fun getAudioEq(): Int
     external fun setAudioEq(low: Int, mid: Int, high: Int, echo: Int)
     external fun getParametricEq(band: Int): Int

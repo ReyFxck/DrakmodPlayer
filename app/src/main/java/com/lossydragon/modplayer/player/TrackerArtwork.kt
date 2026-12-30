@@ -42,21 +42,32 @@ internal fun trackerArt(type: String, extension: String = ""): TrackerArt {
     val source = type.lowercase()
     return when {
         "milkytracker" in source -> TrackerArt.MILKY
+
         "renoise" in source -> TrackerArt.RENOISE
+
         ("fasttracker" in source || "fast tracker" in source) &&
             (
-                "xm" in source || "v2" in source || "tracker 2" in source || "tracker ii" in source ||
+                "xm" in source || "v2" in source || "tracker 2" in source ||
+                    "tracker ii" in source ||
                     extension.equals("xm", ignoreCase = true)
                 ) -> TrackerArt.FASTTRACKER_2
 
         "fasttracker" in source || "fast tracker" in source -> TrackerArt.FASTTRACKER
+
         "impulse tracker" in source -> TrackerArt.IMPULSE
+
         "scream tracker" in source -> TrackerArt.SCREAM
+
         "digibooster" in source || "digi booster" in source -> TrackerArt.DIGIBOOSTER
+
         "octamed" in source || "octa med" in source -> TrackerArt.OCTAMED
+
         "hively" in source -> TrackerArt.HIVELY
+
         "openmpt" in source || "modplug" in source -> TrackerArt.OPENMPT
+
         "protracker" in source || "pro tracker" in source -> TrackerArt.PROTRACKER
+
         else -> when (extension.ifBlank { type }.trim().trimStart('.').lowercase()) {
             "xm" -> TrackerArt.XM
             "it" -> TrackerArt.IT
@@ -96,7 +107,13 @@ internal object TrackerArtwork {
         val canvas = Canvas(result)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         paint.shader = LinearGradient(
-            0f, 0f, 320f, 320f, rgb(style.dark), rgb(style.light), Shader.TileMode.CLAMP
+            0f,
+            0f,
+            320f,
+            320f,
+            rgb(style.dark),
+            rgb(style.light),
+            Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, 320f, 320f, paint)
         paint.shader = null
@@ -117,7 +134,13 @@ internal object TrackerArtwork {
                 for (row in 0..6) {
                     if ((column + row * 3) % 5 != 0) {
                         canvas.drawRoundRect(
-                            x, 39f + row * 23, x + 37, 49f + row * 23, 3f, 3f, paint
+                            x,
+                            39f + row * 23,
+                            x + 37,
+                            49f + row * 23,
+                            3f,
+                            3f,
+                            paint
                         )
                     }
                 }
@@ -127,7 +150,13 @@ internal object TrackerArtwork {
                 val height = 30f + ((column * 47 + 61) % 134)
                 paint.alpha = 100 + (column % 4) * 40
                 canvas.drawRoundRect(
-                    27f + column * 25, 195f - height, 42f + column * 25, 195f, 4f, 4f, paint
+                    27f + column * 25,
+                    195f - height,
+                    42f + column * 25,
+                    195f,
+                    4f,
+                    4f,
+                    paint
                 )
             }
 

@@ -51,12 +51,16 @@ class SpectrumViewTest {
         assertEquals(0.75f to 0f, stereoPhasePoint(0.75f, -0.75f))
         assertEquals(0f to 0f, stereoPhasePoint(0f, 0f))
     }
+
     @Test
     fun decibelScaleAndHighResolutionHistory() {
         assertEquals(0f, displayEnergy(0f))
         assertEquals(1f, displayEnergy(1f))
         assertTrue(displayEnergy(0.1f) > 0f)
         assertEquals(72, spectrumBands(ShortArray(8192), 48000, 72).size)
-        assertEquals(listOf(0.5f, 0.9f), reduceBands(floatArrayOf(0.1f, 0.5f, 0.9f, 0.2f), 2).toList())
+        assertEquals(
+            listOf(0.5f, 0.9f),
+            reduceBands(floatArrayOf(0.1f, 0.5f, 0.9f, 0.2f), 2).toList()
+        )
     }
 }

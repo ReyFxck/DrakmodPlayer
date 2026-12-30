@@ -37,6 +37,7 @@ void xmp_freeContext(JNIEnv* env);
 jboolean openmpt_renderWavFd(jint inputFd, jint outputFd, jint soloChannel);
 jboolean openmpt_init(JNIEnv* env, jint rate, jint ms, jint mode, jint channels, jint api, jint flags);
 jboolean openmpt_setSequence(JNIEnv* env, jint seq);
+jboolean openmpt_setPlaybackFactors(float tempo, float pitch);
 jboolean openmpt_testFd(JNIEnv* env, jint fd, jobject modInfo);
 jint openmpt_deinit(JNIEnv* env);
 jint openmpt_endPlayer(JNIEnv* env);

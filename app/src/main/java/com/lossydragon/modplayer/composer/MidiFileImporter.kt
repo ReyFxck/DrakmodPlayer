@@ -81,10 +81,12 @@ internal object MidiFileImporter {
                         }
                         if (type == 0x2f) break
                     }
+
                     status == 0xf0 || status == 0xf7 -> {
                         running = 0
                         track.skip(track.vlq().toLong())
                     }
+
                     status in 0x80..0xef -> {
                         running = status
                         val kind = status and 0xf0
@@ -94,11 +96,13 @@ internal object MidiFileImporter {
                             val velocity = track.u8()
                             require(velocity in 0..127)
                             if (kind == 0x80 || kind == 0x90) {
-                                events.add(Event(tick, status and 15, key, if (kind == 0x80) 0 else velocity))
+                                val noteVelocity = if (kind == 0x80) 0 else velocity
+                                events.add(Event(tick, status and 15, key, noteVelocity))
                                 require(events.size <= 100000) { "Too many MIDI note events" }
                             }
                         }
                     }
+
                     else -> error("Unsupported MIDI system event")
                 }
             }
@@ -145,7 +149,9 @@ internal object MidiFileImporter {
             notes[index] = encodePitch(pitch)
             samples[index] = if (event.channel == 9) {
                 if (event.key in 35..36) 1 else 2
-            } else 4
+            } else {
+                4
+            }
             volumes[index] = (event.velocity * 64 / 127).coerceAtLeast(1)
             notes[placement.end * channels + placement.lane] = KEY_OFF_NOTE
         }
@@ -160,9 +166,12 @@ internal object MidiFileImporter {
             patterns = List(patterns) { index ->
                 val range = index * step until (index + 1) * step
                 TrackerPattern(
-                    notes = notes.slice(range), samples = samples.slice(range),
-                    effects = effects.slice(range), channelCount = channels,
-                    useChannelDefaults = false, noteVolumes = volumes.slice(range)
+                    notes = notes.slice(range),
+                    samples = samples.slice(range),
+                    effects = effects.slice(range),
+                    channelCount = channels,
+                    useChannelDefaults = false,
+                    noteVolumes = volumes.slice(range)
                 )
             },
             order = List(patterns) { it },

@@ -247,6 +247,15 @@ class PlayerViewModel(
         }
     }
 
+    fun refreshArtwork(path: String) = player.refreshArtwork(path)
+
+    val playbackTiming get() = player.timing
+
+    fun canAdjustTiming(): Boolean = player.canAdjustTiming()
+
+    fun adjustTiming(path: String, tempo: Float, pitch: Float) =
+        player.adjustTiming(path, tempo, pitch)
+
     fun setSequence(index: Int) = player.setSequence(index)
 
     /** The pref flow feeds both the engine and [state]. */

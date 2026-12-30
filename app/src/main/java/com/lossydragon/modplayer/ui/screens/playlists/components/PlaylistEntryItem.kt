@@ -125,7 +125,10 @@ internal fun ReorderableCollectionItemScope.PlaylistEntryItem(
                     TrackerCover(
                         file.type,
                         file.fileExtension,
-                        Modifier.size(46.dp).semantics { contentDescription = "Track ${index + 1}" }
+                        Modifier.size(46.dp).semantics {
+                            contentDescription = "Track ${index + 1}"
+                        },
+                        modulePath = file.filePath
                     )
                 },
                 trailingContent = {

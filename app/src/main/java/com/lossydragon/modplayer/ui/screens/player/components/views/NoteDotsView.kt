@@ -61,8 +61,12 @@ fun NoteDotsView(
     val pitches = remember(pattern) { patternPitchMap(pattern) }
     val colors = MaterialTheme.colorScheme
     val palette = listOf(
-        colors.primary, colors.tertiary, Color(0xFF80CBC4),
-        Color(0xFFFFCC80), Color(0xFF90CAF9), Color(0xFFF48FB1)
+        colors.primary,
+        colors.tertiary,
+        Color(0xFF80CBC4),
+        Color(0xFFFFCC80),
+        Color(0xFF90CAF9),
+        Color(0xFFF48FB1)
     )
     val measurer = rememberTextMeasurer()
     LaunchedEffect(owner, count, isPlaying, modulePath) {
@@ -117,7 +121,8 @@ fun NoteDotsView(
                 val octave = semitone % 12 == 0
                 drawLine(
                     colors.outlineVariant.copy(alpha = if (octave) 0.85f else 0.23f),
-                    Offset(x, 0f), Offset(x, plotHeight)
+                    Offset(x, 0f),
+                    Offset(x, plotHeight)
                 )
                 if (octave && semitone < 120) {
                     val layout = measurer.measure("C${semitone / 12}", style)
@@ -129,7 +134,11 @@ fun NoteDotsView(
                 val midpoint = rowHeight * (ch + 0.5f)
                 if (rowHeight >= 9.sp.toPx() || ch % 4 == 0) {
                     val layout = measurer.measure((ch + 1).toString(), style)
-                    drawText(layout, colors.onSurfaceVariant, Offset(0f, midpoint - layout.size.height / 2f))
+                    drawText(
+                        layout,
+                        colors.onSurfaceVariant,
+                        Offset(0f, midpoint - layout.size.height / 2f)
+                    )
                 }
                 val tint = palette[ch % palette.size]
                 if (depthMode && isPlaying) {
@@ -153,7 +162,12 @@ fun NoteDotsView(
                 val position = Offset(xFor(pitch), midpoint)
                 drawCircle(tint.copy(alpha = 0.22f), radius * 1.45f, position)
                 drawCircle(tint, radius, position)
-                drawCircle(colors.onSurface.copy(alpha = 0.65f), radius, position, style = Stroke(0.8.dp.toPx()))
+                drawCircle(
+                    colors.onSurface.copy(alpha = 0.65f),
+                    radius,
+                    position,
+                    style = Stroke(0.8.dp.toPx())
+                )
             }
         }
     }

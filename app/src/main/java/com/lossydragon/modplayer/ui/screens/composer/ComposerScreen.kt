@@ -187,7 +187,9 @@ fun ComposerScreen(
             chosenRow = 0
         }
     }
-    val importMidi = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val importMidi = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
         uri?.let {
             viewModel.importMidi(it)
             clipboard = null

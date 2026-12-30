@@ -149,9 +149,25 @@ fun PatternView(
         // pattern/scale; each frame only scrolls that image and draws the cursor.
         val fontPx = with(density) { 12.sp.toPx() }
         val rasterSpec = remember(
-            factor, notesOnly, channelWidth, rowHeight, gap, fontPx, colors, fields
+            factor,
+            notesOnly,
+            channelWidth,
+            rowHeight,
+            gap,
+            fontPx,
+            colors,
+            fields
         ) {
-            PatternRasterSpec(factor, notesOnly, channelWidth, rowHeight, gap, fontPx, colors, fields)
+            PatternRasterSpec(
+                factor,
+                notesOnly,
+                channelWidth,
+                rowHeight,
+                gap,
+                fontPx,
+                colors,
+                fields
+            )
         }
         val raster by produceState<PatternRaster?>(null, pattern, rasterSpec, fit) {
             value = null
@@ -295,7 +311,10 @@ fun PatternView(
                                         drawText(
                                             layout,
                                             tint,
-                                            Offset(x + (channelWidth - layout.size.width) / 2f, textY),
+                                            Offset(
+                                                x + (channelWidth - layout.size.width) / 2f,
+                                                textY
+                                            ),
                                         )
                                     } else {
                                         drawCell(
@@ -323,16 +342,19 @@ fun PatternView(
 
 private fun noteOverviewColor(cell: NoteCell, colors: PatternColors): Color = when {
     cell.note >= 128 -> colors.effectType
+
     cell.instrument > 0 -> when ((cell.instrument - 1) % 3) {
         0 -> colors.instrument
         1 -> colors.effectType
         else -> colors.effectParam
     }
+
     cell.note in 1..127 -> when ((cell.note - 1) % 3) {
         0 -> colors.instrument
         1 -> colors.effectType
         else -> colors.effectParam
     }
+
     else -> colors.note
 }
 
@@ -353,7 +375,10 @@ private data class PatternRaster(
     val bitmap: ImageBitmap
 )
 
-private suspend fun renderPatternRaster(pattern: PatternData, spec: PatternRasterSpec): PatternRaster? =
+private suspend fun renderPatternRaster(
+    pattern: PatternData,
+    spec: PatternRasterSpec
+): PatternRaster? =
     withContext(Dispatchers.Default) {
         val w = ceil(pattern.numChannels * spec.channelWidth * spec.factor).toInt()
         val h = ceil(pattern.numRows * spec.rowHeight * spec.factor).toInt()
@@ -392,12 +417,21 @@ private suspend fun renderPatternRaster(pattern: PatternData, spec: PatternRaste
                     val left = x + spec.gap / 2f
                     field(cell.noteStr, colors.note, cell.note <= 0, left, y)
                     field(
-                        cell.instrumentStr, colors.instrument, cell.instrument <= 0,
-                        left + fields.instrumentX, y
+                        cell.instrumentStr,
+                        colors.instrument,
+                        cell.instrument <= 0,
+                        left + fields.instrumentX,
+                        y
                     )
                     fun effect(type: String, param: String, empty: Boolean, offset: Float) {
                         field(type, colors.effectType, empty, left + offset, y)
-                        field(param, colors.effectParam, empty, left + offset + paint.measureText(type), y)
+                        field(
+                            param,
+                            colors.effectParam,
+                            empty,
+                            left + offset + paint.measureText(type),
+                            y
+                        )
                     }
                     effect(cell.effectTypeStr, cell.effectParamStr, cell.fxType < 0, fields.effectX)
                     if (fields.hasSecondary && cell.fx2Type >= 0) {

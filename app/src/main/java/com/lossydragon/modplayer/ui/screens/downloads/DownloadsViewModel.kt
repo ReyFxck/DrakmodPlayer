@@ -388,6 +388,16 @@ class DownloadsViewModel(
         return items.distinctBy { it.discoveryKey }.sortedByDescending { it.date }
     }
 
+    suspend fun releaseCalendar(month: java.time.YearMonth): List<Module> {
+        val items = mutableListOf<Module>()
+        for (page in 1..5) {
+            val result = demozoo.releases(month, page).getOrThrow()
+            items.addAll(result.module)
+            if (page >= result.totalpages) break
+        }
+        return items.distinctBy { it.discoveryKey }.sortedByDescending { it.date }
+    }
+
     suspend fun advancedDiscovery(filter: CatalogueFilter): List<Module> {
         val broad = filter.copy(
             minChannels = 0,

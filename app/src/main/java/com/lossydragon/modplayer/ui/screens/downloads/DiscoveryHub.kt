@@ -45,7 +45,7 @@ internal fun DiscoveryHub(
     onOpenModule: (Module) -> Unit,
     onPlayLocal: (ModuleEntity) -> Unit
 ) {
-    val sections = listOf("Charts", "Advanced", "Following", "Samples", "Recap", "Backup")
+    val sections = listOf("Charts", "Advanced", "Following", "Samples", "Recap", "Library")
     var tab by rememberSaveable { mutableIntStateOf(0) }
     Scaffold(topBar = {
         TopAppBar(
@@ -57,7 +57,9 @@ internal fun DiscoveryHub(
             val perRow = if (maxWidth >= 600.dp) sections.size else 3
             Column(Modifier.fillMaxSize()) {
                 sections.chunked(perRow).forEachIndexed { group, labels ->
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    SingleChoiceSegmentedButtonRow(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                    ) {
                         labels.forEachIndexed { i, name ->
                             val index = group * perRow + i
                             SegmentedButton(
@@ -65,7 +67,9 @@ internal fun DiscoveryHub(
                                 onClick = { tab = index },
                                 shape = SegmentedButtonDefaults.itemShape(i, labels.size),
                                 icon = {},
-                                label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = {
+                                    Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                },
                             )
                         }
                     }
@@ -77,7 +81,7 @@ internal fun DiscoveryHub(
                         2 -> FollowedPanel(vm, onOpenModule)
                         3 -> SamplePanel(vm, onPlayLocal)
                         4 -> RecapPanel(vm)
-                        5 -> BackupPanel()
+                        5 -> LibraryPanel(vm, onPlayLocal)
                     }
                 }
             }
@@ -141,7 +145,7 @@ private fun CatalogueResultsList(
 }
 
 @Composable
-private fun HubChoice(
+internal fun HubChoice(
     label: String,
     options: List<String>,
     selected: String,
@@ -192,7 +196,11 @@ private fun ChartPanel(vm: DownloadsViewModel, onOpen: (Module) -> Unit) {
                     enabled = results?.loading != true,
                     onClick = {
                         source = catalogue
-                        metric = if (catalogue == sources.first()) archiveMetrics.first() else demozooMetrics.first()
+                        metric = if (catalogue == sources.first()) {
+                            archiveMetrics.first()
+                        } else {
+                            demozooMetrics.first()
+                        }
                         results = null
                     },
                     shape = SegmentedButtonDefaults.itemShape(index, sources.size),
@@ -201,13 +209,21 @@ private fun ChartPanel(vm: DownloadsViewModel, onOpen: (Module) -> Unit) {
             }
         }
         Text(
-            if (source == sources.first()) "Sampled catalogue counters"
-            else "Competition results and releases (no play/download counters)",
+            if (source == sources.first()) {
+                "Sampled catalogue counters"
+            } else {
+                "Competition results and releases (no play/download counters)"
+            },
             style = MaterialTheme.typography.bodySmall
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HubChoice(if (source == sources.first()) "Rank by" else "Browse", labels, metric) { metric = it }
-            HubChoice("Format", listOf("All", "MOD", "XM", "S3M", "IT", "MPTM", "AHX", "HVL"), format) {
+            val rankLabel = if (source == sources.first()) "Rank by" else "Browse"
+            HubChoice(rankLabel, labels, metric) { metric = it }
+            HubChoice(
+                "Format",
+                listOf("All", "MOD", "XM", "S3M", "IT", "MPTM", "AHX", "HVL"),
+                format
+            ) {
                 format = it
             }
             HubChoice("Era", listOf("All", "1980s", "1990s", "2000s", "2010s", "2020s"), era) {
@@ -228,7 +244,9 @@ private fun ChartPanel(vm: DownloadsViewModel, onOpen: (Module) -> Unit) {
             scope.launch {
                 results = loadResults {
                     if (archiveSource) {
-                        vm.chart(stations[archiveMetrics.indexOf(chosenMetric).coerceAtLeast(0)], filter)
+                        val index = archiveMetrics.indexOf(chosenMetric).coerceAtLeast(0)
+                        val station = stations[index]
+                        vm.chart(station, filter)
                     } else {
                         vm.demozooChart(filter, chosenMetric == demozooMetrics.first())
                     }
@@ -245,7 +263,9 @@ private fun ChartPanel(vm: DownloadsViewModel, onOpen: (Module) -> Unit) {
                 else -> item.overallRatings.review_rating.toString()
             }
         }
-    } else null
+    } else {
+        null
+    }
     BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp)) {
         if (maxWidth >= 600.dp && maxHeight < 500.dp) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -274,6 +294,69 @@ private fun ChartPanel(vm: DownloadsViewModel, onOpen: (Module) -> Unit) {
 
 @Composable
 private fun AdvancedPanel(vm: DownloadsViewModel, onOpen: (Module) -> Unit) {
+    var calendar by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+        HubSwitch("Filters", "Calendar", calendar) { calendar = it }
+        Box(Modifier.weight(1f)) {
+            if (calendar) CalendarPanel(vm, onOpen) else AdvancedFiltersPanel(vm, onOpen)
+        }
+    }
+}
+
+@Composable
+private fun HubSwitch(
+    first: String,
+    second: String,
+    showSecond: Boolean,
+    onSelect: (Boolean) -> Unit
+) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        listOf(first, second).forEachIndexed { index, label ->
+            SegmentedButton(
+                selected = showSecond == (index == 1),
+                onClick = { onSelect(index == 1) },
+                shape = SegmentedButtonDefaults.itemShape(index, 2),
+                label = { Text(label) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun CalendarPanel(vm: DownloadsViewModel, onOpen: (Module) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val now = remember { java.time.YearMonth.now() }
+    var year by rememberSaveable { mutableIntStateOf(now.year) }
+    var month by rememberSaveable { mutableIntStateOf(now.monthValue) }
+    var results by remember { mutableStateOf<CatalogueResults?>(null) }
+    Column(Modifier.fillMaxSize().padding(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HubChoice("Year", (now.year downTo 1987).map(Int::toString), year.toString()) {
+                year = it.toInt()
+                results = null
+            }
+            HubChoice("Month", (1..12).map(Int::toString), month.toString()) {
+                month = it.toInt()
+                results = null
+            }
+        }
+        Button(
+            enabled = results?.loading != true,
+            onClick = {
+                val selected = java.time.YearMonth.of(year, month)
+                results = CatalogueResults(loading = true)
+                scope.launch {
+                    val loaded = loadResults { vm.releaseCalendar(selected) }
+                    if (selected == java.time.YearMonth.of(year, month)) results = loaded
+                }
+            }
+        ) { Text("Load Demozoo releases") }
+        CatalogueResultsList(results, onOpen, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun AdvancedFiltersPanel(vm: DownloadsViewModel, onOpen: (Module) -> Unit) {
     val scope = rememberCoroutineScope()
     var format by rememberSaveable { mutableStateOf("All") }
     var minChannels by rememberSaveable { mutableStateOf("") }
@@ -564,6 +647,17 @@ private fun recapSections(stats: ListeningStats) = listOf(
 )
 
 @Composable
+private fun LibraryPanel(vm: DownloadsViewModel, onPlayLocal: (ModuleEntity) -> Unit) {
+    var smart by rememberSaveable { mutableStateOf(true) }
+    Column(Modifier.fillMaxSize()) {
+        HubSwitch("Backup", "Smart lists", smart) { smart = it }
+        Box(Modifier.weight(1f)) {
+            if (smart) SmartListsPanel(vm, onPlayLocal) else BackupPanel()
+        }
+    }
+}
+
+@Composable
 private fun BackupPanel() {
     val context = LocalContext.current
     val prefs = rememberAppPreferences()
@@ -571,6 +665,8 @@ private fun BackupPanel() {
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var share by remember { mutableStateOf(false) }
+    if (share) LanShareDialog { share = false }
     val export =
         rememberLauncherForActivityResult(
             ActivityResultContracts.CreateDocument("application/json")
@@ -638,6 +734,10 @@ private fun BackupPanel() {
         Modifier.fillMaxSize().padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        FilledTonalButton(
+            onClick = { share = true },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Share file on Wi-Fi") }
         Text("Backup & restore", style = MaterialTheme.typography.titleLarge)
         Text(
             "Includes playlists, favorites, followed artists, catalogue history, bookmarks, " +

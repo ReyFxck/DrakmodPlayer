@@ -19,7 +19,12 @@ internal object AudioProfiles {
             if (saved < 0) {
                 Player.setParametricEq(band, defaults[band], 0, 10)
             } else {
-                Player.setParametricEq(band, saved and 16383, ((saved shr 14) and 31) - 12, (saved shr 19) and 63)
+                Player.setParametricEq(
+                    band,
+                    saved and 16383,
+                    ((saved shr 14) and 31) - 12,
+                    (saved shr 19) and 63
+                )
             }
         }
     }

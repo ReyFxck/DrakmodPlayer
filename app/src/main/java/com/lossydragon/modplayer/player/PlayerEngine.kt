@@ -169,6 +169,7 @@ class PlayerEngine(
 
     @Volatile
     private var crossfade = false
+    private var activeTempo = 1f
 
     init {
         prefs.getPreciseSeekFlow().onEach { preciseSeek = it }.launchIn(scope)
@@ -197,13 +198,15 @@ class PlayerEngine(
                 val duration = modVarsFlow.value.sequenceDuration(
                     currentSequenceFlow.value
                 ).toLong()
-                val remaining = (duration - positionMs.value).coerceIn(0L, 2000L)
+                val remaining = ((duration - positionMs.value) / activeTempo)
+                    .toLong().coerceIn(0L, 2000L)
                 Player.prepareCrossfade(if (duration > 0) remaining.toInt() else 2000)
             } else {
                 false
             }
             if (!overlap) Player.fadeOutForTransition()
         }
+        activeTempo = 1f
         patternCache = ConcurrentHashMap()
         for (backend in p.backend.playbackOrder(file.fileExtension)) {
             selectBackend(backend)
@@ -214,7 +217,10 @@ class PlayerEngine(
                 return LoadResult.NO_AUDIO
             }
             applyPreLoadSettings(p)
-            if (loadModule(file)) return LoadResult.OK
+            if (loadModule(file)) {
+                AudioProfiles.applyForFormat(context, file.fileExtension)
+                return LoadResult.OK
+            }
             Timber.w("Decoder $backend rejected '${file.filename}'")
         }
         Player.clearCrossfade()
@@ -329,6 +335,15 @@ class PlayerEngine(
         Timber.d("release")
         stop()
         deinit()
+    }
+
+    override fun supportsPlaybackFactors(): Boolean =
+        initialized && Player.renderingBackend == RenderingBackend.OPENMPT
+
+    override fun setPlaybackFactors(tempo: Float, pitch: Float): Boolean {
+        if (!supportsPlaybackFactors() || !Player.setPlaybackFactors(tempo, pitch)) return false
+        activeTempo = tempo
+        return true
     }
 
     override fun setSequence(index: Int): Boolean {

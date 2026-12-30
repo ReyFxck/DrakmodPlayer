@@ -20,7 +20,11 @@ internal fun AudioStudioDialog(format: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     var selected by remember { mutableIntStateOf(0) }
     val values = remember {
-        mutableStateListOf(Player.getParametricEq(0), Player.getParametricEq(1), Player.getParametricEq(2))
+        mutableStateListOf(
+            Player.getParametricEq(0),
+            Player.getParametricEq(1),
+            Player.getParametricEq(2)
+        )
     }
     var saved by remember { mutableStateOf(false) }
     val packed = values[selected]

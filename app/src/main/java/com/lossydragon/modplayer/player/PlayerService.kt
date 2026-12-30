@@ -61,7 +61,9 @@ class PlayerService : MediaLibraryService() {
                     Player.EVENT_PLAY_WHEN_READY_CHANGED,
                     Player.EVENT_PLAYBACK_STATE_CHANGED
                 )
-            ) PlayerWidget.publish(this@PlayerService)
+            ) {
+                PlayerWidget.publish(this@PlayerService)
+            }
         }
     }
 

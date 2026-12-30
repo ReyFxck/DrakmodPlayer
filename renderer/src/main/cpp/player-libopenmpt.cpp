@@ -4,6 +4,7 @@
 //
 
 #include "libopenmpt/libopenmpt.h"
+#include "tempo-timeline.h"
 #include "player-common.h"
 #include "player.h"
 #include <algorithm>
@@ -67,6 +68,7 @@ struct OpenMptState {
   // Audio thread only; reset with the callback drained.
   int loop_count = 0; // repeat-one restarts
   int frames_since_channels = 0;
+  TempoTimeline timeline; // audio thread or drained callback only
 
   // Fixed at load, per subsong: readers must not ask the module for anything the renderer changes.
   std::vector<SubsongInfo> subsongs;
@@ -157,7 +159,13 @@ static int renderOpenMpt(void* audioData, int32_t numFrames, int32_t numChannels
   if (frames < numFrames && loop) {
     // Repeat-one. libopenmpt's own repeat never rewinds its position counter, so the loop is
     // done here: jump to the module's restart point and fill the rest of this buffer from it.
-    openmpt_module_set_position_order_row(mod, state.restart_order.load(std::memory_order_relaxed), state.restart_row.load(std::memory_order_relaxed));
+    const double factor = state.timeline.speed();
+    if (factor != 1.0) openmpt_module_ctl_set_floatingpoint(mod, "play.tempo_factor", 1.0);
+    const double restart = openmpt_module_set_position_order_row(
+        mod, state.restart_order.load(std::memory_order_relaxed),
+        state.restart_row.load(std::memory_order_relaxed));
+    if (factor != 1.0) openmpt_module_ctl_set_floatingpoint(mod, "play.tempo_factor", factor);
+    state.timeline.seek(openmpt_module_get_position_seconds(mod), restart);
     state.loop_count++;
     frames += readFrames(mod, rate, audioData, frames, numFrames - frames, numChannels, bytesPerSample);
   }
@@ -178,7 +186,8 @@ static int renderOpenMpt(void* audioData, int32_t numFrames, int32_t numChannels
   f.numRows = openmpt_module_get_pattern_num_rows(mod, f.pattern);
   f.speed = openmpt_module_get_current_speed(mod);
   f.bpm = static_cast<int>(std::round(openmpt_module_get_current_tempo2(mod)));
-  f.timeMs = static_cast<int>(std::round(openmpt_module_get_position_seconds(mod) * 1000.0));
+  f.timeMs = static_cast<int>(std::round(
+      state.timeline.position(openmpt_module_get_position_seconds(mod)) * 1000.0));
   f.totalMs = static_cast<int>(std::round(state.duration.load(std::memory_order_relaxed) * 1000.0));
   f.channels = openmpt_module_get_num_channels(mod);
   f.playingChannels = openmpt_module_get_current_playing_channels(mod);
@@ -218,6 +227,7 @@ static void destroyModule(OpenMptState& state) {
   state.selected_subsong = 0;
   state.loop_count = 0;
   state.frames_since_channels = 0;
+  state.timeline = TempoTimeline{};
   state.subsongs.clear();
   state.muted.fill(false);
   state.base_periods.fill(0);
@@ -293,7 +303,12 @@ jboolean openmpt_setSequence(JNIEnv* env, jint seq) {
   if (!state.mod || seq < 0) return JNI_FALSE;
   if (openmpt_module_select_subsong(state.mod, seq) == 0) return JNI_FALSE;
   state.selected_subsong = seq;
-  state.duration = openmpt_module_get_duration_seconds(state.mod);
+  if (seq < static_cast<int>(state.subsongs.size())) {
+    state.duration = state.subsongs[seq].ms / 1000.0;
+  } else {
+    state.duration = openmpt_module_get_duration_seconds(state.mod);
+  }
+  state.timeline.seek(openmpt_module_get_position_seconds(state.mod), 0.0);
   setRestartPoint(state, state.mod);
   resetSnapshots();
   clear_module_ended();
@@ -554,9 +569,30 @@ jint openmpt_seek(JNIEnv* env, jint time, jboolean /*precise*/) {
   RenderPause pause;
   std::lock_guard<std::mutex> lock(state.mutex);
   if (!state.mod) return -1;
-  openmpt_module_set_position_seconds(state.mod, time / 1000.0);
+  const double factor = state.timeline.speed();
+  if (factor != 1.0) openmpt_module_ctl_set_floatingpoint(state.mod, "play.tempo_factor", 1.0);
+  const double actual = openmpt_module_set_position_seconds(state.mod, time / 1000.0);
+  if (factor != 1.0) openmpt_module_ctl_set_floatingpoint(state.mod, "play.tempo_factor", factor);
+  state.timeline.seek(openmpt_module_get_position_seconds(state.mod), actual);
   resetSnapshots(); // show the new position at once instead of the buffered tail
   return 0;
+}
+
+jboolean openmpt_setPlaybackFactors(float tempo, float pitch) {
+  if (!std::isfinite(tempo) || !std::isfinite(pitch) ||
+      tempo < 0.5f || tempo > 2.0f || pitch < 0.5f || pitch > 2.0f) return JNI_FALSE;
+  OpenMptState& state = OpenMptState::instance();
+  RenderPause pause;
+  std::lock_guard<std::mutex> lock(state.mutex);
+  if (!state.mod) return JNI_FALSE;
+  const double raw = openmpt_module_get_position_seconds(state.mod);
+  if (!openmpt_module_ctl_set_floatingpoint(state.mod, "play.tempo_factor", tempo)) return JNI_FALSE;
+  if (!openmpt_module_ctl_set_floatingpoint(state.mod, "play.pitch_factor", pitch)) {
+    openmpt_module_ctl_set_floatingpoint(state.mod, "play.tempo_factor", state.timeline.speed());
+    return JNI_FALSE;
+  }
+  state.timeline.change(raw, tempo);
+  return JNI_TRUE;
 }
 
 jint openmpt_setPlayer(JNIEnv* env, jint parm, jint value) {

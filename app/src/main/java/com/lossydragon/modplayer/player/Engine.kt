@@ -75,6 +75,9 @@ interface Engine {
     /** Full teardown of module and stream. */
     fun release()
 
+    fun supportsPlaybackFactors(): Boolean = false
+    fun setPlaybackFactors(tempo: Float, pitch: Float): Boolean = false
+
     fun setSequence(index: Int): Boolean
     fun setRepeatOne(value: Boolean)
 
