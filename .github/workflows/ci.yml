@@ -55,6 +55,17 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
+      - name: Format and validate Kotlin before building
+        run: bash tools/ci/format-kotlin.sh "${{ runner.temp }}/kotlin-format.patch"
+
+      - name: Upload formatting patch (if generated)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kotlin-format-patch-debug
+          path: ${{ runner.temp }}/kotlin-format.patch
+          if-no-files-found: ignore
+
       - name: Test AHX/HVL structural validator
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror \
@@ -99,9 +110,6 @@ jobs:
           name: drakmod-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-
-      - name: Kotlin style (kotlinter)
-        run: ./gradlew :app:lintKotlin --build-cache
 
       - name: Unit tests
         if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}

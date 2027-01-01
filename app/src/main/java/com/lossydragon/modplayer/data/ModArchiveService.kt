@@ -216,8 +216,12 @@ class ModArchiveService(private val client: HttpClient, private val prefs: AppPr
 private fun isEmptySearchResponse(request: String, message: String): Boolean =
     request in setOf("search", "search_artist", "view_modules_by_guessed_artist") &&
         message.trim().trimEnd('.', '!').lowercase() in setOf(
-            "no results", "no results found", "no matches found",
-            "no modules found", "no artists found", "no matching modules found"
+            "no results",
+            "no results found",
+            "no matches found",
+            "no modules found",
+            "no artists found",
+            "no matching modules found"
         )
 
 private val archiveFormats = setOf(

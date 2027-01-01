@@ -104,6 +104,20 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-android-
 
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Format and validate Kotlin before signing
+        run: bash tools/ci/format-kotlin.sh "${{ runner.temp }}/kotlin-format.patch"
+
+      - name: Upload formatting patch (if generated)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kotlin-format-patch-release
+          path: ${{ runner.temp }}/kotlin-format.patch
+          if-no-files-found: ignore
+
       - name: Decode keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -114,10 +128,6 @@ jobs:
           fi
           echo "::add-mask::$KEYSTORE_BASE64"
           echo "$KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/release.jks"
-
-      # I'm a Windows user, okay!
-      - name: Make gradlew executable
-        run: chmod +x ./gradlew
 
       - name: Build release APK
         env:
