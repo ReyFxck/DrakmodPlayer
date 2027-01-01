@@ -6,6 +6,8 @@ import com.lossydragon.modplayer.model.Artist
 import com.lossydragon.modplayer.model.ArtistInfo
 import com.lossydragon.modplayer.model.Module
 import com.lossydragon.modplayer.model.SearchListResult
+import com.lossydragon.modplayer.util.catalogueQueryVariants
+import com.lossydragon.modplayer.util.decodeCatalogueText
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
@@ -40,15 +42,23 @@ class DemozooService(private val client: HttpClient, private val prefs: AppPrefe
         author: Int? = null,
         filter: CatalogueFilter = CatalogueFilter()
     ): Result<SearchListResult> = request {
-        val year = query.toIntOrNull()?.takeIf { it in 1987..2100 }
-        val response = fetch(page, year, query.takeIf { year == null }, author, filter)
+        val title = decodeCatalogueText(query).trim()
+        val year = title.toIntOrNull()?.takeIf { it in 1987..2100 }
+        val response = fetch(page, year, title.takeIf { year == null }, author, filter)
         val exact = response.toResult(year, filter, page)
-        if (page == 1 && year == null && author == null && query.isNotBlank() &&
+        if (page == 1 && year == null && author == null && title.isNotBlank() &&
             exact.module.isEmpty() && response.next == null
         ) {
-            // The official v1 title filter is exact. The site's public live-search JSON
-            // provides up to ten prefix matches; hydrate those through the authenticated API.
-            val modules = prefixCandidates(query).filter(filter::accepts)
+            // The v1 title filter is exact. Public live suggestions expose at most ten
+            // production IDs per query. Retry spelling variants only on a successful empty result.
+            var modules = emptyList<Module>()
+            val seen = mutableSetOf<Int>()
+            val variants = catalogueQueryVariants(title)
+                .filter { decodeCatalogueText(it) == it }.take(3)
+            for (variant in variants) {
+                modules = prefixCandidates(variant, seen).filter(filter::accepts)
+                if (modules.isNotEmpty() || seen.size >= 10) break
+            }
             SearchListResult(module = modules, results = modules.size, totalpages = 1)
         } else {
             exact
@@ -133,7 +143,7 @@ class DemozooService(private val client: HttpClient, private val prefs: AppPrefe
         },
     )
 
-    private suspend fun prefixCandidates(query: String): List<Module> {
+    private suspend fun prefixCandidates(query: String, seen: MutableSet<Int>): List<Module> {
         val suggestions = json.decodeFromString<List<DemozooSuggestion>>(
             requestBytes("https://demozoo.org/search/live/", authenticated = false) {
                 parameter("q", query.trim().take(120))
@@ -142,12 +152,24 @@ class DemozooService(private val client: HttpClient, private val prefs: AppPrefe
         )
         val tracks = mutableListOf<Module>()
         for (id in musicSuggestionIds(suggestions)) {
-            val production = json.decodeFromString<DemozooProduction>(
-                requestBytes("https://demozoo.org/api/v1/productions/$id/", authenticated = true) {
-                    parameter("fields", FIELDS)
-                },
-            )
-            tracks.addAll(production.toModules())
+            if (seen.size >= 10) break
+            if (!seen.add(id)) continue
+            try {
+                val production = json.decodeFromString<DemozooProduction>(
+                    requestBytes(
+                        "https://demozoo.org/api/v1/productions/$id/",
+                        authenticated = true
+                    ) {
+                        parameter("fields", FIELDS)
+                    },
+                )
+                tracks.addAll(production.toModules())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: DemozooFailure) {
+                // An obsolete suggestion must not hide the remaining productions.
+                if (e.message != "Demozoo HTTP 404") throw e
+            }
         }
         return tracks.distinctBy { it.url }
     }
@@ -272,7 +294,7 @@ internal data class DemozooProduction(
             Module(
                 id = url.hashCode(),
                 catalogue = "Demozoo",
-                songtitle = title.ifBlank { filename },
+                songtitle = decodeCatalogueText(title).ifBlank { filename },
                 filename = filename,
                 format = format,
                 date = releaseDate.orEmpty(),
@@ -280,7 +302,7 @@ internal data class DemozooProduction(
                 infopage = "https://demozoo.org/productions/$id/",
                 artistInfo = ArtistInfo(
                     artist = authors.map {
-                        Artist(alias = it.name, id = it.releaser?.id ?: 0)
+                        Artist(alias = decodeCatalogueText(it.name), id = it.releaser?.id ?: 0)
                     },
                 ),
             )
@@ -315,7 +337,10 @@ internal fun demozooModuleLink(raw: String): Triple<String, String, String>? = r
     }
     val path = uri.path
     val file = if (host.endsWith("modarchive.org") && '#' in raw) {
-        raw.substringAfterLast('#')
+        val fragment = raw.substringAfter('#')
+        runCatching {
+            java.net.URLDecoder.decode(fragment.replace("+", "%2B"), "UTF-8")
+        }.getOrDefault(fragment)
     } else {
         path.substringAfterLast('/')
     }

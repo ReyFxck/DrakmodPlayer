@@ -102,4 +102,30 @@ class DemozooServiceTest {
         assertEquals(1998, catalogueYear("Mon 26th Oct 1998"))
         assertNull(catalogueYear("random-file-2005"))
     }
+
+    @Test
+    fun emptyPlayablePageDoesNotEndPagination() {
+        val page = DemozooPage(
+            count = 80,
+            next = "next",
+            results = List(20) { DemozooProduction() }
+        ).toResult(page = 2)
+        assertEquals(emptyList<com.lossydragon.modplayer.model.Module>(), page.module)
+        assertEquals(4, page.totalpages)
+    }
+
+    @Test
+    fun decodedTitleAndAuthorKeepOriginalAddress() {
+        val track = DemozooProduction(
+            title = "A &amp; B",
+            authors = listOf(DemozooNick("Jo&#227;o")),
+            links = listOf(
+                DemozooLink("https://files.scene.org/get/music/a%20b.it")
+            )
+        ).toModules().single()
+        assertEquals("A & B", track.songtitle)
+        assertEquals("João", track.artist)
+        assertEquals("a b.it", track.filename)
+        assertEquals("https://files.scene.org/get/music/a%20b.it", track.url)
+    }
 }

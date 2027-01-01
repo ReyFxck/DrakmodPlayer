@@ -23,6 +23,7 @@ import com.lossydragon.modplayer.data.SafDataSource
 import com.lossydragon.modplayer.data.archiveGenreId
 import com.lossydragon.modplayer.data.archiveGenres
 import com.lossydragon.modplayer.data.catalogueYear
+import com.lossydragon.modplayer.data.decodedArchiveMetadata
 import com.lossydragon.modplayer.data.unsupportedModuleMessage
 import com.lossydragon.modplayer.data.withModuleResponse
 import com.lossydragon.modplayer.db.AppPreferences
@@ -305,7 +306,7 @@ class DownloadsViewModel(
                 else -> return emptyList()
             }.getOrThrow()
             found.addAll(response.module)
-            if (page >= response.totalpages || response.module.isEmpty()) break
+            if (page >= response.totalpages) break
         }
         return found.distinctBy { it.discoveryKey }.sortedWith(
             compareByDescending<Module> { catalogueYear(it.date) ?: 0 }.thenByDescending { it.date }
@@ -378,17 +379,20 @@ class DownloadsViewModel(
             }
         }
 
-    /** Demozoo has release dates and competition placings, not Mod Archive's lifetime counters. */
-    suspend fun demozooChart(filter: CatalogueFilter, podiumOnly: Boolean): List<Module> {
-        val requested = filter.copy(podiumOnly = podiumOnly)
-        val items = mutableListOf<Module>()
-        for (page in 1..5) {
-            val result = demozoo.search("", page, filter = requested).getOrThrow()
-            items.addAll(result.module)
-            if (page >= result.totalpages || items.size >= 100) break
-        }
-        return items.distinctBy { it.discoveryKey }.sortedByDescending { it.date }
-    }
+    /** The public Mod Archive chart keeps the website's order and real counters. */
+    suspend fun officialArchiveChart(
+        favorites: Boolean,
+        filter: CatalogueFilter,
+        page: Int
+    ): SearchListResult = service.officialChart(favorites, page, filter.format).getOrThrow()
+
+    /** Demozoo provides release dates and competition placings, not global play counts. */
+    suspend fun demozooChart(
+        filter: CatalogueFilter,
+        podiumOnly: Boolean,
+        page: Int
+    ): SearchListResult =
+        demozoo.search("", page, filter = filter.copy(podiumOnly = podiumOnly)).getOrThrow()
 
     suspend fun releaseCalendar(month: java.time.YearMonth): List<Module> {
         val items = mutableListOf<Module>()
@@ -740,7 +744,9 @@ class DownloadsViewModel(
                 IllegalStateException("No catalogue is available")
             )
         }
-        val modules = interleaveRadioSources(results.map { it.module })
+        val modules = interleaveRadioSources(
+            results.filter { page <= it.totalpages || page == 1 }.map { it.module }
+        ).distinctBy { it.discoveryKey }
         Result.success(
             SearchListResult(
                 module = modules,
@@ -1075,10 +1081,15 @@ class DownloadsViewModel(
             moduleResultState.update {
                 it.copy(isLoading = true, isRandom = false, softError = null, result = null)
             }
-            val exists = checkExists(module)
+            val metadata = if (module.downloadRoot == "TheModArchive") {
+                module.decodedArchiveMetadata()
+            } else {
+                module
+            }
+            val exists = checkExists(metadata)
             moduleResultState.update {
                 it.copy(
-                    result = ModuleResult(module = module),
+                    result = ModuleResult(module = metadata),
                     moduleExists = exists,
                     isLoading = false,
                 )
@@ -1461,12 +1472,25 @@ class DownloadsViewModel(
     private suspend fun findModuleUri(module: Module): Uri? = withContext(Dispatchers.IO) {
         val rootUri = (lastDirectory.firstOrNull() ?: return@withContext null).toUri()
         try {
-            saf.findDownloadedModule(
+            val found = saf.findDownloadedModule(
                 rootUri = rootUri,
                 artist = module.artist,
                 filename = module.downloadFilename,
                 downloadRoot = module.downloadRoot,
             )
+            val oldFilename = module.url.substringAfter('#', "")
+            if (found == null && module.downloadRoot == "TheModArchive" &&
+                oldFilename.isNotBlank() && oldFilename != module.downloadFilename
+            ) {
+                saf.findDownloadedModule(
+                    rootUri = rootUri,
+                    artist = module.artist,
+                    filename = oldFilename,
+                    downloadRoot = module.downloadRoot,
+                )
+            } else {
+                found
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

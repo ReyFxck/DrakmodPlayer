@@ -33,6 +33,7 @@ import com.lossydragon.modplayer.player.TrackDecorations
 import com.lossydragon.modplayer.player.localSampleNames
 import com.lossydragon.modplayer.ui.components.BackButton
 import com.lossydragon.modplayer.ui.components.rememberAppPreferences
+import com.lossydragon.modplayer.util.decodeCatalogueText
 import com.lossydragon.modplayer.util.formatMs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -94,7 +95,8 @@ internal fun DiscoveryHub(
 private data class CatalogueResults(
     val loading: Boolean = false,
     val items: List<Module> = emptyList(),
-    val error: String = ""
+    val error: String = "",
+    val totalPages: Int = 1
 )
 
 private suspend fun loadResults(load: suspend () -> List<Module>): CatalogueResults =
@@ -114,36 +116,48 @@ private fun CatalogueResultsList(
     metric: ((Module) -> String)? = null
 ) {
     if (results == null) return
-    if (results.loading) {
-        LinearProgressIndicator(Modifier.fillMaxWidth())
-    } else if (results.items.isEmpty()) {
-        Text(results.error.ifBlank { "No results for these filters." }, Modifier.padding(12.dp))
-    } else {
-        LazyColumn(modifier) {
-            items(results.items) { item ->
-                ListItem(
-                    headlineContent = { Text(item.songtitle.ifBlank { item.filename }) },
-                    supportingContent = {
-                        Text(
-                            listOf(
-                                item.artist,
-                                item.format.uppercase(),
-                                item.date,
-                                item.downloadRoot
-                            )
-                                .filter { it.isNotBlank() }.joinToString(" · ")
-                        )
-                    },
-                    trailingContent = if (metric != null) {
-                        { Text(metric(item)) }
-                    } else {
-                        null
-                    },
-                    modifier = Modifier.clickable { onOpen(item) }
+    LazyColumn(modifier) {
+        if (results.loading) {
+            item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        } else if (results.items.isEmpty()) {
+            item {
+                Text(
+                    results.error.ifBlank { "No results for these filters." },
+                    Modifier.padding(12.dp)
                 )
             }
+        } else {
+            items(results.items) { item -> CatalogueResultRow(item, onOpen, metric) }
         }
     }
+}
+
+@Composable
+private fun CatalogueResultRow(
+    item: Module,
+    onOpen: (Module) -> Unit,
+    metric: ((Module) -> String)?,
+    chartMetadataOnly: Boolean = false
+) {
+    ListItem(
+        headlineContent = { Text(decodeCatalogueText(item.songtitle.ifBlank { item.filename })) },
+        supportingContent = {
+            Text(
+                listOf(
+                    if (chartMetadataOnly) item.filename else item.artist,
+                    item.format.uppercase(),
+                    item.date,
+                    item.downloadRoot
+                ).filter { it.isNotBlank() }.joinToString(" · ")
+            )
+        },
+        trailingContent = if (metric != null) {
+            { Text(metric(item)) }
+        } else {
+            null
+        },
+        modifier = Modifier.clickable { onOpen(item) }
+    )
 }
 
 @Composable
@@ -151,11 +165,14 @@ internal fun HubChoice(
     label: String,
     options: List<String>,
     selected: String,
+    enabled: Boolean = true,
     select: (String) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton(onClick = { expanded = true }) { Text("$label: $selected") }
+        OutlinedButton(enabled = enabled, onClick = { expanded = true }) {
+            Text("$label: $selected")
+        }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { item ->
                 DropdownMenuItem(
@@ -176,26 +193,62 @@ private fun ChartPanel(vm: DownloadsViewModel, onOpen: (Module) -> Unit) {
     val sources = listOf("Mod Archive", "Demozoo")
     val archiveMetrics = listOf("Downloads", "Favorites", "Community rating", "Reviewer rating")
     val demozooMetrics = listOf("Competition podium", "Latest releases")
-    val stations = listOf(
-        DiscoveryStation.POPULAR_RATED,
-        DiscoveryStation.FAVORITED_RATED,
-        DiscoveryStation.COMMUNITY_RATED,
-        DiscoveryStation.REVIEWER_RATED
-    )
     var source by rememberSaveable { mutableStateOf(sources.first()) }
-    val labels = if (source == sources.first()) archiveMetrics else demozooMetrics
+    val archiveSource = source == sources.first()
+    val labels = if (archiveSource) archiveMetrics else demozooMetrics
     var metric by rememberSaveable { mutableStateOf(archiveMetrics.first()) }
     var format by rememberSaveable { mutableStateOf("All") }
     var era by rememberSaveable { mutableStateOf("All") }
     var results by remember { mutableStateOf<CatalogueResults?>(null) }
-    var loadedMetric by remember { mutableStateOf(archiveMetrics.first()) }
+    var page by remember { mutableIntStateOf(1) }
+    val official = archiveSource && metric in archiveMetrics.take(2)
+    val loading = results?.loading == true
+
+    fun loadPage(requestedPage: Int) {
+        val decade = era.removeSuffix("s").toIntOrNull().takeUnless { official }
+        val filter = CatalogueFilter(
+            format = format.takeUnless { it == "All" }.orEmpty(),
+            fromYear = decade?.coerceAtLeast(1987),
+            toYear = decade?.plus(9)
+        )
+        page = requestedPage
+        val totalPages = results?.totalPages ?: 1
+        results = CatalogueResults(loading = true, totalPages = totalPages)
+        scope.launch {
+            results = try {
+                if (official || !archiveSource) {
+                    val result = if (official) {
+                        vm.officialArchiveChart(metric == "Favorites", filter, requestedPage)
+                    } else {
+                        vm.demozooChart(filter, metric == demozooMetrics.first(), requestedPage)
+                    }
+                    CatalogueResults(items = result.module, totalPages = result.totalpages)
+                } else {
+                    val station = if (metric == "Community rating") {
+                        DiscoveryStation.COMMUNITY_RATED
+                    } else {
+                        DiscoveryStation.REVIEWER_RATED
+                    }
+                    CatalogueResults(items = vm.chart(station, filter))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                CatalogueResults(
+                    error = e.message ?: "Catalogue unavailable",
+                    totalPages = totalPages
+                )
+            }
+        }
+    }
+
     val filters: @Composable () -> Unit = {
         Text("$source charts", style = MaterialTheme.typography.titleLarge)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             sources.forEachIndexed { index, catalogue ->
                 SegmentedButton(
                     selected = source == catalogue,
-                    enabled = results?.loading != true,
+                    enabled = !loading,
                     onClick = {
                         source = catalogue
                         metric = if (catalogue == sources.first()) {
@@ -204,6 +257,7 @@ private fun ChartPanel(vm: DownloadsViewModel, onOpen: (Module) -> Unit) {
                             demozooMetrics.first()
                         }
                         results = null
+                        page = 1
                     },
                     shape = SegmentedButtonDefaults.itemShape(index, sources.size),
                     label = { Text(catalogue, maxLines = 1) },
@@ -211,54 +265,59 @@ private fun ChartPanel(vm: DownloadsViewModel, onOpen: (Module) -> Unit) {
             }
         }
         Text(
-            if (source == sources.first()) {
-                "Sampled catalogue counters"
-            } else {
-                "Competition results and releases (no play/download counters)"
+            when {
+                official && metric == "Downloads" -> "Official top 1,000 downloads"
+                official -> "Official member favorites"
+                archiveSource -> "Sample of rated modules"
+                else -> "Competition results and releases (no play/download counters)"
             },
             style = MaterialTheme.typography.bodySmall
         )
+        if (official && format != "All") {
+            Text(
+                "Format filters the current chart page.",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val rankLabel = if (source == sources.first()) "Rank by" else "Browse"
-            HubChoice(rankLabel, labels, metric) { metric = it }
+            val rankLabel = if (archiveSource) "Rank by" else "Browse"
+            HubChoice(rankLabel, labels, metric, enabled = !loading) {
+                metric = it
+                page = 1
+                results = null
+            }
             HubChoice(
                 "Format",
-                listOf("All", "MOD", "XM", "S3M", "IT", "MPTM", "AHX", "HVL"),
-                format
+                listOf(
+                    "All", "MOD", "XM", "S3M", "IT", "MPTM", "AHX", "HVL",
+                    "669", "DMF", "MED", "MO3", "MTM", "OCT", "OKT", "STM"
+                ),
+                format,
+                enabled = !loading
             ) {
                 format = it
+                page = 1
+                results = null
             }
-            HubChoice("Era", listOf("All", "1980s", "1990s", "2000s", "2010s", "2020s"), era) {
-                era = it
-            }
-        }
-        Button(enabled = results?.loading != true, onClick = {
-            val decade = era.removeSuffix("s").toIntOrNull()
-            val filter = CatalogueFilter(
-                format = format.takeUnless { it == "All" }.orEmpty(),
-                fromYear = decade?.coerceAtLeast(1987),
-                toYear = decade?.plus(9)
-            )
-            val archiveSource = source == sources.first()
-            val chosenMetric = metric
-            loadedMetric = chosenMetric
-            results = CatalogueResults(loading = true)
-            scope.launch {
-                results = loadResults {
-                    if (archiveSource) {
-                        val index = archiveMetrics.indexOf(chosenMetric).coerceAtLeast(0)
-                        val station = stations[index]
-                        vm.chart(station, filter)
-                    } else {
-                        vm.demozooChart(filter, chosenMetric == demozooMetrics.first())
-                    }
+            // The official chart contains no release dates. Never silently discard all rows.
+            if (!official) {
+                HubChoice(
+                    "Era",
+                    listOf("All", "1980s", "1990s", "2000s", "2010s", "2020s"),
+                    era,
+                    enabled = !loading
+                ) {
+                    era = it
+                    page = 1
+                    results = null
                 }
             }
-        }) { Text("Load chart") }
+        }
+        Button(enabled = !loading, onClick = { loadPage(1) }) { Text("Load chart") }
     }
-    val counter: ((Module) -> String)? = if (source == sources.first()) {
+    val counter: ((Module) -> String)? = if (archiveSource) {
         { item ->
-            when (loadedMetric) {
+            when (metric) {
                 "Downloads" -> item.hits.toString()
                 "Favorites" -> item.favourites.favoured.toString()
                 "Community rating" -> item.overallRatings.comment_rating.toString()
@@ -268,26 +327,70 @@ private fun ChartPanel(vm: DownloadsViewModel, onOpen: (Module) -> Unit) {
     } else {
         null
     }
+    val navigation: @Composable () -> Unit = {
+        val total = results?.totalPages ?: 1
+        if (results != null && (official || !archiveSource) && (total > 1 || page > 1)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                OutlinedButton(enabled = page > 1 && !loading, onClick = { loadPage(page - 1) }) {
+                    Text("Previous")
+                }
+                Text("$page / $total", Modifier.weight(1f))
+                OutlinedButton(
+                    enabled = page < total && !loading,
+                    onClick = { loadPage(page + 1) }
+                ) {
+                    Text("Next")
+                }
+            }
+        }
+    }
+    val chartResults = results
     BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp)) {
         if (maxWidth >= 600.dp && maxHeight < 500.dp) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(
                     Modifier.weight(0.43f).fillMaxHeight().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) { filters() }
-                Column(Modifier.weight(0.57f).fillMaxHeight()) {
-                    CatalogueResultsList(results, onOpen, Modifier.weight(1f), counter)
+                ) {
+                    filters()
+                    navigation()
+                }
+                LazyColumn(Modifier.weight(0.57f).fillMaxHeight()) {
+                    if (chartResults?.loading == true) {
+                        item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                    } else if (chartResults != null && chartResults.items.isEmpty()) {
+                        item { Text(chartResults.error.ifBlank { "No results on this page." }) }
+                    } else if (chartResults != null) {
+                        items(chartResults.items) { item ->
+                            CatalogueResultRow(item, onOpen, counter, official)
+                        }
+                    }
                 }
             }
         } else {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(
-                    Modifier.weight(if (results == null) 1f else 0.48f, fill = false)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) { filters() }
-                if (results != null) {
-                    CatalogueResultsList(results, onOpen, Modifier.weight(0.52f), counter)
+            // One scroll container in portrait: headers and first result can no longer clip
+            // against the independent half-height panes.
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { filters() }
+                }
+                item { navigation() }
+                if (chartResults?.loading == true) {
+                    item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                } else if (chartResults != null && chartResults.items.isEmpty()) {
+                    item { Text(chartResults.error.ifBlank { "No results on this page." }) }
+                } else if (chartResults != null) {
+                    items(chartResults.items) { item ->
+                        CatalogueResultRow(item, onOpen, counter, official)
+                    }
+                    if (chartResults.items.size > 8) item { navigation() }
                 }
             }
         }

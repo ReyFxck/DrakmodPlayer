@@ -2,6 +2,7 @@ package com.lossydragon.modplayer.model
 
 import androidx.compose.runtime.*
 import com.lossydragon.modplayer.core.Constants
+import com.lossydragon.modplayer.util.decodeCatalogueText
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
@@ -123,15 +124,16 @@ data class Module(
         }
     val downloadFilename: String
         get() = if (downloadRoot == "TheModArchive" && '#' in url) {
-            url.substringAfterLast('#')
+            decodeCatalogueText(filename.ifBlank { url.substringAfter('#') })
         } else {
             filename
         }
     val artist: String
         get() = artistInfo.artist.firstOrNull()
             ?.alias
+            ?.let(::decodeCatalogueText)
             ?.trim()
-            ?: artistInfo.guessedArtistList.firstOrNull()?.trim()
+            ?: artistInfo.guessedArtistList.firstOrNull()?.let(::decodeCatalogueText)?.trim()
             ?: Constants.UNKNOWN_ARTIST
 }
 
